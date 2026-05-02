@@ -45,6 +45,11 @@ elif url.startswith("postgres://"):
 target_metadata = None
 
 
+# 各服务独立 version table 防共享 PG 时 alembic_version 撞.
+# gateway 用 alembic_version_gateway, identity-server 用 alembic_version_identity.
+_VERSION_TABLE = "alembic_version_gateway"
+
+
 def run_migrations_offline() -> None:
     """生成 SQL 不连 DB ('offline' 模式)."""
     context.configure(
@@ -52,6 +57,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        version_table=_VERSION_TABLE,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -65,7 +71,11 @@ def run_migrations_online() -> None:
     """
     connectable = create_engine(url, poolclass=pool.NullPool)
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            version_table=_VERSION_TABLE,
+        )
         with context.begin_transaction():
             context.run_migrations()
 
