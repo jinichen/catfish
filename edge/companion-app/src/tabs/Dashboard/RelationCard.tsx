@@ -77,10 +77,16 @@ export default function RelationCard() {
           marginBottom: "var(--space-3)",
         }}
       >
-        <h3 style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <img src="/catfish-avatar.svg" alt="" width={20} height={20} style={{ display: "block" }} />
-          {agentName}对你的印象
-        </h3>
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <h3 style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <img src="/catfish-avatar.svg" alt="" width={20} height={20} style={{ display: "block" }} />
+            {agentName}对你的印象
+          </h3>
+          {/* 5/5 林舟: '印象' vs '硬事实' 区分不清, 加副标题让员工一眼看懂 */}
+          <span style={{ fontSize: 11, color: "var(--catfish-text-muted)", paddingLeft: 28 }}>
+            我帮你总结过的对话主题 (像日记)
+          </span>
+        </div>
         <button
           type="button"
           onClick={refresh}
