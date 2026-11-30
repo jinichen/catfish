@@ -317,31 +317,28 @@ def test_sync_turn_skips_non_string_content(
     assert provider._turns_since_last_summary == 0
 
 
-# ── 双写期幂等 ──────────────────────────────────────────
+# ── 日志被写过不影响这批对话 (原「双写期幂等」, 11/30 删) ──────────
 
 
-def test_sync_turn_skips_writing_when_external_write_detected(
+def test_sync_turn_writes_even_when_journal_written_since_last_summary(
     provider, env_enable, mock_llm, sync_thread, fake_home,
 ):
-    """模拟 gateway 在 plugin 上次 summary 之后写了 journal (mtime > our_last_ts + 5s)
-    → 视为外部写, plugin skip 避免 dup."""
+    """原来: journal mtime > 上次触发 + 5s → 当成 gateway 写的, skip (buffer 已清, 这批丢了)。
+    5 月双写期的 gateway 写者早没了; 现在晚写的只会是插件自己 / 别的会话 → 必须照写。"""
     import catfish_memory as _cm
     init_time = time.time()
-    # 预设 file state: plugin 上次 summary 在 30s 前
     _cm._write_state(fake_home, {"last_summary_ts": init_time - 30})
 
     j = fake_home / "employee_journal.md"
     j.write_text("已有内容\n", encoding="utf-8")
-    # journal mtime = 10s 前 = our_last_ts (30s 前) + 20s, 远超 5s buffer → 判为外部
     recent = init_time - 10
     os.utime(j, (recent, recent))
 
     for i in range(5):
         provider.sync_turn(f"u{i}", f"a{i}", session_id="s1")
-    # 触发 (n_pairs=5), 但 mtime check skip
-    assert len(mock_llm["summarize"]) == 0
-    # buffer file 已被 clear (即使 skip 写, trigger 路径走完了)
+    assert len(mock_llm["summarize"]) == 1
     assert _cm._read_buffer(fake_home) == []
+    assert "已有内容" in j.read_text(encoding="utf-8")
 
 
 def test_sync_turn_proceeds_when_journal_only_written_by_plugin_itself(
@@ -774,3 +771,4 @@ def test_background_worker_keeps_data_when_picker_disappears(
     assert mock_llm["summarize"] == []
     journal = (fake_home / "employee_journal.md").read_text(encoding="utf-8")
     assert "user msg 4" in journal
+
