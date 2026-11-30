@@ -80,6 +80,11 @@ fn run_hidden_powershell(
     writeln!(log, "script: {}", script.display())?;
     writeln!(log, "arguments: {:?}", args)?;
 
+    let removed = prune_stale_uv_caches(&paths.hermes_home, std::process::id());
+    if removed > 0 {
+        writeln!(log, "清掉以前留下的 uv 缓存目录 {removed} 个")?;
+    }
+    let uv_cache = RemoveOnDrop(paths.unique_sibling("uv-cache"));
     let mut command = process::background_command("powershell.exe");
     command
         .args([
@@ -93,7 +98,7 @@ fn run_hidden_powershell(
         .args(args)
         .env("HERMES_HOME", &paths.hermes_home)
         // Do not reuse the distribution cache that failed with Windows error 4390.
-        .env("UV_CACHE_DIR", paths.unique_sibling("uv-cache"))
+        .env("UV_CACHE_DIR", &uv_cache.0)
         .env("UV_LINK_MODE", "copy")
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log));
@@ -260,6 +265,76 @@ fn timestamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
+/// Windows 上挪目录会因为别的进程 / 安全软件刚好开着里面的文件而短暂失败 —— 等一会儿重试 (共约 14 秒)。
+pub(crate) fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    const ATTEMPTS: u64 = 8;
+    let mut attempt = 1;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) if attempt >= ATTEMPTS => return Err(error),
+            Err(_) => std::thread::sleep(Duration::from_millis(500 * attempt)),
+        }
+        attempt += 1;
+    }
+}
+
+/// 装坏了 → 把新目录挪成 `hermes-agent.failed-*` (挪不开就删), 再把 `backup` 换回安装目录。
+///
+/// 11/30 现场: 原来挪新目录的错误被 `let _ =` 吞掉, 新目录还在, 换旧版时报「目录不是空的
+/// (os error 145)」—— 结果坏的留着、好的回不来, Hermes 起不来。
+pub(crate) fn restore_backup(paths: &BootstrapPaths, backup: &Path) -> Result<()> {
+    if paths.install_dir.exists() {
+        let failed = paths.hermes_home.join(format!("hermes-agent.failed-{}", timestamp()));
+        if let Err(move_error) = rename_with_retry(&paths.install_dir, &failed) {
+            log::warn!("[windows-bootstrap] 装坏的目录挪不开 ({move_error}), 改成删掉");
+            std::fs::remove_dir_all(&paths.install_dir).with_context(|| {
+                format!(
+                    "装坏的 {} 挪不开 ({move_error}) 也删不掉 —— 有程序占着它",
+                    paths.install_dir.display()
+                )
+            })?;
+        }
+    }
+    rename_with_retry(backup, &paths.install_dir)
+        .with_context(|| format!("把旧版 {} 挪回 {}", backup.display(), paths.install_dir.display()))
+}
+
+fn restore_failed_message(restore: &anyhow::Error, backup: &Path) -> String {
+    format!(
+        "且换回旧版失败: {restore:#}。旧版完好地留在 {} —— 退出 Companion、结束任务管理器里路径在 \
+         hermes 目录下的 python 进程后重新打开, 会再装一次",
+        backup.display()
+    )
+}
+
+/// 每次跑附加组件脚本都用一个新的 uv 缓存目录 (避开坏缓存, 见 run_hidden_powershell), 以前从来不删,
+/// 11/30 一台机器攒了 130 多个。删掉不是当前进程建的那些。返回删了几个。
+pub(crate) fn prune_stale_uv_caches(hermes_home: &Path, current_pid: u32) -> usize {
+    let Ok(entries) = std::fs::read_dir(hermes_home) else {
+        return 0;
+    };
+    let mine = format!(".catfish-hermes-uv-cache-{current_pid}-");
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.starts_with(".catfish-hermes-uv-cache-") && !name.starts_with(&mine)
+        })
+        .filter(|entry| entry.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter(|entry| std::fs::remove_dir_all(entry.path()).is_ok())
+        .count()
+}
+
+/// 用完就删的目录 (脚本的 uv 缓存)。
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// 一步: 报"进行中" → 做 → 报"完成"。
 fn step<T>(
     reporter: &ProgressReporter<'_>,
@@ -316,9 +391,15 @@ fn replace_source(artifacts: &RuntimeArtifacts, paths: &BootstrapPaths) -> Resul
         Ok(())
     })();
     if let Err(error) = extract {
-        let _ = std::fs::remove_dir_all(&paths.install_dir);
-        if let Some(backup) = &backup {
-            let _ = std::fs::rename(backup, &paths.install_dir);
+        match &backup {
+            Some(backup) => {
+                if let Err(restore) = restore_backup(paths, backup) {
+                    return Err(error).context(restore_failed_message(&restore, backup));
+                }
+            }
+            None => {
+                let _ = std::fs::remove_dir_all(&paths.install_dir);
+            }
         }
         return Err(error);
     }
@@ -382,11 +463,11 @@ pub(crate) fn bootstrap(
     if let Err(error) = result {
         writeln!(log, "核心安装失败: {error:#}")?;
         if let Some(backup) = backup {
-            // 新的装坏了 → 换回原来那份 (旧版本至少还能用), 新的留成 .failed-* 给排查
-            let failed = paths.hermes_home.join(format!("hermes-agent.failed-{}", timestamp()));
-            let _ = std::fs::rename(&paths.install_dir, &failed);
-            if let Err(restore) = std::fs::rename(&backup, &paths.install_dir) {
-                return Err(error).context(format!("且恢复旧安装失败: {restore}"));
+            // 新的装坏了 → 换回原来那份 (旧版本至少还能用), 新的留成 .failed-* 给排查。
+            // 换不回去时不起网关: 从装坏的目录起的进程会占住它, 下次重装又挪不开 (11/30 现场)。
+            if let Err(restore) = restore_backup(paths, &backup) {
+                writeln!(log, "换回旧版失败: {restore:#}")?;
+                return Err(error).context(restore_failed_message(&restore, &backup));
             }
         }
         super::hermes_install_gateway::resume_after_install(paths, stopped_gateway);

@@ -213,7 +213,24 @@ pub(crate) fn install_python_deps(artifacts: &RuntimeArtifacts, paths: &Bootstra
     check
         .arg("-c")
         .arg(format!("{}; import hermes_cli.main", super::hermes_install_artifacts::hermes_extra_import_check()));
-    run(check, "验证 Hermes 和额外依赖可导入")
+    run(check, "验证 Hermes 和额外依赖可导入").map_err(|error| {
+        // 11/30: 安全软件拦 / 隔离了某个包的 .pyd → 说清楚是哪个文件、去哪恢复, 不只甩 Traceback
+        let raw = format!("{error:#}");
+        match super::hermes_python_dlls::failed_extension(&raw).filter(|_| cfg!(target_os = "windows")) {
+            Some((package, name)) => {
+                let site_packages = dir.join("venv").join("Lib").join("site-packages");
+                let present = super::hermes_python_dlls::extension_present(&site_packages, &package, &name);
+                anyhow::anyhow!(super::hermes_python_dlls::blocked_extension_message(
+                    &package,
+                    &name,
+                    present,
+                    &paths.hermes_home,
+                    &raw
+                ))
+            }
+            None => error,
+        }
+    })
 }
 
 /// 把源码树里那份钉版本 + sha256 的依赖清单离线装进指定 Python 环境。
