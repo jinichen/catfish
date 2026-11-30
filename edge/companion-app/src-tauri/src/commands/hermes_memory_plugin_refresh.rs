@@ -150,7 +150,7 @@ mod tests {
         write(&plugin.join("tests/test_x.py"), "x");
         write(&src.join("hermes-agent-src/run_agent.py"), "big");
         let tar = dir.join("bundle.tar.gz");
-        let ok = std::process::Command::new("tar")
+        let ok = crate::services::process::background_command("tar")
             .arg("-czf")
             .arg(&tar)
             .arg("-C")
