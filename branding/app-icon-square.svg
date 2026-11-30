@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024" role="img" aria-label="Catfish mobile icon"><title>Catfish mobile icon</title><rect width="256" height="256" fill="#0A464C"/><path d="M 181 171 C 148 191 109 185 84 160 C 58 134 56 104 74 83" fill="none" stroke="#8DB5B0" stroke-width="15" stroke-linecap="round"/>
+    <path d="M 181 86 C 149 64 113 65 86 88 C 59 111 57 143 73 163" fill="none" stroke="#FAF1E4" stroke-width="15" stroke-linecap="round"/>
+    <circle cx="73" cy="163" r="12" fill="#F47B3D"/>
+    <circle cx="180" cy="128" r="15" fill="#FAF1E4"/>
+    <circle cx="183" cy="127" r="7.5" fill="#0A464C"/>
+    <circle cx="186" cy="123" r="2.5" fill="#FAF1E4"/></svg>
