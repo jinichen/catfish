@@ -96,6 +96,28 @@ fn resolve_optional_runtime_dir(resource_dir: &Path) -> Result<PathBuf> {
 /// (见 refresh_addons_for_dev)。唯一的顺序变化: 建邮件入口挪到了 jieba/playwright
 /// 补装之前 (两者互不依赖)。
 #[cfg(not(target_os = "windows"))]
+/// 安装包里的 catfish-memory 跟已装的不一样就单独换掉 (不重装 Hermes)。返回 true = 换了, 要重启网关。
+fn refresh_memory_plugin(resource_dir: &Path, paths: &BootstrapPaths) -> bool {
+    let Some(bundle) = resolve_runtime_dir(resource_dir)
+        .ok()
+        .and_then(|dir| RuntimeArtifacts::from_dir(dir).hermes_tar)
+    else {
+        return false;
+    };
+    match super::hermes_memory_plugin_refresh::refresh(&bundle, &paths.install_dir, env!("CARGO_PKG_VERSION")) {
+        Ok(changed) => {
+            if changed {
+                log::info!("[catfish-memory] 换上了本安装包里的新插件");
+            }
+            changed
+        }
+        Err(e) => {
+            log::warn!("[catfish-memory] 更新插件失败, 继续用已装的: {e:#}");
+            false
+        }
+    }
+}
+
 fn refresh_addons(resource_dir: &Path, paths: &BootstrapPaths) {
     let addon_artifacts = resolve_optional_runtime_dir(resource_dir).map(RuntimeArtifacts::from_dir);
     let email_tar = addon_artifacts.as_ref().ok().and_then(|a| a.email_tar.as_ref());
@@ -204,7 +226,10 @@ fn bootstrap_locked(
             "Hermes 核心已验证并保留，正在检查/修复附加组件", None);
         super::hermes_install_windows::ensure_optional_components(resource_dir, paths)?;
         // 10/21: hermes 实际在用的环境 (含它自己另建的) 缺鲶鱼的包就补, 跟 macOS 同一套
-        if super::hermes_runtime_deps::ensure_runtime_deps(resource_dir, paths) {
+        let deps_changed = super::hermes_runtime_deps::ensure_runtime_deps(resource_dir, paths);
+        // 11/30: Hermes 版本没变时插件也要能更新 (见 hermes_memory_plugin_refresh.rs)
+        let plugin_changed = refresh_memory_plugin(resource_dir, paths);
+        if deps_changed || plugin_changed {
             super::hermes_plugin::restart_hermes_gateway();
         }
         report(
@@ -276,7 +301,10 @@ pub(crate) fn bootstrap_locked(
         // 同上: hermes 健康 ≠ jieba/playwright 装了。判据用 import 而不是看目录 ——
         // site-packages 里有目录但 import 不了的情况见过 (装了一半)。10/21 起连 hermes
         // 自己另建的运行环境一起查 (见 hermes_runtime_deps.rs)。
-        if super::hermes_runtime_deps::ensure_runtime_deps(resource_dir, paths) {
+        let deps_changed = super::hermes_runtime_deps::ensure_runtime_deps(resource_dir, paths);
+        // 11/30: Hermes 版本没变时插件也要能更新 (见 hermes_memory_plugin_refresh.rs)
+        let plugin_changed = refresh_memory_plugin(resource_dir, paths);
+        if deps_changed || plugin_changed {
             super::hermes_plugin::restart_hermes_gateway();
         }
         report(

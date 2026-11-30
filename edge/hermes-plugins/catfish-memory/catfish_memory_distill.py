@@ -436,16 +436,13 @@ class _DistillMixin:
             return
 
         # Trigger: snapshot buffer + 清 file + update state
+        # 11/30: 原来这里还有一道「journal mtime 比上次触发晚 5 秒以上就当成别人 (5 月双写期的
+        # gateway) 写的, 跳过」—— 但 buffer 已经清了, 跳过 = 这批对话永远不进日志。现在 journal
+        # 只有插件自己写, 而自己写 (LLM 摘要) 常常要 6 秒以上, 别的会话也在写同一个文件,
+        # 结果 11/23–30 一周跳过 76 批 (写进去的才 112 批)。这道防重已无对象, 删掉。
         snapshot_pairs = _read_buffer(home)
         _clear_buffer(home)
         _write_state(home, {"last_summary_ts": now})
-
-        # 双写期幂等 — gateway 刚写过 file mtime 比 plugin 上次 trigger 还新, skip
-        if self._journal_written_externally(last_ts):
-            logger.info(
-                "catfish-memory sync_turn: external journal write detected, skip dup"
-            )
-            return
 
         self._spawn_summarize_thread(snapshot_pairs, model)
 
@@ -563,34 +560,6 @@ class _DistillMixin:
             return yaml_val.strip()
         return os.environ.get("CATFISH_PLUGIN_SUMMARIZE_MODEL", "").strip()
 
-    def _journal_written_externally(self, our_last_ts: float) -> bool:
-        """journal 文件 mtime 显著新于 plugin 自己上次 summary 时间 → 是别人 (gateway) 写的.
-
-        BL-MEMORY-SYNC-TURN-REFACTOR (5/20): 替代老 _journal_recently_written.
-        老逻辑用 file mtime vs absolute (5min) 判断"刚写过", 但 plugin 自己写完
-        journal 后下次触发时也撞这条, **被自己 skip**. test_sync_turn_buffer_resets
-        测试暴露了这个 bug.
-
-        新逻辑: file mtime > our_last_ts + 5s buffer → 真有别人 (gateway 老 caller)
-        在 plugin 上次 trigger 之后写了 journal, 双写期防 dup.
-
-        5s buffer 避开:
-          - macOS HFS+/APFS timestamp resolution (默认 1s 但可能不准)
-          - lock 释放 → spawn thread 跑 LLM 调用 → 写 file 这段 race window
-        """
-        # our_last_ts <= 0 表示 plugin 没"上次 summary" — 不能判断别人写过. 第一次
-        # trigger 时这种情况, journal 即使有 (gateway 时代留下的) 也不该 skip plugin.
-        if our_last_ts <= 0:
-            return False
-        path = (self._catfish_home_cached or _catfish_home()) / "employee_journal.md"
-        try:
-            if not path.exists():
-                return False
-            mtime = path.stat().st_mtime
-            return mtime > our_last_ts + 5.0
-        except OSError:
-            return False
-
     def _build_raw_journal_fallback(
         self, pairs: List[Tuple[str, str]]
     ) -> str:
@@ -662,17 +631,8 @@ class _DistillMixin:
         if not snapshot_pairs:
             return
 
-        # 读 state 拿 last_ts (给 mtime check 用), 然后 clear + update
-        state = _read_state(home)
-        last_ts = float(state.get("last_summary_ts", 0))
         _clear_buffer(home)
         _write_state(home, {"last_summary_ts": time.time()})
-
-        if self._journal_written_externally(last_ts):
-            logger.info(
-                "catfish-memory force_flush: external journal write detected, skip dup"
-            )
-            return
 
         self._spawn_summarize_thread(snapshot_pairs, model)
 
