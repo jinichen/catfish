@@ -357,7 +357,9 @@ jobs:
       # 显式重装 Linux x64 binary, --no-save 不污染 lockfile.
       - name: Ensure rollup Linux x64 native binary
         working-directory: edge/companion-app
-        run: npm install --no-save --no-audit --no-fund @rollup/rollup-linux-x64-gnu
+        # 11/30: 不带版本号会装 npm 上「最新」的 —— 刚发布的那几分钟 CDN 还没同步, 404 把 CI 弄红;
+        # 而且跟锁定的 rollup 版本对不上。装跟 node_modules/rollup 同一版。
+        run: npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@$(node -p "require('rollup/package.json').version")"
 
       - name: TSC strict check (no emit)
         working-directory: edge/companion-app
@@ -455,7 +457,9 @@ jobs:
       # 同 companion job: npm/cli#4828, lockfile 在 macOS 生成时漏 Linux native binary
       - name: Ensure rollup Linux x64 native binary
         working-directory: central/web
-        run: npm install --no-save --no-audit --no-fund @rollup/rollup-linux-x64-gnu
+        # 11/30: 不带版本号会装 npm 上「最新」的 —— 刚发布的那几分钟 CDN 还没同步, 404 把 CI 弄红;
+        # 而且跟锁定的 rollup 版本对不上。装跟 node_modules/rollup 同一版。
+        run: npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@$(node -p "require('rollup/package.json').version")"
 
       - name: TSC strict check (no emit)
         working-directory: central/web
