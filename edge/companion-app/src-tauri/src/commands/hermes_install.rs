@@ -96,28 +96,6 @@ fn resolve_optional_runtime_dir(resource_dir: &Path) -> Result<PathBuf> {
 /// (见 refresh_addons_for_dev)。唯一的顺序变化: 建邮件入口挪到了 jieba/playwright
 /// 补装之前 (两者互不依赖)。
 #[cfg(not(target_os = "windows"))]
-/// 安装包里的 catfish-memory 跟已装的不一样就单独换掉 (不重装 Hermes)。返回 true = 换了, 要重启网关。
-fn refresh_memory_plugin(resource_dir: &Path, paths: &BootstrapPaths) -> bool {
-    let Some(bundle) = resolve_runtime_dir(resource_dir)
-        .ok()
-        .and_then(|dir| RuntimeArtifacts::from_dir(dir).hermes_tar)
-    else {
-        return false;
-    };
-    match super::hermes_memory_plugin_refresh::refresh(&bundle, &paths.install_dir, env!("CARGO_PKG_VERSION")) {
-        Ok(changed) => {
-            if changed {
-                log::info!("[catfish-memory] 换上了本安装包里的新插件");
-            }
-            changed
-        }
-        Err(e) => {
-            log::warn!("[catfish-memory] 更新插件失败, 继续用已装的: {e:#}");
-            false
-        }
-    }
-}
-
 fn refresh_addons(resource_dir: &Path, paths: &BootstrapPaths) {
     let addon_artifacts = resolve_optional_runtime_dir(resource_dir).map(RuntimeArtifacts::from_dir);
     let email_tar = addon_artifacts.as_ref().ok().and_then(|a| a.email_tar.as_ref());
@@ -209,6 +187,28 @@ pub fn email_components_ready() -> bool {
     }
     #[cfg(not(target_os = "windows"))]
     true
+}
+
+/// 安装包里的 catfish-memory 跟已装的不一样就单独换掉 (不重装 Hermes)。返回 true = 换了, 要重启网关。
+fn refresh_memory_plugin(resource_dir: &Path, paths: &BootstrapPaths) -> bool {
+    let Some(bundle) = super::hermes_install_artifacts::resolve_runtime_dir(resource_dir)
+        .ok()
+        .and_then(|dir| super::hermes_install_artifacts::RuntimeArtifacts::from_dir(dir).hermes_tar)
+    else {
+        return false;
+    };
+    match super::hermes_memory_plugin_refresh::refresh(&bundle, &paths.install_dir, env!("CARGO_PKG_VERSION")) {
+        Ok(changed) => {
+            if changed {
+                log::info!("[catfish-memory] 换上了本安装包里的新插件");
+            }
+            changed
+        }
+        Err(e) => {
+            log::warn!("[catfish-memory] 更新插件失败, 继续用已装的: {e:#}");
+            false
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
