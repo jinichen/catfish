@@ -81,6 +81,71 @@ pub(crate) fn blocked_message(dlls: &[String], hermes_home: &Path, tar_stderr: &
     )
 }
 
+// ---------------------------------------------------------------------------
+// 11/30: 装好之后安全软件拦 / 隔离依赖包里的原生扩展 (.pyd)
+// ---------------------------------------------------------------------------
+//
+// 11/30 林舟的 Windows (360 杀毒 + Defender) 装 1.2.284: 「验证 Hermes 和额外依赖可导入」报
+// `ImportError: DLL load failed while importing _sqlite3: 拒绝访问`, 事后再看
+// `sqlcipher3\_sqlite3*.pyd` 已经不在了 —— 360 先拦加载、再把文件隔离。依赖跟上一版逐字节相同,
+// CI 的 MSI 冒烟也过, 只是这台机器的安全软件。原来只把一段 GBK 乱码的 Traceback 甩给员工。
+
+/// 验证 import 的输出里 `DLL load failed while importing <扩展>` → (包名, 扩展名)。
+/// 包名取 Traceback 里最后一个 site-packages 帧的第一级目录。认不出就 None, 原样报错。
+pub(crate) fn failed_extension(output: &str) -> Option<(String, String)> {
+    let name = output
+        .lines()
+        .rev()
+        .find_map(|line| line.split("DLL load failed while importing ").nth(1))?
+        .split(':')
+        .next()?
+        .trim()
+        .to_string();
+    let package = output.lines().rev().find_map(|line| {
+        let line = line.replace('/', "\\");
+        let rest = &line[line.find("site-packages\\")? + "site-packages\\".len()..];
+        let first = rest.split(['\\', '"']).next()?;
+        (!first.is_empty()).then(|| first.to_string())
+    })?;
+    (!name.is_empty()).then_some((package, name))
+}
+
+/// `site-packages/<包>/` 里还有没有 `<扩展>*.pyd`。
+pub(crate) fn extension_present(site_packages: &Path, package: &str, name: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(site_packages.join(package)) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let file = entry.file_name().to_string_lossy().to_lowercase();
+        file.starts_with(&name.to_lowercase()) && file.ends_with(".pyd")
+    })
+}
+
+/// 给员工 / IT 看的话: 哪个文件、现在还在不在、去安全软件里做什么。
+pub(crate) fn blocked_extension_message(
+    package: &str,
+    name: &str,
+    still_present: bool,
+    hermes_home: &Path,
+    raw: &str,
+) -> String {
+    let state = if still_present {
+        "加载时被拒绝"
+    } else {
+        "加载时被拒绝, 而且文件现在已经不见了"
+    };
+    format!(
+        "Hermes 的依赖 {package} 里的 {name}.pyd {state} —— 多半被安全软件 (360 / 火绒 / Windows Defender 等) \
+         拦截或隔离了。请在安全软件里:\n\
+         · 打开隔离区 / 恢复区, 把 {name}.pyd 恢复并添加信任\n\
+         · 把 {} 加入信任目录\n\
+         然后退出 Companion 再打开, 会自动重装。\n\n\
+         原始错误:\n{}",
+        hermes_home.display(),
+        raw.trim()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +197,47 @@ tar: Error exit delayed from previous errors\n";
         let m = blocked_message(&["vcruntime140.dll".into()], Path::new(r"C:\Users\yujz\AppData\Local\hermes"), YUJZ);
         assert!(m.contains("安全软件") && m.contains(r"C:\Users\yujz\AppData\Local\hermes"));
         assert!(m.contains("Visual C++") && m.contains("重新尝试") && m.contains("原始错误"));
+    }
+
+    const SQLCIPHER_1130: &str = "验证 Hermes 和额外依赖可导入 失败 (exit code: 1)\n\
+Traceback (most recent call last):\n\
+  File \"<string>\", line 1, in <module>\n\
+    import jieba, sqlcipher3; import hermes_cli.main\n\
+  File \"C:\\Users\\alice\\AppData\\Local\\hermes\\hermes-agent\\venv\\Lib\\site-packages\\sqlcipher3\\__init__.py\", line 23, in <module>\n\
+    from sqlcipher3.dbapi2 import *\n\
+  File \"C:\\Users\\alice\\AppData\\Local\\hermes\\hermes-agent\\venv\\Lib\\site-packages\\sqlcipher3\\dbapi2.py\", line 28, in <module>\n\
+    from sqlcipher3._sqlite3 import *\n\
+ImportError: DLL load failed while importing _sqlite3: \u{fffd}\u{fffd}\n";
+
+    #[test]
+    fn 认出_1130_那次_sqlcipher3_的_sqlite3_被拦() {
+        assert_eq!(failed_extension(SQLCIPHER_1130), Some(("sqlcipher3".into(), "_sqlite3".into())));
+    }
+
+    #[test]
+    fn 别的导入失败_不当成被拦() {
+        assert_eq!(failed_extension("ModuleNotFoundError: No module named 'tzdata'\n"), None);
+        assert_eq!(failed_extension("ImportError: DLL load failed while importing _x: 拒绝访问\n"), None, "没有 site-packages 帧认不出包");
+        assert_eq!(failed_extension(""), None);
+    }
+
+    #[test]
+    fn 看文件还在不在() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!extension_present(dir.path(), "sqlcipher3", "_sqlite3"), "包目录都没有");
+        std::fs::create_dir(dir.path().join("sqlcipher3")).unwrap();
+        std::fs::write(dir.path().join("sqlcipher3/dbapi2.py"), b"").unwrap();
+        assert!(!extension_present(dir.path(), "sqlcipher3", "_sqlite3"), "被隔离: 只剩 .py");
+        std::fs::write(dir.path().join("sqlcipher3/_sqlite3.cp314-win_amd64.pyd"), b"x").unwrap();
+        assert!(extension_present(dir.path(), "sqlcipher3", "_sqlite3"));
+    }
+
+    #[test]
+    fn 被拦的报错说清楚文件_现状和去哪恢复() {
+        let home = Path::new(r"C:\Users\dev\AppData\Local\hermes");
+        let gone = blocked_extension_message("sqlcipher3", "_sqlite3", false, home, SQLCIPHER_1130);
+        assert!(gone.contains("_sqlite3.pyd") && gone.contains("已经不见了") && gone.contains("隔离区"));
+        assert!(gone.contains(r"C:\Users\dev\AppData\Local\hermes") && gone.contains("原始错误"));
+        assert!(!blocked_extension_message("sqlcipher3", "_sqlite3", true, home, "").contains("不见了"));
     }
 }

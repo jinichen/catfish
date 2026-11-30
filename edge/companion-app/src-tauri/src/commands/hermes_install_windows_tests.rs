@@ -115,3 +115,56 @@ fn prune_ignores_unrelated_siblings() {
     assert!(unrelated.exists(), "名字不匹配的目录一律不碰");
     assert!(broken.exists(), ".broken- 是 git 路径留的, 不归这里管");
 }
+
+// 11/30: 装坏后换回旧版 —— 坏的挪成 .failed-*, 旧版回到安装目录
+#[test]
+fn restore_backup_moves_broken_aside_and_brings_old_back() {
+    let (_dir, paths) = fixture();
+    let backup = paths.hermes_home.join("hermes-agent.replaced-1");
+    std::fs::create_dir_all(&backup).unwrap();
+    std::fs::write(backup.join("old-marker"), "old").unwrap();
+    std::fs::write(paths.install_dir.join("broken-marker"), "new").unwrap();
+
+    restore_backup(&paths, &backup).unwrap();
+
+    assert_eq!(std::fs::read_to_string(paths.install_dir.join("old-marker")).unwrap(), "old");
+    assert!(!paths.install_dir.join("broken-marker").exists());
+    assert!(!backup.exists());
+    let failed: Vec<_> = std::fs::read_dir(&paths.hermes_home)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("hermes-agent.failed-"))
+        .collect();
+    assert_eq!(failed.len(), 1, "装坏的留一份给排查");
+    assert!(failed[0].path().join("broken-marker").is_file());
+}
+
+#[test]
+fn restore_backup_without_broken_dir_just_moves_back() {
+    let (_dir, paths) = fixture();
+    std::fs::remove_dir_all(&paths.install_dir).unwrap();
+    let backup = paths.hermes_home.join("hermes-agent.replaced-1");
+    std::fs::create_dir_all(&backup).unwrap();
+    restore_backup(&paths, &backup).unwrap();
+    assert!(paths.install_dir.is_dir() && !backup.exists());
+}
+
+#[test]
+fn prune_stale_uv_caches_keeps_current_process_and_other_dirs() {
+    let (_dir, paths) = fixture();
+    let h = &paths.hermes_home;
+    for name in [
+        ".catfish-hermes-uv-cache-10132-1794204182926348500",
+        ".catfish-hermes-uv-cache-616-1792026125660182700",
+        ".catfish-hermes-uv-cache-4242-1796027198463924300",
+        ".catfish-uv-cache",
+        ".catfish-hermes-python-stage-1",
+    ] {
+        std::fs::create_dir_all(h.join(name).join("sub")).unwrap();
+    }
+    assert_eq!(prune_stale_uv_caches(h, 4242), 2);
+    assert!(h.join(".catfish-hermes-uv-cache-4242-1796027198463924300").is_dir(), "本进程正在用的不删");
+    assert!(h.join(".catfish-uv-cache").is_dir(), "核心安装的共用缓存不动");
+    assert!(h.join(".catfish-hermes-python-stage-1").is_dir());
+    assert!(paths.install_dir.is_dir());
+}
