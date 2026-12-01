@@ -538,14 +538,15 @@ def test_get_min_interval_env(provider, monkeypatch):
 
 
 def test_buffer_persists_across_instances(fake_home, env_enable, mock_llm, sync_thread):
-    """5 个不同 provider instance 各调 1 次 sync_turn → 5 轮累积 → 第 5 个触发"""
+    """5 个不同 provider instance (同一会话) 各调 1 次 sync_turn → 5 轮累积 → 第 5 个触发
+    (12/01: 不同会话会按会话分开写, 见 test_journal_session_labels.py)"""
     import catfish_memory as _cm
 
     for i in range(5):
         # 新 instance (模拟 hermes api_server 每 chat new AIAgent)
         p = _cm.CatfishMemoryProvider()
-        p.initialize(session_id=f"session-{i}")
-        p.sync_turn(f"user msg {i}", f"assistant reply {i}", session_id=f"session-{i}")
+        p.initialize(session_id="session-x")
+        p.sync_turn(f"user msg {i}", f"assistant reply {i}", session_id="session-x")
 
     # 5 个 instance 各 1 turn, 累积 5 pair → 第 5 次应该触发
     assert len(mock_llm["summarize"]) == 1

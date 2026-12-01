@@ -44,6 +44,7 @@ try:
         _mark_wiki_sources_ingested,
         _parse_generation_output,
         _read_buffer,
+        _read_buffer_by_session,
         _read_full_journal,
         _read_picker_state_model,
         _read_queries_concat,
@@ -81,6 +82,7 @@ except ImportError:  # 独立脚本模式 (无父包)
         _mark_wiki_sources_ingested,
         _parse_generation_output,
         _read_buffer,
+        _read_buffer_by_session,
         _read_full_journal,
         _read_picker_state_model,
         _read_queries_concat,
@@ -440,11 +442,11 @@ class _DistillMixin:
         # gateway) 写的, 跳过」—— 但 buffer 已经清了, 跳过 = 这批对话永远不进日志。现在 journal
         # 只有插件自己写, 而自己写 (LLM 摘要) 常常要 6 秒以上, 别的会话也在写同一个文件,
         # 结果 11/23–30 一周跳过 76 批 (写进去的才 112 批)。这道防重已无对象, 删掉。
-        snapshot_pairs = _read_buffer(home)
+        snapshot = _read_buffer_by_session(home)
         _clear_buffer(home)
         _write_state(home, {"last_summary_ts": now})
 
-        self._spawn_summarize_thread(snapshot_pairs, model)
+        self._spawn_per_session(snapshot, model)
 
     # ── 写路径: sync_turn + 节流 (BL-MEMORY-SYNC-TURN-REFACTOR, 5/20) ───
     #
@@ -592,15 +594,25 @@ class _DistillMixin:
             lines.append("")
         return "\n".join(lines).rstrip()
 
+    def _spawn_per_session(
+        self,
+        snapshot: List[Tuple[str, List[Tuple[str, str]]]],
+        trigger_model: str,
+    ) -> None:
+        """一个会话一段日志, 抬头用这些对话自己的 session_id (12/01, 见 _read_buffer_by_session)。"""
+        for sid, pairs in snapshot:
+            self._spawn_summarize_thread(pairs, trigger_model, session_id=sid or self._session_id)
+
     def _spawn_summarize_thread(
         self,
         pairs: List[Tuple[str, str]],
         trigger_model: str,
+        session_id: Optional[str] = None,
     ) -> None:
         """spawn worker；模型只作诊断，真正发送前必须重新解析 picker。"""
         if not pairs:
             return
-        sid = self._session_id
+        sid = session_id if session_id is not None else self._session_id
         catfish_home = self._catfish_home_cached or _catfish_home()
         thread = threading.Thread(
             target=lambda: asyncio.run(
@@ -627,14 +639,14 @@ class _DistillMixin:
             return
 
         home = self._catfish_home_cached or _catfish_home()
-        snapshot_pairs = _read_buffer(home)
-        if not snapshot_pairs:
+        snapshot = _read_buffer_by_session(home)
+        if not snapshot:
             return
 
         _clear_buffer(home)
         _write_state(home, {"last_summary_ts": time.time()})
 
-        self._spawn_summarize_thread(snapshot_pairs, model)
+        self._spawn_per_session(snapshot, model)
 
     def _get_min_interval_seconds(self) -> int:
         """节流 B 阈值 (秒). 优先 yaml > env > default 1800."""
