@@ -73,3 +73,27 @@ describe("detectFocusReturn · 跳过压缩摘要 / 占位", () => {
     expect(r).toBeNull();
   });
 });
+
+describe("detectFocusReturn · 员工问的事小鲶已经答了 (12/01)", () => {
+  const away = { lastFocusLeftTs: NOW.getTime() - 60 * 60_000, lastFocusReturnTs: NOW.getTime() - 10_000, now: NOW };
+
+  it("问小鲶的问题已经回答 → 切回来不再把问题问回去", () => {
+    const messages = [msg("user", "高新资质进度现在怎么样了", 90), msg("assistant", "两家都在待备案……要不要建个提醒?", 89)];
+    expect(detectFocusReturn({ ...away, messages })).toBeNull();
+  });
+
+  it("让小鲶办的事已经回过 → 不出声", () => {
+    const messages = [msg("user", "帮我查一下示例科技的工商注册信息", 90), msg("assistant", "查到了: ……", 88)];
+    expect(detectFocusReturn({ ...away, messages })).toBeNull();
+  });
+
+  it("员工说自己要去做的事 → 回来照常问一句", () => {
+    const messages = [msg("user", "我先去开个会, 回头再弄申报材料", 90), msg("assistant", "好", 89)];
+    expect(detectFocusReturn({ ...away, messages })?.context.last_user_text).toBe("我先去开个会, 回头再弄申报材料");
+  });
+
+  it("员工的话还没回 (比如回复失败) → 照常问", () => {
+    const messages = [msg("user", "高新资质进度现在怎么样了", 90)];
+    expect(detectFocusReturn({ ...away, messages })).not.toBeNull();
+  });
+});
