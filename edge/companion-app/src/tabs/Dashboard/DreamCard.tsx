@@ -30,7 +30,16 @@ import { Ico } from "../../components/icons";
 type Phase =
   | { kind: "idle" }
   | { kind: "running"; done: number; total: number }
-  | { kind: "done"; ok: boolean; reason?: string; chunks?: number; bytes?: number; took?: number }
+  | {
+      kind: "done";
+      ok: boolean;
+      reason?: string;
+      chunks?: number;
+      bytes?: number;
+      took?: number;
+      failed?: number;
+      reconciled?: boolean;
+    }
   | { kind: "error"; msg: string };
 
 /** P3.5.1.7 (6/15 林舟 chunk 0/? 卡住排查): stderr 累积窗口, 诊断用. */
@@ -95,6 +104,8 @@ export default function DreamCard() {
             chunks: evt.chunks,
             bytes: evt.bytes,
             took: evt.took_seconds,
+            failed: evt.chunks_failed,
+            reconciled: evt.reconciled,
           });
           void refreshStatus();
         } else if (evt.event === "error") {
@@ -238,20 +249,24 @@ export default function DreamCard() {
       </div>
 
       {/* 终态显示 */}
-      {phase.kind === "done" && (
+      {phase.kind === "done" && (() => {
+        // 12/02: 有段没蒸成 / 当前状态没合并成, 不能只显示 ✓ —— 用琥珀色说清楚
+        const warn = phase.ok && ((phase.failed ?? 0) > 0 || phase.reconciled === false);
+        const calm = phase.ok && !warn;
+        return (
         <div
           style={{
             marginTop: 12,
             padding: "8px 12px",
-            background: phase.ok
+            background: calm
               ? "var(--catfish-hint-blue-bg)"
               : "var(--catfish-hint-amber-bg)",
             border: `1px solid ${
-              phase.ok ? "var(--catfish-hint-blue-border)" : "var(--catfish-hint-amber-border)"
+              calm ? "var(--catfish-hint-blue-border)" : "var(--catfish-hint-amber-border)"
             }`,
             borderRadius: "var(--radius-sm)",
             fontSize: 12,
-            color: phase.ok
+            color: calm
               ? "var(--catfish-hint-blue-text)"
               : "var(--catfish-hint-amber-text)",
           }}
@@ -259,14 +274,21 @@ export default function DreamCard() {
           {phase.ok ? (
             <>
               {phase.reason
-                ? <>✓ {reasonText(phase.reason)}</>
-                : <>✓ 整理完成 · {phase.chunks} 段 · 长期记忆 {formatBytes(phase.bytes ?? 0)} · 用时 {(phase.took ?? 0).toFixed(0)} 秒</>}
+                ? <>{warn ? "" : "✓ "}{reasonText(phase.reason)}</>
+                : <>{warn ? "" : "✓ "}整理完成 · {phase.chunks} 段 · 长期记忆 {formatBytes(phase.bytes ?? 0)} · 用时 {(phase.took ?? 0).toFixed(0)} 秒</>}
+              {(phase.failed ?? 0) > 0 && (
+                <div>其中 {phase.failed} 段这次没整理成, 已记下, 下次做梦会补上</div>
+              )}
+              {phase.reconciled === false && (
+                <div>「当前状态」这次没合并成, 先用简单拼接顶着, 下次再合并</div>
+              )}
             </>
           ) : (
             <>✗ 没有整理: {reasonText(phase.reason)}</>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {phase.kind === "error" && (
         <div

@@ -21,7 +21,7 @@
 //! ```json
 //! {"event":"start","total":12}
 //! {"event":"chunk","done":3,"total":12}
-//! {"event":"done","ok":true,"chunks":12,"bytes":4523,"model":"...","took_seconds":42.1}
+//! {"event":"done","ok":true,"chunks":12,"bytes":4523,"chunks_total":12,"bytes_written":4523,"chunks_failed":0,"incremental_from":0,"reconciled":true,"model":"...","took_seconds":42.1}
 //! {"event":"done","ok":false,"reason":"empty_journal","took_seconds":0.1}
 //! {"event":"error","msg":"..."}
 //! ```

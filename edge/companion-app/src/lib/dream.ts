@@ -58,6 +58,10 @@ export type DreamEvent =
       reason?: string;
       chunks?: number;
       bytes?: number;
+      /** 这次没蒸成的段数 (记成缺口, 下次补) */
+      chunks_failed?: number;
+      /** false = 「当前状态」合并没成, 头部用的确定性兜底 */
+      reconciled?: boolean;
       model?: string;
       took_seconds?: number;
     }
