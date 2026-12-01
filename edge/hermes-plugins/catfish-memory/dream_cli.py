@@ -106,6 +106,30 @@ def _build_progress_cb():
     return cb
 
 
+def _done_event(result: dict, model: str) -> dict:
+    """终态行。chunks/bytes 给 UI 卡片; chunks_total/bytes_written/chunks_failed/
+    incremental_from/reconciled 原名照传给 Rust describe() 写日志 —— 12/02 之前只传了
+    chunks/bytes, Rust 按原名读, 日志永远是「已重蒸 0 段 → 0 字节」, 段失败也看不到。"""
+    chunks_total = int(result.get("chunks_total", 0))
+    bytes_written = int(result.get("bytes_written", 0))
+    ev = {
+        "event": "done",
+        "ok": bool(result.get("ok")),
+        "reason": result.get("reason", ""),
+        "chunks": chunks_total,
+        "bytes": bytes_written,
+        "chunks_total": chunks_total,
+        "bytes_written": bytes_written,
+        "chunks_failed": int(result.get("chunks_failed", 0)),
+        "incremental_from": int(result.get("incremental_from", 0)),
+        "model": result.get("model", model),
+        "took_seconds": float(result.get("took_seconds", 0.0)),
+    }
+    if "reconciled" in result:
+        ev["reconciled"] = bool(result.get("reconciled"))
+    return ev
+
+
 async def _main_async(model: str, force: bool) -> int:
     # 懒 import — 让 argparse 错也能被 _emit
     try:
@@ -132,15 +156,7 @@ async def _main_async(model: str, force: bool) -> int:
 
     # 即使 ok=False (cooldown / empty_journal / llm_fail) 也走 done event
     # Rust / UI 端按 ok 字段区分.
-    _emit({
-        "event": "done",
-        "ok": bool(result.get("ok")),
-        "reason": result.get("reason", ""),
-        "chunks": int(result.get("chunks_total", 0)),
-        "bytes": int(result.get("bytes_written", 0)),
-        "model": result.get("model", model),
-        "took_seconds": float(result.get("took_seconds", 0.0)),
-    })
+    _emit(_done_event(result, model))
     return 0 if result.get("ok") else 0  # 都返 0, UI 看 ok 字段
 
 
