@@ -265,6 +265,14 @@ function deadlineKey(due: Date, text: string): string {
   return `deadline:${due.getMonth() + 1}/${due.getDate()}:${text}`;
 }
 
+/** 员工说的是「自己要去做 / 正在做」什么 (而不是问小鲶、让小鲶办) */
+const SELF_ACTION_RE = /我(先|去|来|在|要|得|正在|马上|待会|等会|一会|回头)|回头|稍后|晚点|等下|待会|一会儿/;
+
+function findLastIndex<T>(arr: T[], pred: (x: T) => boolean): number {
+  for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i])) return i;
+  return -1;
+}
+
 // ── 信号 3: focus 切回 Companion ───────────────────────────────
 
 /**
@@ -286,12 +294,20 @@ export function detectFocusReturn(args: {
   if (now.getTime() - lastFocusReturnTs > 90_000) return null;
 
   // 拿走前员工最后说的一句话 (跳过压缩摘要 / 占位这类 hermes 内部消息, 见 detectSilence)
-  const lastUser = [...messages].reverse().find((m) => employeeWords(m));
-  if (!lastUser) return null;
+  const lastUserIdx = findLastIndex(messages, (m) => !!employeeWords(m));
+  if (lastUserIdx < 0) return null;
+  const lastUser = messages[lastUserIdx];
   const lastUserTs = Date.parse(lastUser.ts);
   if (Number.isNaN(lastUserTs) || lastUserTs > lastFocusLeftTs) return null;
 
-  const snippet = (employeeWords(lastUser) ?? "").slice(0, 40);
+  const words = employeeWords(lastUser) ?? "";
+  // 12/01 林舟截图: 问「高新资质进度」, 小鲶已经答完, 切回来提醒条又冒出「高新资质进度咋样了?」——
+  // 模型只拿到员工那句原话, 把他的问题原样问了回来。员工那句是问小鲶 / 让小鲶办事、小鲶也回过了,
+  // 就没有要接着跟进的事 (答复就在对话里)。只有员工说了自己要去做什么 (「我去弄材料」) 才值得回来问一句。
+  const answered = messages.slice(lastUserIdx + 1).some((m) => m.role === "assistant" && !internalMessage(m));
+  if (answered && !SELF_ACTION_RE.test(words)) return null;
+
+  const snippet = words.slice(0, 40);
   const minsAway = Math.round(awayMs / 60000);
   return {
     kind: "focus",
