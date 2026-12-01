@@ -83,6 +83,38 @@ def _read_buffer(home: Path) -> List[Tuple[str, str]]:
     return pairs
 
 
+def _read_buffer_by_session(home: Path) -> List[Tuple[str, List[Tuple[str, str]]]]:
+    """同一份 buffer 按每条记下的 session_id 分组, 保持各会话首次出现的顺序。
+
+    12/01: buffer 是全局的 (api_server 每轮新建 instance), 一批里常混着几个会话; 原来整批用
+    「触发那一刻 instance 上的 session_id」当日志抬头 —— 员工的高新认定对话被记成了一个定时任务
+    列表会话 (api-167ae…), 知识卡「点回原对话」就点错。没记 session_id 的老条目归到 ""。
+    """
+    path = _buffer_file_path(home)
+    if not path.exists():
+        return []
+    groups: Dict[str, List[Tuple[str, str]]] = {}
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                role, content = obj.get("role"), obj.get("content")
+                if isinstance(role, str) and isinstance(content, str):
+                    sid = obj.get("session_id") if isinstance(obj.get("session_id"), str) else ""
+                    groups.setdefault(sid, []).append((role, content))
+    except OSError:
+        return []
+    return list(groups.items())
+
+
 def _append_to_buffer(home: Path, role: str, content: str, session_id: str) -> int:
     """append entry to buffer file. 返新 pair 数 (len(entries) // 2)."""
     path = _buffer_file_path(home)
