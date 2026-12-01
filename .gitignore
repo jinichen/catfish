@@ -53,7 +53,7 @@ coverage.xml
 # ============================================================
 # Node / TypeScript / Vite
 # ============================================================
-node_modules/
+node_modules
 .pnpm-store/
 dist/
 dist-ssr/
