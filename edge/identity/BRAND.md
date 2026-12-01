@@ -1,7 +1,7 @@
 # 鲶鱼品牌速查 (Brand Quick Reference)
 
 > 这是小鲶视觉身份的"使用说明书". 改 logo / 配色 / 字体 / 用法之前先读这一页.
-> 配套源文件: `catfish/branding/*.svg` (logo / 吉祥物 / 头像 / app icon master).
+> 配套源文件: `catfish/branding/*.svg` (logo / 吉祥物 / 头像 / app icon master), 全部派生图由 `node branding/render_brand.mjs` 生成。
 > Companion 应用内 token: `edge/companion-app/src/styles/tokens.css` (改这一处, 改全应用).
 
 ---
@@ -20,10 +20,13 @@
 |------|------|---------|
 | `logo-mascot.svg` | Onboarding 引导 / 启动闪屏 / 对外 banner / 名片 | 完整身体 + 双须 (从嘴角向前张开、尖端微翘, 10/12 改; 不要画成上下竖起的触角) + 大眼 + 腮红, 480x480 (横游姿态) |
 | `pet-mascot.svg` | **桌宠** (BL-E27, 5/5 ship) — 屏幕角落浮宠 | **站立** + **持鱼竿** + 钩上挂迷你小鱼 (员工赋权 + 自我反讽 meta), 100x140 竖直比 |
-| `logo-mark.svg` | favicon / PPT 角标 / 文档抬头 | 圆形 + 双须 S 曲线 + 鱼眼锚点, 256x256 |
+| `logo-mark.svg` | 品牌展示 / PPT 角标 / 文档抬头 | 深青圆底 + C 形双曲线 (奶油前段 + 浅青后段) + 鱼眼 + 暖橙锚点 (11/30 原标识优化版) |
+| `logo-symbol.svg` / `logo-symbol-dark.svg` | 无底符号: 放深色背景 / 浅色背景 | 同主标, 去掉圆底 |
+| `logo-mark-reverse.svg` | 深色或彩色背景上的反白 | 透明底白色 |
 | `logo-mark-mono.svg` | 单色印刷 / 反白 / 邮件签名 | currentColor 单色, 缩放无失真 |
 | `avatar-circle.svg` | Companion 聊天头像 / 通知图标 | 头部特写, 28x28 ~ 256x256 都清晰 |
-| `app-icon-master.svg` | macOS/iOS/Windows/Android app icon | macOS squircle 圆角方形 + 极简 mark |
+| `app-icon-master.svg` | macOS app icon (Dock / 启动台) | 圆角方形 + 符号 |
+| `app-icon-square.svg` | Windows / iOS / Android 及各尺寸 PNG | 满格方形实底 + 符号 (系统自己裁圆角) |
 
 **三轨制 (5/5 加桌宠):**
 - **吉祥物 mascot/avatar** 走亲和路线, 给员工 Onboarding / Dashboard 头像 (圆胖萌)
@@ -36,22 +39,42 @@
 
 ## 3. 配色 (深青 + 暖橙)
 
-### 主色 (深青系, 占 70%)
+### 寓意 (11/30 定)
 
-| 名称 | HEX | RGB | CSS 变量 | 用途 |
-|------|-----|-----|---------|------|
-| 墨青 (主) | `#0E5F66` | 14, 95, 102 | `--catfish-cyan` | 主按钮 / 链接 / icon 底色 |
-| 深青 (暗) | `#0A464C` | 10, 70, 76 | `--catfish-cyan-dim` | hover / 边框 / 文字强调 |
-| 亮青 (高光) | `#1A8A95` | 26, 138, 149 | `--catfish-cyan-bright` | 渐变高光 / 信息态 |
+**深水里安静做事, 须尖一点橙色告诉你「这件事要你看一下」。** 从角色故事 (§1 贴近员工、在水底为你做事) 引出来:
 
-### 辅色 (暖橙系, 占 ≤10%)
+| 颜色 | 寓意 | 跟产品的关系 |
+|------|------|-------------|
+| **深青** `#0A464C` | 深水: 沉稳、可靠、守得住 | 鲶鱼待在水底; 对应「数据不出员工电脑」的安全感, 也合央企 / 银行要的稳重 |
+| **浅青** `#8DB5B0` | 水面透下来的光 | C 形曲线的后半段, 像水波 —— 看得见, 不神秘 |
+| **奶油** `#FAF1E4` | 纸和灯光的温度 | 办公桌上的纸; 「不是冰冷的工具, 是有温度的同事」 |
+| **暖橙** `#F47B3D` | 须尖感知到的那一下: 提醒 / 锚点 | 只用在锚点和须尖; 界面上也只给「需要你注意」的东西, 所以面积要小 |
 
-| 名称 | HEX | RGB | CSS 变量 | 用途 |
-|------|-----|-----|---------|------|
-| 暖橙 | `#F47B3D` | 244, 123, 61 | `--catfish-orange` | CTA 按钮 / 在线指示点 / 须尖锚点 |
-| 浅橙 | `#F89866` | 248, 152, 102 | `--catfish-orange-soft` | hover / 浅徽章 / 腮红 |
+### 标识配色 (logo / 吉祥物 / app icon, 11/30 原标识优化版)
 
-### 中性 (占 20%)
+| 名称 | HEX | RGB | 用途 |
+|------|-----|-----|------|
+| 深青 (主色) | `#0A464C` | 10, 70, 76 | 主标圆底 / app icon 底 / 深色符号线条 / 吉祥物身体 |
+| 浅青 | `#8DB5B0` | 141, 181, 176 | C 形曲线后段 (交叠层) |
+| 奶油 | `#FAF1E4` | 250, 241, 228 | C 形曲线前段 / 头像底 / 鱼眼 |
+| 暖橙 | `#F47B3D` | 244, 123, 61 | 锚点 / 须尖, ≤10% |
+
+- 纯色, 不加渐变、高光、外发光 (5 月版的渐变已在 11/30 去掉)。
+- **取色注意**: Mac 上用「数码测色计」在屏幕上取深青, 读到的是 Display P3 值 `31, 69, 75`, 不是另一种颜色。物料 (PPT / 印刷 / 网页) 一律用上表的 sRGB HEX。
+
+### 应用界面配色 (Companion, 以 `edge/companion-app/src/styles/tokens.css` 为准)
+
+界面跟标识是同一家族, 但为了屏幕上的对比度单独调过, 数值不完全相同:
+
+| 名称 | HEX | CSS 变量 | 用途 |
+|------|-----|---------|------|
+| 墨青 (主) | `#0E6169` | `--catfish-cyan` | 主按钮 / 链接 / icon 底色 |
+| 墨青暗 | `#0A4A51` | `--catfish-cyan-dim` | hover / 边框 / 文字强调 |
+| 墨青亮 | `#168D99` | `--catfish-cyan-bright` | 链接 / 信息态 |
+| 暖橙 | `#F0703A` | `--catfish-orange` | CTA / 在线指示点 / 锚点, ≤10% |
+| 浅橙 | `#F79A6B` | `--catfish-orange-soft` | hover / 浅徽章 |
+
+### 界面中性色 (下表是 5 月版, 现值以 tokens.css 为准)
 
 | 名称 | HEX | CSS 变量 | 用途 |
 |------|-----|---------|------|
@@ -92,7 +115,8 @@
 
 - × 不要拉伸/挤压 logo (永远等比例缩放)
 - × 不要改 logo 颜色 (单色场景用 `logo-mark-mono.svg` 的 currentColor)
-- × 不要给 logo 加投影/渐变/外发光等装饰效果 (本身已有渐变)
+- × 不要给 logo 加投影/渐变/外发光等装饰效果 (11/30 起标识是纯色)
+- × 不要拆掉橙色锚点, 小尺寸优先用主标, 不用完整吉祥物
 - × 不要在彩色背景上放彩色 logo (用 mono 反白版)
 - × 不要把吉祥物用于"严肃公文" (用 mark; 吉祥物只用于面向员工的友好场景)
 - × 不要旋转 logo (鱼眼朝向有方向感, 旋转后看着头朝下)
@@ -130,11 +154,12 @@ UI / Email / 公告文案统一遵循 SOUL.md 的"鲶鱼语调":
 
 | 想改什么 | 改哪里 | 谁批 |
 |---------|--------|------|
-| 主色 / 辅色 | `tokens.css` + 重渲染 `branding/*.svg` | 林舟 |
-| Logo 形状 | 改 `branding/*.svg` 后跑 `python3 branding/render_icons.py` | 林舟 |
+| 标识配色 | `branding/render_brand.mjs` 里的颜色定义, 跑 `node branding/render_brand.mjs` | 林舟 |
+| 界面配色 | `tokens.css` | 林舟 |
+| Logo 形状 | 主标改 `render_brand.mjs` (生成器, 别手改输出); 吉祥物 / 头像改 `branding/*.svg`; 再跑 `node branding/render_brand.mjs` | 林舟 |
 | 字体 | `tokens.css` `--font-sans` | 设计 + IT |
 | 用法红线 | 本文件 § 6 | 林舟 |
 
 ---
 
-最后更新: 2026-05-03 (五一 sprint 5/3)
+最后更新: 2026-12-01 (换原标识优化版 + 配色寓意; 上一版 2026-05-03)
