@@ -17,17 +17,17 @@
 
 # 1. tests/test_prompt_security.py:257 — 单测里的 "token: ghp_abcdef1234567890"
 #    用来验 BL-FIX13 detect_credentials_in_text 函数能逮到这种 pattern, 不是真 token.
-96e5179a189c7186fd1481bbd04cbebad485a1b1:central/llm-gateway/tests/test_prompt_security.py:generic-api-key:257
+266c690aee36268c0f8cfdfb5e94cdbca3d41627:central/llm-gateway/tests/test_prompt_security.py:generic-api-key:257
 
 # 2. skills-hub app.py 旧版 line 156 的 curl docstring
 #    (现在迁到 line 216, 但 commit blob 里旧版仍触发 curl-auth-header 规则)
-2762b2486b6a1b8bfc7c82503273e49382543dfb:central/skills-hub/src/catfish_skills_hub/app.py:curl-auth-header:156
+cf476d7ad280b3be9e37a17ad8fa5bdabf8d04a2:central/skills-hub/src/catfish_skills_hub/app.py:curl-auth-header:156
 
 # 3. P42 (6/5 林舟) — memory_distill.py:280 是 LLM 调用的参数 dict
 #    ("max_tokens" / "frequency_penalty" / "presence_penalty"), 不是 secret。
 #    gitleaks 的 generic-api-key 规则对这种 key-value 会 fuzzy 误判。
 #    文件后来被 refactor 掉了, 但 commit 3151362f 的 blob 还在历史里。
-3151362ff559d583a8b98353d2bdafc29de75866:central/llm-gateway/src/catfish_gateway/memory_distill.py:generic-api-key:280
+12ad47d053dae552288fc1613a137bba2ae44429:central/llm-gateway/src/catfish_gateway/memory_distill.py:generic-api-key:280
 
 
 # ── 二、真泄漏 (9/19) ────────────────────────────────────────
@@ -74,10 +74,10 @@
 #   不能跟着后来的目录改名改。9/22 改名时把它们一起改成了 catfish-poc, 豁免
 #   静默失效, 9/24 起每晚的全历史扫描天天失败 (push 扫描只看新提交, 一直是绿的)。
 #   scripts/check_gitleaksignore.py 在 gitleaks 之前核对每条豁免都指得到文件。
-732b73577846aa2950da50d172f53a7667b826d3:delivery/dahua-poc/docs/达华服务端一键部署SOP.md:generic-api-key:129
-732b73577846aa2950da50d172f53a7667b826d3:delivery/dahua-poc/docs/达华服务端一键部署SOP.md:generic-api-key:140
-7de599548eff3854ad0f2b20341300f274f1e167:central/达华交付-完整部署手册.md:generic-api-key:160
-7de599548eff3854ad0f2b20341300f274f1e167:central/达华交付-完整部署手册.md:generic-api-key:171
-d56b7afd0f90b7fd4bde08e58c7754d50d34a4ce:central/达华服务端一键部署SOP.md:generic-api-key:108
-d56b7afd0f90b7fd4bde08e58c7754d50d34a4ce:central/达华服务端一键部署SOP.md:generic-api-key:119
-af8f307ea7b69e02a7b0dcb29e172b2e377f3fbe:central/secret-broker/bench/docker-compose-broker-bench.yml:generic-api-key:42
+b1f6286318dd220321d644d8532b3a797dc1a883:delivery/dahua-poc/docs/达华服务端一键部署SOP.md:generic-api-key:129
+b1f6286318dd220321d644d8532b3a797dc1a883:delivery/dahua-poc/docs/达华服务端一键部署SOP.md:generic-api-key:140
+6aaa9fee553822b8432023342260cbd63f9766bf:central/达华交付-完整部署手册.md:generic-api-key:160
+6aaa9fee553822b8432023342260cbd63f9766bf:central/达华交付-完整部署手册.md:generic-api-key:171
+15f3c43c27bd86c8bb47ee63226daf191272624e:central/达华服务端一键部署SOP.md:generic-api-key:108
+15f3c43c27bd86c8bb47ee63226daf191272624e:central/达华服务端一键部署SOP.md:generic-api-key:119
+458b2aa9bf8a18d09acfbdb13b91172df3164288:central/secret-broker/bench/docker-compose-broker-bench.yml:generic-api-key:42
