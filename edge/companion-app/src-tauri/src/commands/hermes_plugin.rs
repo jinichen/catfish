@@ -169,8 +169,8 @@ pub fn bootstrap_hermes_plugin() {
         }
     };
 
-    // 1b) 红线策略插件 catfish-policy (10/21): 同一套同步 + 启用, 变了一起重启
-    plugin_changed |= super::hermes_policy_plugin::bootstrap_policy_plugin();
+    plugin_changed |= super::hermes_policy_plugin::bootstrap_policy_plugin(); // 1b) 红线策略插件 (10/21)
+    plugin_changed |= super::hermes_unused_platforms::disable_unused_platform_plugins(); // 12/02 photon 刷警告
     plugin_changed |= super::hermes_weixin_plugin::bootstrap_weixin_plugin(); // 12/02 v0.23.6 微信移出核心
 
     // 1c) 专家机器人 profile 里那份 (10/30): 主 gateway 进程也会加载它, 不同步就一直是旧版
