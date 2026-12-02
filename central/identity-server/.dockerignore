@@ -30,3 +30,9 @@ htmlcov
 .git
 .DS_Store
 *.log
+
+# 12/03: 本机的真实账号/客户端/数据库配置 (gitignored) 不进镜像。
+# 交付现场由 docker-compose 把 ./identity-server/config 挂到 /app/config, 镜像里只留 *.example。
+config/users.yaml
+config/clients.yaml
+config/database.yaml
