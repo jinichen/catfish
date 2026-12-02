@@ -46,7 +46,7 @@ pub struct PhishingMarks {
     pub senders: BTreeMap<String, SenderMark>,
 }
 
-/// "信息安全中心 <FF_NIC@example-group.cn>" → ("nic@example-group.cn", "信息安全中心")
+/// "信息安全中心 <NIC@example-group.cn>" → ("nic@example-group.cn", "信息安全中心")
 pub fn address_of(sender: &str) -> Option<(String, String)> {
     let s = sender.trim();
     let (name, addr) = match (s.rfind('<'), s.rfind('>')) {
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn 认发件地址() {
-        assert_eq!(address_of("信息安全中心 <FF_NIC@example-group.cn>"),
+        assert_eq!(address_of("信息安全中心 <NIC@example-group.cn>"),
                    Some(("nic@example-group.cn".into(), "信息安全中心".into())));
         assert_eq!(address_of("a@b.cn"), Some(("a@b.cn".into(), String::new())));
         assert_eq!(address_of("没有地址"), None);
@@ -186,7 +186,7 @@ mod tests {
     fn 标_改_撤销() {
         let mut m = PhishingMarks::default();
         set_mark(&mut m, "信息安全中心 <nic@example-group.cn>", Some(SAFE), "安全预警", "2026-11-07T15:00:00Z").unwrap();
-        assert_eq!(verdict_for(&m, "Ff_Nic@example-group.cn"), Some(SAFE));
+        assert_eq!(verdict_for(&m, "Nic@Example-Group.cn"), Some(SAFE));
         set_mark(&mut m, "nic@example-group.cn", Some(PHISHING), "", "2026-11-07T16:00:00Z").unwrap();
         assert_eq!(verdict_for(&m, "x <nic@example-group.cn>"), Some(PHISHING));
         set_mark(&mut m, "nic@example-group.cn", None, "", "").unwrap();

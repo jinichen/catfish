@@ -31,7 +31,7 @@
 - 自建 OIDC = 给"自己有 SSO 的客户"留接口, 工作量几乎是 0 (OIDCProvider 已经写好, 飞书也是 OIDC 适配)
 - 钉钉 / 企微留 Phase 2, 客户问就说"Q3 出"
 
-**今天新考量**: 示例集团集团客户**自己有 ACME-SSO**. 自建 OIDC 让它能直接接, 不用等 Phase 2.
+**今天新考量**: 示例集团客户**自己有 ACME-SSO**. 自建 OIDC 让它能直接接, 不用等 Phase 2.
 
 > **拍板**: ⬜ A · ⬜ B · ⬜ C
 
@@ -71,7 +71,7 @@
 - audit log 看 `alice@example-corp.cn` 比 `1234567` 清晰
 - 唯一缺点: 员工 email 改了要重新 onboarding (但极少发生)
 
-**今天新考量**: 你用户名是 `alice` — 假设客户场景 email 也是 `alice@example-corp.cn` 这种, 跟你日常一致.
+**今天新考量**: 假设客户场景 email 形如 `alice@example-corp.cn`, 跟员工日常用的邮箱一致.
 
 > **拍板**: ⬜ A · ⬜ B · ⬜ C
 

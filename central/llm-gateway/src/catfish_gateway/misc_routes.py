@@ -1,7 +1,7 @@
 """目录 / 模型 / embeddings / 身份 / 边缘工具配置 等零散路由 —— 从 app.py 拆出 (8/15)。
 
 /v1/catalog · /v1/models · /v1/models/{id} · /v1/embeddings · /v1/roles ·
-/v1/edge/tool-config[/{tool}] · /api/me · /api/dev/users ·
+/v1/edge/tool-config[/{tool}] · /v1/edge/customer-soul · /api/me · /api/dev/users ·
 /api/proactive/{starter,contextual} · /api/central/version · 四个探活 stub (/healthz /version
 /api/v1/models /props)
 
@@ -140,6 +140,23 @@ def register_misc_routes(app) -> None:
             # 要不要加载客户专属的 SOUL_<客户>.md —— 原来客户端默认 ACME, 别家员工也收到了 ACME 的规则
             "customer": (os.environ.get("CATFISH_CUSTOMER") or "").strip().lower(),
         }
+
+    @app.get("/v1/edge/customer-soul")
+    async def edge_customer_soul(
+        user: User = Depends(get_current_user),
+    ) -> dict[str, str]:
+        """12/02: 客户专属 SOUL 由中央下发, 不再编进 Companion 二进制。
+
+        返 {"customer": 小写客户名 (没配为空串), "content": 中央机器上
+        SOUL_<CUSTOMER>.md 的内容 (没配 / 没文件为空串)}。鉴权跟 /api/me 一样。
+        读文件复用 identity_inject._read_soul_customer (同一份 mtime 缓存)。
+        Companion 拿到非空 content 才写本机; 空 content 不删员工本机已有文件。
+        """
+        from .identity_inject import _read_soul_customer  # 懒 import, 跟 tool-config 一样
+
+        customer = (os.environ.get("CATFISH_CUSTOMER") or "").strip().lower()
+        content = _read_soul_customer() if customer else ""
+        return {"customer": customer, "content": content}
 
     @app.get("/v1/edge/tool-config/{tool_name}")
     async def edge_tool_config(

@@ -108,7 +108,7 @@ pub async fn wiki_create_entity_or_concept(
         ));
     }
 
-    // 9/24: 标题已是别的条目的标题/别名 (「示例科技」是「示例科技有限公司」的
+    // 9/24: 标题已是别的条目的标题/别名 (「示例」是「示例科技有限公司」的
     // 别名) —— 同一个东西, 去改那一条。跟蒸馏侧 / tool-bridge 同一道闸。
     if let Some((owner_path, owner_title)) = name_owner(&home, title_trimmed) {
         return Err(format!(

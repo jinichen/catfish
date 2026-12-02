@@ -37,7 +37,7 @@
 | 596-604 | 语气 | **CORE** | |
 | 605-644 | 情绪/关系建立 BL-E16 | **CORE** | 通用边界 |
 | 645-682 | 工具偏好表 + MCP 命名 | **CORE** | 工具路由必需 |
-| **663-682** | **内网域名 http 不升 https** | **DEMO/ACME** | 整段 .example-corp.cn / .10086.cn / 示例集团内网 — 非 ACME 客户用不上, 是**伪装成安全的业务知识** |
+| **663-682** | **内网域名 http 不升 https** | **DEMO/ACME** | 整段 .example-corp.cn / .example-isp.cn / 示例集团内网 — 非 ACME 客户用不上, 是**伪装成安全的业务知识** |
 | 683-708 | 多模态能力 | **CORE** | 防 self-deny |
 | 709-742 | 别让员工跑 shell | **CORE** | 通用 UX |
 | 743-749 | 你不做的事 | **CORE** | |
@@ -63,7 +63,7 @@
 
 # 3. 关键诊断
 
-**真正的 DEMO/ACME 特定**: §663-682 (内网域名 http) — 整段 `.example-corp.cn / .10086.cn / .example-group.cn` 是示例集团内网约定. 卖给字节/美团/华为则需要换域名. **是伪装成 CORE 安全的 ACME 业务知识**.
+**真正的 DEMO/ACME 特定**: §663-682 (内网域名 http) — 整段 `.example-corp.cn / .example-isp.cn / .example-group.cn` 是示例集团内网约定. 卖给字节/美团/华为则需要换域名. **是伪装成 CORE 安全的 ACME 业务知识**.
 
 **EXAMPLE (通用纪律 + ACME 例子)**: §39-101 BL-FED2 的 5/14 demo 段, §1193-1259 批量抓取的 EIS 145 条例子, §1320-1389 execute_code 的 EIS 抓取踩坑 — 可保留方法论但抽掉具体 demo 数据.
 
@@ -133,7 +133,7 @@ gateway 已有 `system_prompt_assembler` (rule-based). 加规则:
 
 | 风险 | 缓解 |
 |---|---|
-| 拆 §663-682 http 升级 → demo .example-corp.cn 撞 ERR_CONNECTION_REFUSED | gateway 加 URL 检测, 命中 `.example-corp.cn / .10086.cn` 时强制注入这段 |
+| 拆 §663-682 http 升级 → demo .example-corp.cn 撞 ERR_CONNECTION_REFUSED | gateway 加 URL 检测, 命中 `.example-corp.cn / .example-isp.cn` 时强制注入这段 |
 | 拆 §1553-1745 Skill 生成 → LLM 自决创建脏 skill | 保留 §1611 红线"不自动 create" 在 SOUL_LITE |
 | 拆 turn 控制三段 → 5/9 demo 翻车风险 | 合并时保留所有 ❌ 反例字面量, 别压缩例子 |
 | 教学边界 §507-595 ★★★ 永远 CORE | 不动, 5/12 翻 8 次的根因 |

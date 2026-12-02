@@ -115,7 +115,7 @@ function MailDomainsCard({ p, onSaved }: { p: OrgPolicy | null; onSaved: (p: Org
         不填的话, 每台电脑按员工自己配的工作邮箱算 (下属单位、合作方的域名就认不出)。
         gmail.com、qq.com、163.com 这类公共邮箱不能填 —— 谁都能注册。
       </p>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={"example-group.cn\nffcs.cn"}
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={"example-group.cn\nexample-corp.cn"}
                 style={{ width: "100%", maxWidth: 420, padding: "6px 8px", fontFamily: "inherit" }} aria-label="本单位邮箱域名" />
       <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
         <button type="button" disabled={busy || same} onClick={() => void save(list)}>保存</button>

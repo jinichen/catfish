@@ -19,9 +19,9 @@ def test_解析_账号_编号_多少秒之前():
 
     def run(script: str) -> str:
         seen["script"] = script
-        return "examplegroup\x1f3542\x1f37\n"
+        return "ExampleGroup\x1f3542\x1f37\n"
 
-    assert rd.newest_draft(run, 120) == ("examplegroup", "3542", 37)
+    assert rd.newest_draft(run, 120) == ("ExampleGroup", "3542", 37)
     assert "set maxAge to 120" in seen["script"]
     # 时间在 Mail 里相减 (不把 Date 头拿出来比), 各账号的草稿箱都看
     assert "nowD - (date sent of m)" in seen["script"] and "repeat with acc in accounts" in seen["script"]
@@ -48,7 +48,7 @@ def test_命令输出跟那一笔同样的字段_取最新的(capsys):
 
         def recent_draft(self, max_age):
             assert max_age == 90
-            return ("apple_mail|examplegroup|3542", 30)
+            return ("apple_mail|ExampleGroup|3542", 30)
 
     class B:
         name = "other"

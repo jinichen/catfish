@@ -6,7 +6,7 @@
  */
 import type { PhishingMarks, PhishingScanResult } from "./tauri_services";
 
-/** "信息安全中心 <FF_NIC@example-group.cn>" → "nic@example-group.cn"; 认不出 = "" */
+/** "信息安全中心 <NIC@example-group.cn>" → "nic@example-group.cn"; 认不出 = "" */
 export function senderAddress(sender: string | null | undefined): string {
   const s = (sender ?? "").trim();
   const m = s.match(/<([^<>]+)>\s*$/);

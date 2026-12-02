@@ -181,7 +181,7 @@ def _mixed_inbox():
 
 
 def test_without_uidplus_only_our_mail_is_expunged(home, monkeypatch):
-    """真机 (电信邮箱) 没有 UIDPLUS, 只有裸 EXPUNGE —— 它会清掉文件夹里所有
+    """真机 (示例集团邮箱) 没有 UIDPLUS, 只有裸 EXPUNGE —— 它会清掉文件夹里所有
     带 \\Deleted 的。别人标记待删的必须原样留着, 而且标记要挂回去。
 
     9/21 版的做法是只打标记不清, 容量腾不出来; 而且这个函数从来没被调用,

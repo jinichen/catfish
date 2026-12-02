@@ -135,6 +135,6 @@ def test_摘录多了字或改了字_不算():
 
 
 def test_跳过太多字_不算凑出来的():
-    src = "中" + "无关" * 40 + "电示例科技信息安全"
+    src = "示" + "无关" * 40 + "例科技信息安全"
     out, st = v.verify_page(_card("- x 〔原文:「示例科技信息安全」〕"), src)
     assert st["dropped"] == 1

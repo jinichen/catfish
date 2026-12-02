@@ -372,12 +372,12 @@ def test_全公司_撤下后其他部门也看不到_销售摘要不能发全公
 
 def test_preview_去掉标题重复和格式符号():
     from catfish_wiki_hub.preview import make_preview
-    body = "# 示例科技有限公司\n\n示例科技有限公司（简称**示例科技**）成立于1987年。\n\n| 项 | 值 |\n|---|---|\n| 注册资本 | 2.01亿 |"
+    body = "# 示例科技有限公司\n\n示例科技有限公司（简称**示例科技**）成立于2001年。\n\n| 项 | 值 |\n|---|---|\n| 注册资本 | 1.5亿 |"
     p = make_preview("示例科技有限公司", body)
     assert not p.startswith("#") and "**" not in p and "|" not in p
-    assert p.startswith("示例科技有限公司（简称示例科技）成立于1987年"), p
+    assert p.startswith("示例科技有限公司（简称示例科技）成立于2001年"), p
     assert make_preview("示例研究院", "# 示例研究院 - 示例研究院牵头产业创新") == "示例研究院牵头产业创新"
-    assert "注册资本 2.01亿" in p
+    assert "注册资本 1.5亿" in p
 
 
 def test_preview_原件页不露本机路径():

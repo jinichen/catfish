@@ -341,7 +341,7 @@ class ImapSyncAdapter(ImapAdapter):
 
         # 服务器没有 UIDPLUS 时怎么只删这几封
 
-        9/21 写好这个函数时, 电信邮箱没有 UIDPLUS, 裸 EXPUNGE 会连带清掉别处
+        9/21 写好这个函数时, 示例集团邮箱没有 UIDPLUS, 裸 EXPUNGE 会连带清掉别处
         标记待删的邮件, 于是只打标记不清 —— 容量腾不出来, 而且这个函数从来
         没被调用过, 界面上的保留策略一直没生效 (9/27 查出)。现在由
         imap_purge.expunge_only 处理: 清之前先摘掉别人的删除标记, 清完挂回去。

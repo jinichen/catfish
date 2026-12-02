@@ -89,7 +89,7 @@ def body_html(msg: EmailMessage) -> str:
 # ============================================================
 #
 # 9/18 林舟 catch "为什么图片显示不出来"。实测那封 (信息安全中心的通知,
-# apple_mail|examplegroup|2610) 的结构:
+# apple_mail|ExampleGroup|2610) 的结构:
 #
 #     multipart/related
 #     ├── multipart/alternative (text/plain + text/html)

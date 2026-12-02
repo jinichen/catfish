@@ -153,7 +153,7 @@ def test_apple_mail_gets_the_attachment_list_through_a_file(tmp_path):
             with open(m.group(1), encoding="utf-8") as fh:
                 seen["list"] = fh.read()
             seen["script"] = script
-            return f"examplegroup{FS}2801{FS}4"
+            return f"ExampleGroup{FS}2801{FS}4"
         return "OK"
 
     with (

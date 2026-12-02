@@ -31,7 +31,7 @@ TASK_TOOLS: List[Dict[str, Any]] = [
             "properties": {
                 "to_sub": {
                     "type": "string",
-                    "description": "对方 SSO sub (邮箱, 例 bob@example-corp.cn); 不知道就问员工",
+                    "description": "对方 SSO sub (邮箱); 不知道就问员工",
                 },
                 "question": {
                     "type": "string",

@@ -80,7 +80,7 @@ _RECENT_WINDOW = 30
 def uid_by_recent_headers(conn, msg_id: str) -> str | None:
     """HEADER 搜索不管用时的兜底: 取文件夹里最新几封的 Message-ID 逐个比。
 
-    9/26 Windows 实测: 存草稿「草稿存进去了, 但找不回它的 UID」—— 电信邮箱对
+    9/26 Windows 实测: 存草稿「草稿存进去了, 但找不回它的 UID」—— 示例集团邮箱对
     `UID SEARCH HEADER Message-ID <...>` 返回空。服务器没有 UIDPLUS, 拿不到
     APPENDUID, 只剩这条路。调用前已经 SELECT 了目标文件夹。
     """

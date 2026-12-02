@@ -72,8 +72,8 @@ import { splitMine } from "./wikiHubStatus";
 
 describe("splitMine (11/13 同事分享里不列自己分享的)", () => {
   const docs = [
-    { file_id: "a", published_by: "ChenHongbo@example-corp.cn" },
-    { file_id: "b", published_by: "zhang@example-corp.cn" },
+    { file_id: "a", published_by: "Alice@example-corp.cn" },
+    { file_id: "b", published_by: "bob@example-corp.cn" },
     { file_id: "c", published_by: "alice@example-corp.cn " },
   ];
   it("按登录邮箱分出自己的, 不分大小写和首尾空白", () => {

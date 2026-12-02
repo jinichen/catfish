@@ -151,7 +151,7 @@ def _subsequence(short: str, long: str) -> bool:
 
 def names_alike(a: str, b: str) -> bool:
     """「像」的定义 (跟界面 wikiRelationshipTasks.namesAlike 同一条): 归一后一样 (云堤 / 云堤公司),
-    或者短的是长的子序列且长度不少于长的一半 (人力部 / 人力资源部; 「北京分公司」对「北京示例…福州分公司」就不算)。"""
+    或者短的是长的子序列且长度不少于长的一半 (人力部 / 人力资源部; 「北京分公司」对「示例科技北京公司…福州分公司」就不算)。"""
     na, nb = normalize_name(a), normalize_name(b)
     if not na or not nb:
         return False

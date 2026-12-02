@@ -86,7 +86,7 @@ export default function App() {
     return startEgressAnchorLoop();
   }, []);
 
-  // 10/31: 客户专属 SOUL 跟中央 /api/me 的 customer 走 (原来默认 ACME)
+  // 10/31: 客户专属 SOUL 跟中央走: /api/me 的 customer + /v1/edge/customer-soul 下发的内容 (12/02)
   useEffect(() => {
     if (!isTauriRuntime()) return;
     return startCustomerSync();

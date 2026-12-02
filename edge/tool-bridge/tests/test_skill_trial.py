@@ -248,7 +248,7 @@ def test_试用结果带上工作流运行的每步和文件(home, monkeypatch):
 
 # ── 审批人试用 (专家包) ─────────────────────────────────────────────
 
-SCRIPT = "def render_eis_login(params):\n    _call('catfish_browser_goto', {'url': 'https://eis.example.com/login'})\n    return {}\n"
+SCRIPT = "def render_site_login(params):\n    _call('catfish_browser_goto', {'url': 'https://eis.example.com/login'})\n    return {}\n"
 DEF = {"id": "qual", "name": "资质专员", "description": "处理资质申请", "persona": "我是资质专员。",
        "workflows": [], "skills": ["personal/site-login"],
        "routes": [{"when": "登录 EIS", "use": "skill:personal/site-login"}], "tool_groups": []}

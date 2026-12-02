@@ -146,7 +146,7 @@ def test_识别出的字太少_不算(tmp_path, fake_ocr, monkeypatch):
 
 
 def test_windows_汉字间的空格去掉():
-    assert ocr._CJK_GAP.sub("", "北 京 福 富 软 件 Co Ltd 第 一 章") == "北京示例软件 Co Ltd 第一章"
+    assert ocr._CJK_GAP.sub("", "示 例 科 技 软 件 Co Ltd 第 一 章") == "示例科技软件 Co Ltd 第一章"
 
 
 def test_配置里自动带上图片类型_可以关掉(tmp_path, monkeypatch):

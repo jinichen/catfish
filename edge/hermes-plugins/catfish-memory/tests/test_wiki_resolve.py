@@ -92,13 +92,13 @@ def test_load_nodes_reads_aliases(tmp_path):
     ents = tmp_path / "wiki" / "entities"
     ents.mkdir(parents=True)
     (ents / "slkj.md").write_text(
-        '---\ntype: entity\ntitle: 示例科技有限公司\naliases: ["示例科技", "示例科技"]\n---\n\n正文。\n',
+        '---\ntype: entity\ntitle: 示例科技有限公司\naliases: ["示例科技", "示例"]\n---\n\n正文。\n',
         encoding="utf-8",
     )
     nodes = load_nodes(tmp_path)
     assert len(nodes) == 1
-    assert nodes[0].aliases == ["示例科技", "示例科技"]
-    assert resolve_wiki_ref("示例科技", nodes).how == "alias"
+    assert nodes[0].aliases == ["示例科技", "示例"]
+    assert resolve_wiki_ref("示例", nodes).how == "alias"
 
 
 def test_load_nodes_reads_ontology_status(tmp_path):

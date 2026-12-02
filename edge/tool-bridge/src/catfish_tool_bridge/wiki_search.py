@@ -396,7 +396,7 @@ def _expand(fused: dict[int, dict[str, Any]], meta: list[dict[str, Any]], seeds:
 
 
 def _name_hits(query: str, meta: list[dict[str, Any]], fused: dict[int, dict[str, Any]]) -> None:
-    """问题里原文写着某条的标题 / 别名 → 那条排最前 (11/08 金标: 「北京示例…福州分公司 的全称」被母公司和「北京分公司」挤出前五,
+    """问题里原文写着某条的标题 / 别名 → 那条排最前 (11/08 金标: 「示例科技北京公司…福州分公司 的全称」被母公司和「北京分公司」挤出前五,
     单字 BM25 分不清前缀)。越长的名字越靠前; 两字以下的别名不算 (太容易误中)。"""
     q = query.lower()
     for i, p in enumerate(meta):

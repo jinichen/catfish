@@ -574,7 +574,7 @@ class ImapAdapter(EmailAdapter):
         uids = data[0].split() if typ == "OK" and data and data[0] else []
         if uids:
             return max(uids, key=int).decode("ascii")
-        # 9/26 真机: 电信邮箱的 HEADER 搜索对 Message-ID 返回空 —— 草稿其实存进去了。
+        # 9/26 真机: 示例集团邮箱的 HEADER 搜索对 Message-ID 返回空 —— 草稿其实存进去了。
         return imap_drafts.uid_by_recent_headers(conn, msg_id)
 
     def _build_rfc822(

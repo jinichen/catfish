@@ -18,14 +18,10 @@ PYTHONPATH=src python3 -m catfish_identity
 默认 http://127.0.0.1:8998 (没 https, dev 用). 生产部署改 env CATFISH_IDENTITY_ISSUER.
 issuer **必须**跟 gateway 配置的 OIDC issuer 完全一致, 否则 JWT 验签 aud 校验失败.
 
-# Demo user (config/users.yaml 默认)
+# 用户表 (config/users.yaml)
 
-```
-alice@example-corp.cn  /  catfish123
-demo@example-corp.cn        /  demo123
-```
-
-5 月 demo 时演示用. 生产部署客户改 yaml.
+config/users.yaml 不进 git, 首次部署从 config/users.yaml.example 复制再改
+(示例账号如 alice@example-corp.cn / demo@example-corp.cn 由本机自己生成 hash)。
 """
 
 from __future__ import annotations

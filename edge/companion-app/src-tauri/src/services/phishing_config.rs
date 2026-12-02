@@ -4,7 +4,7 @@
 //!
 //! P3.3.58 的 35 条规则 + 9 个关键词数组 + 3 个函数体 let 数组 + 5 个阈值
 //! 全硬编码在 phishing_scan.rs 里. 这种"产品级 deterministic 规则集"对单
-//! 员工本机用足够, 但**电信集团政企事业部场景**下:
+//! 员工本机用足够, 但**示例集团政企事业部场景**下:
 //!   - 集团信安要按自家标准动规则
 //!   - 各省可加省级特有规则
 //!   - 政企客户域名 (example-group.cn / example-cloud.cn) 要白名单
@@ -557,8 +557,8 @@ mod tests {
         cfg.domain_lists.org_whitelist = vec!["example-group.cn".into()];
         // 关键防穿越: example-group.cn.attacker.com 不能算白名单
         assert!(!cfg.is_whitelisted_domain("example-group.cn.attacker.com"));
-        // 也不算: notchinatelecom.cn
-        assert!(!cfg.is_whitelisted_domain("notchinatelecom.cn"));
+        // 也不算: notexample-group.cn
+        assert!(!cfg.is_whitelisted_domain("notexample-group.cn"));
     }
 
     #[test]

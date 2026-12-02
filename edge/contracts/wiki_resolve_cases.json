@@ -12,7 +12,7 @@
     "而数组是按 mtime 倒序排的 —— 图长什么样取决于哪个文件最近被改过。"
   ],
   "files": [
-    { "rel_path": "wiki/entities/a.md", "slug": "shi-li-ke-ji-xin-xi-ke-ji-you-xian-gong-si", "title": "示例科技有限公司", "aliases": ["示例科技", "示例科技"] },
+    { "rel_path": "wiki/entities/a.md", "slug": "shi-li-ke-ji-xin-xi-ji-shu-you-xian-gong-si", "title": "示例科技信息技术有限公司", "aliases": ["示例科技", "示例"] },
     { "rel_path": "wiki/entities/b.md", "slug": "xiao-shou-xu-ke-zheng-shi-li-ke-ji-API", "title": "销售许可证-示例科技API与应用系统安全审计V2.0", "aliases": [] },
     { "rel_path": "wiki/entities/c.md", "slug": "chenxiuping", "title": "陈秀平", "aliases": [] },
     { "rel_path": "wiki/entities/d.md", "slug": "gaoxin-zizhi-shenbao", "title": "高新资质申报", "aliases": ["高新申报"] },
@@ -35,7 +35,7 @@
     },
     {
       "name": "别名命中 · 另一个简称",
-      "query": "示例科技",
+      "query": "示例",
       "expect": { "kind": "hit", "rel_path": "wiki/entities/a.md", "how": "alias" }
     },
     {
@@ -50,7 +50,7 @@
     },
     {
       "name": "slug 变体 —— 拼音分词每次不一样造成的",
-      "query": "shi-li-ke-ji-xin-xi-ke-ji-you-xian-gong-si",
+      "query": "shi-li-ke-ji-xin-xi-ji-shu-you-xian-gong-si",
       "expect": { "kind": "hit", "rel_path": "wiki/entities/a.md", "how": "slug" }
     },
     {
@@ -86,7 +86,7 @@
       "name": "标点归一不能过头 —— 简称不等于全称",
       "query": "示例科技信息",
       "expect": { "kind": "hit", "rel_path": "wiki/entities/a.md", "how": "substring" },
-      "note": "「示例科技」vs「示例科技有限公司」字符本身就不同, 去标点也合不到一起, 必须靠 aliases 明写。这条验证的是它退到了子串而不是被标点档错误吞掉。"
+      "note": "「示例科技」vs「示例科技信息技术有限公司」字符本身就不同, 去标点也合不到一起, 必须靠 aliases 明写。这条验证的是它退到了子串而不是被标点档错误吞掉。"
     },
     {
       "name": "查无此名",

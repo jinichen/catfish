@@ -48,7 +48,7 @@ import { emailPhishingGet } from "../../../lib/tauri";
 import { setAutoLoadImages } from "../../../lib/emailRemoteImages";
 
 const base = {
-  account: "examplegroup",
+  account: "ExampleGroup",
   folder: "Inbox",
   subject: "【网信安预警2026年第071期】请关闭技能自进化",
   sender: "信息安全中心 <nic@example-group.cn>",
@@ -84,7 +84,7 @@ afterEach(() => cleanup());
 describe("正文区域不许出现源码注释", () => {
   it("HTML 邮件: 渲染出来的文本里不该有注释残渣", () => {
     const { container } = mount({
-      id: "apple_mail|examplegroup|2610",
+      id: "apple_mail|ExampleGroup|2610",
       body_html: "<p>各位领导同事，大家好！</p>",
     });
     const text = container.textContent || "";
@@ -111,7 +111,7 @@ describe("关掉自动显示时: 外链图不加载", () => {
   beforeEach(() => setAutoLoadImages(false));
   afterEach(() => setAutoLoadImages(true));
   const withRemote = {
-    id: "apple_mail|examplegroup|2610",
+    id: "apple_mail|ExampleGroup|2610",
     body_html: '<p>正文</p><img src="https://tracker.example.com/p.gif">',
   };
 
@@ -142,7 +142,7 @@ describe("关掉自动显示时: 外链图不加载", () => {
 
     rerender(
       <DetailPane
-        msg={{ ...base, ...withRemote, id: "apple_mail|examplegroup|9999" } as never}
+        msg={{ ...base, ...withRemote, id: "apple_mail|ExampleGroup|9999" } as never}
         list={[]}
         onAskCatfish={() => {}}
         onDeleted={() => {}}

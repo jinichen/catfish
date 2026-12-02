@@ -16,14 +16,14 @@ function entry(p: Partial<WikiFileInfo>): WikiFileInfo {
 describe("wikiHotwords", () => {
   it("取人名 / 项目 / 单位的标题和别名, 去重", () => {
     const files = [
-      entry({ title: "示例科技", subtype: "org", aliases: ["示例科技有限公司", "示例科技"] }),
+      entry({ title: "示例科技", subtype: "org", aliases: ["示例科技有限公司", "示例"] }),
       entry({ title: "陈秀平", subtype: "person" }),
-      entry({ title: "资质集采二期", subtype: "project", aliases: ["示例科技"] }),
+      entry({ title: "资质集采二期", subtype: "project", aliases: ["示例"] }),
       entry({ title: "CSMM-4 评估方法", subtype: "method" }), // 不是人/项目/单位
       entry({ title: "某概念", kind: "concept", subtype: "person" }),
       entry({ title: "待确认的人", subtype: "person", ontology_status: "pending" }),
     ];
-    expect(wikiHotwords(files)).toEqual(["示例科技", "示例科技有限公司", "示例科技", "陈秀平", "资质集采二期"]);
+    expect(wikiHotwords(files)).toEqual(["示例科技", "示例科技有限公司", "示例", "陈秀平", "资质集采二期"]);
   });
 
   it("太长的不要, 最多 100 个", () => {
@@ -144,7 +144,7 @@ describe("11/12 纪要复制 / 改错字记热词", () => {
   it("changedWords: 改对的人名 / 术语", async () => {
     const { changedWords } = await import("./meetingHelpers");
     expect(changedWords("西西RC末次审核", "CC RC末次审核")).toContain("CC RC");
-    expect(changedWords("我们找鸾总确认", "我们找王总确认")).toEqual(["王总"]);
+    expect(changedWords("我们找汪总确认", "我们找王总确认")).toEqual(["王总"]);
     expect(changedWords("好的。", "好的!")).toEqual([]);
     expect(changedWords("一样", "一样")).toEqual([]);
   });

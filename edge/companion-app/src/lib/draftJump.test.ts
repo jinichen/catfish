@@ -62,14 +62,14 @@ describe("draftJump", () => {
     it("小鲶最后说了草稿 → 问邮件客户端这一回合期间新存的, 有就跳", async () => {
       const roundStartedAt = Date.now() - 40_000;
       lastDraft.mockResolvedValueOnce({ id: "old", created_at: roundStartedAt / 1000 - 3600 });
-      chat.messages = [{ role: "user", content: "带附件放草稿箱" }, { role: "assistant", content: "已落进 examplegroup 草稿箱，附件 1 个。" }];
-      recentDraft.mockResolvedValueOnce({ id: "apple_mail|examplegroup|3542", created_at: Date.now() / 1000 - 10 });
+      chat.messages = [{ role: "user", content: "带附件放草稿箱" }, { role: "assistant", content: "已落进 ExampleGroup 草稿箱，附件 1 个。" }];
+      recentDraft.mockResolvedValueOnce({ id: "apple_mail|ExampleGroup|3542", created_at: Date.now() / 1000 - 10 });
       await jumpToFreshDraft(roundStartedAt);
       expect(recentDraft).toHaveBeenCalledTimes(1);
       const maxAge = recentDraft.mock.calls[0][0] as number;
       expect(maxAge).toBeGreaterThanOrEqual(40);   // 覆盖整个回合
       expect(maxAge).toBeLessThanOrEqual(50);      // 但不往回多看, 免得跳到更早的草稿
-      expect(ui.openEmailDraft).toHaveBeenCalledWith("apple_mail|examplegroup|3542");
+      expect(ui.openEmailDraft).toHaveBeenCalledWith("apple_mail|ExampleGroup|3542");
     });
 
     it("最后那句没提草稿 → 不去问 (不是每个回合都值得等邮件客户端几秒)", async () => {
@@ -109,10 +109,10 @@ describe("draftJump", () => {
     const roundStartedAt = Date.now() - 20_000;
     lastDraft.mockResolvedValueOnce({ id: "apple_mail|Google|outgoing-6", created_at: Date.now() / 1000 - 5 });
     chat.messages = [{ role: "assistant", content: "好了。" }]; // 没提「草稿」也要问: 这一回合确实存过
-    recentDraft.mockResolvedValueOnce({ id: "apple_mail|examplegroup|3565", created_at: Date.now() / 1000 - 5 });
+    recentDraft.mockResolvedValueOnce({ id: "apple_mail|ExampleGroup|3565", created_at: Date.now() / 1000 - 5 });
     await jumpToFreshDraft(roundStartedAt);
     expect(recentDraft).toHaveBeenCalledTimes(1);
-    expect(ui.openEmailDraft).toHaveBeenCalledWith("apple_mail|examplegroup|3565");
+    expect(ui.openEmailDraft).toHaveBeenCalledWith("apple_mail|ExampleGroup|3565");
     expect(ui.openEmailDraft).not.toHaveBeenCalledWith("apple_mail|Google|outgoing-6");
   });
 

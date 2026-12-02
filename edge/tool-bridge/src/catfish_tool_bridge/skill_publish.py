@@ -76,7 +76,7 @@ _INTRANET_PATTERNS = [
     re.compile(r"\b172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b"),
     # 常见企业域名后缀
     re.compile(r"https?://[\w\-]+\.(corp|internal|intra|local)\b"),
-    # ACME 默认拿到的内网 hostname pattern (林舟公司, 灵敏)
+    # 常见内网业务系统 hostname pattern (eis / oa 开头, 灵敏)
     re.compile(r"\beis[\.\-][\w\-]+\b"),
     re.compile(r"\boa[\.\-][\w\-]+\b"),
 ]

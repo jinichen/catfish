@@ -5,7 +5,7 @@ r"""只从服务器上彻底删掉**指定的这几封** —— 服务器有没�
 保留策略 (归档后多久从服务器删) 9/21 就写好了, 但删除这一步从来没被调用过 ——
 界面上选「一周后删除」, 服务器上一封都不会删。卡住它的是一个真问题:
 
-  电信邮箱 (imap.example-group.cn) 没有 UIDPLUS, 只有裸 EXPUNGE。
+  示例集团邮箱 (imap.example-group.cn) 没有 UIDPLUS, 只有裸 EXPUNGE。
   裸 EXPUNGE 清的是**整个文件夹里所有打了 \Deleted 的邮件** —— 包括员工在
   Foxmail / Outlook 里标了删除、还没清空的那些, 以及鲶鱼里删了的原件
   (delete_message 在没有 UIDPLUS 时只打标记)。直接 EXPUNGE 等于把别人

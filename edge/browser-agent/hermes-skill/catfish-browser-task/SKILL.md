@@ -326,7 +326,7 @@ terminal 调：curl -s https://api.github.com/repos/NousResearch/hermes-agent | 
 
 ## 中国企业内部平台特征 (2026-05-27 mylearning.cn 实战经验)
 
-示例集团 mylearning.cn / 知识中心 kc.zhixueyun.com 等中国企业内部学习/OA 平台有一类共性反 catfish_browser_* 标准模式特征，全部踩过坑，记在这做参考。
+mylearning.cn / 知识中心 kc.zhixueyun.com 等中国企业内部学习/OA 平台有一类共性反 catfish_browser_* 标准模式特征，全部踩过坑，记在这做参考。
 
 ### 1. session 黏着 (mylearning.cn 真生产)
 

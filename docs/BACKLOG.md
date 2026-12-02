@@ -1353,7 +1353,7 @@ P1.1.1 = 6 fix prompt + max_tokens + timeout + unicode slug
 journal: ## [2026-06-04 13:12] distill | 5 entities, 5 concepts
 ```
 
-- entities (5, 全工作业务, catfish skip ✓): ACME数字鲶鱼 / ISO22301 / 示例科技 / 林舟 / 示例科技
+- entities (5, 全工作业务, catfish skip ✓): ACME数字鲶鱼 / ISO22301 / 示例科技 / 林舟 / 示例集团
 - concepts (5, P1.1.1 强化生效): 文档交付标准 / 周报生成规范 / 资质申报流程 / 资质通报模板 / 资质优先级管理
 - related YAML: `["[[资质申报流程]]", "[[资质优先级管理]]", ...]` 双引号 string list 兼容 Obsidian + YAML
 - unicode slug 写盘 OK (中文文件名)

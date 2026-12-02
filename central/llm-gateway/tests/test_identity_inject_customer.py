@@ -121,10 +121,10 @@ def test_only_core_no_customer_file_works(fake_hermes_home: Path, monkeypatch):
 
 
 def test_case_insensitive_env(fake_hermes_home: Path, monkeypatch):
-    """env=ACME / acme / acme 都对应 SOUL_ACME.md (大写文件名约定)."""
+    """env=ACME / Acme / acme 都对应 SOUL_ACME.md (大写文件名约定)."""
     (fake_hermes_home / "SOUL.md").write_text("CORE", encoding="utf-8")
     (fake_hermes_home / "SOUL_ACME.md").write_text("ACME", encoding="utf-8")
-    for env_val in ["acme", "ACME", "acme"]:
+    for env_val in ["acme", "ACME", "Acme"]:
         monkeypatch.setenv("CATFISH_CUSTOMER", env_val)
         # 清缓存让重读
         identity_inject._cache._store.clear()

@@ -29,7 +29,7 @@ import DetailPane from "./DetailPane";
 
 const msg = {
   id: "imap_examplegroup|INBOX|1|42",
-  account: "examplegroup",
+  account: "ExampleGroup",
   folder: "Inbox",
   subject: "关于补充医疗保险理赔的通知",
   sender: "hr <hr@example-group.cn>",

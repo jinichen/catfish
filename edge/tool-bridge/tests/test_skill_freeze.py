@@ -138,7 +138,7 @@ def test_freeze_rejects_no_completed_session():
 # ─── freeze_skill 产出验证 ───────────────────────────────────────────
 
 
-def test_freeze_eis_login_produces_valid_script():
+def test_freeze_site_login_produces_valid_script():
     """完整 EIS 登录 trace → 产出干净 script.py + SKILL.md."""
     from catfish_tool_bridge import skill_freeze
     _seed_eis_trace()
@@ -160,7 +160,7 @@ def test_freeze_eis_login_produces_valid_script():
     src = script_path.read_text(encoding="utf-8")
     ast.parse(src)
     # 关键字段
-    assert "def render_eis_login" in src
+    assert "def render_site_login" in src
     assert "_call(" in src
     assert "catfish_browser_goto" in src
     assert "captcha_text" in src  # captcha 数据流变量
@@ -281,7 +281,7 @@ def test_secret_for_site_不产生任何参数():
     fill_lines = [ln for ln in src.splitlines() if '_call("catfish_browser_fill"' in ln]
     assert len(fill_lines) == 1, f"应该只有一次 fill: {fill_lines}"
     assert '"secret_for_site": True' in fill_lines[0], fill_lines[0]
-    assert "acme" not in fill_lines[0], f"站点被焊进 fill 了: {fill_lines[0]}"
+    assert "example-corp" not in fill_lines[0], f"站点被焊进 fill 了: {fill_lines[0]}"
 
 
 def test_secret_for_site_原样透传给_browser_fill():

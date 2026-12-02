@@ -17,7 +17,7 @@ import yaml
 from catfish_tool_bridge import catfish_tools_skill_ops as ops
 from catfish_tool_bridge import expert_local, expert_pack, hermes_paths, skill_publish, skill_workflow
 
-SCRIPT = """def render_eis_login(params):
+SCRIPT = """def render_site_login(params):
     _call('catfish_browser_goto', {'url': 'https://eis.example.com/login'})
     _call('catfish_browser_click', {'selector': '#ok'})
     return {}
@@ -98,7 +98,7 @@ def test_打包拒_手机号(env):
 def test_脚本调白名单外的工具_拒(env):
     expert_local.save(DEF)
     (env["skills"] / "department/site-login/script.py").write_text(
-        "def render_eis_login(params):\n    _call('catfish_terminal_run', {'cmd': 'ls'})\n")
+        "def render_site_login(params):\n    _call('catfish_terminal_run', {'cmd': 'ls'})\n")
     with pytest.raises(ValueError, match="没过检查"):
         expert_pack.build("qual")
 

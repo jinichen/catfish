@@ -224,6 +224,7 @@ export async function fetchWithAuth(
     (url.includes("/api/") &&
       !HERMES_OWNED_API_PREFIXES.some((p) => url.includes(p))) ||
     url.includes("/v1/catalog") ||
+    url.includes("/v1/edge/") ||
     url.includes("/v1/hub/") ||
     url.includes("/v1/wiki/") ||
     url.includes("catfish_direct=1");

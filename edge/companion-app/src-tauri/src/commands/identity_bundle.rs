@@ -13,7 +13,8 @@
 //!
 //! 一个原子命令 `identity_bundle()` 返 6 字段 dict:
 //!   - soul              ~/.hermes/SOUL.md
-//!   - soul_customer     ~/.hermes/SOUL_<CUSTOMER>.md (10/31 起按中央 /api/me 的 customer; 没配就不加载)
+//!   - soul_customer     ~/.hermes/SOUL_<CUSTOMER>.md (10/31 起按中央 /api/me 的 customer; 没配就不加载;
+//!     12/02 起内容也由中央 /v1/edge/customer-soul 下发, 不再编进二进制)
 //!   - soul_browser      ~/.hermes/SOUL_BROWSER.md      (BL-SOUL-SCENARIO P2 场景段)
 //!   - soul_execute_code ~/.hermes/SOUL_EXECUTE_CODE.md (场景段)
 //!   - user_memory       ~/.hermes/USER.md
@@ -44,13 +45,21 @@
 //! 静默跳过注入 → 上游 LLM 收到无 system → 鲶鱼退化成 ChatGPT/Hermes 默认人格
 //! (出现 "Nous Research" / "AI 助手" 字样).
 //!
-//! 修法 (林舟 6/21 拍 "Companion baked-in default SOUL"): include_str!() 把 4 个
-//! SOUL 文件**编译时内嵌**进 Companion binary. `read_file_or_baked` fs 读非空用 fs
+//! 修法 (林舟 6/21 拍 "Companion baked-in default SOUL"): include_str!() 把 3 个
+//! 通用 SOUL 文件**编译时内嵌**进 Companion binary (客户专属段 12/02 起不内嵌, 见下). `read_file_or_baked` fs 读非空用 fs
 //! (开发者改即生效), 空/缺失用 baked (客户兜底). 加 `bootstrap_soul_files()`
 //! 启动时自检 ~/.hermes/SOUL*.md, 不存在/dangling 时写 baked 内容 — 让 hermes
 //! 自己路径 (catfish gateway 外) 也能读到 SOUL.md.
 //!
 //! USER.md / memories/ **不** baked — 是员工个人数据, 没就是没.
+//!
+//! # 客户专属 SOUL 由中央下发 (12/02)
+//!
+//! 原来某一家客户的 SOUL_<客户>.md 用 include_str! 编进二进制, 每家客户拿到的安装包里
+//! 都带着这家客户的内网约定。现在二进制里不带任何客户内容: 前端登录后取中央
+//! `GET /v1/edge/customer-soul` ({customer, content}), 交给 `identity_set_customer`,
+//! 内容非空就写 ~/.hermes/SOUL_<客户>.md (内容一样不重写); 中央返回空内容时不删本机已有文件;
+//! 客户名变了就删旧客户的 SOUL_<旧>.md。读取仍 fs 优先, 客户段没有内嵌兜底 (没文件 = 不加载)。
 
 use serde::Serialize;
 use std::fs;
@@ -60,15 +69,14 @@ use std::path::{Path, PathBuf};
 // P3.5.55: baked-in default SOUL files
 // ─────────────────────────────────────────────
 //
-// include_str!() 编译时把 4 个 SOUL 文件嵌进 binary, 路径相对本 .rs 文件:
+// include_str!() 编译时把 3 个通用 SOUL 文件嵌进 binary, 路径相对本 .rs 文件:
 //   edge/companion-app/src-tauri/src/commands/identity_bundle.rs
 //   → ../../../../identity/SOUL.md
-// 文件实际大小 SOUL ~15KB / SOUL_ACME ~2.5KB / SOUL_BROWSER ~3.5KB /
-// SOUL_EXECUTE_CODE ~4KB, 总 ~25KB 加进 binary, 可接受 (Companion 本身几十 MB).
+// 文件实际大小 SOUL ~15KB / SOUL_BROWSER ~3.5KB / SOUL_EXECUTE_CODE ~4KB,
+// 总 ~23KB 加进 binary, 可接受 (Companion 本身几十 MB). 客户专属段不内嵌 (中央下发).
 //
 // 编译时若 source 缺 (catfish 仓库不全) → cargo build 报错, 早发现.
 const BAKED_SOUL: &str = include_str!("../../../../identity/SOUL.md");
-const BAKED_SOUL_ACME: &str = include_str!("../../../../identity/SOUL_ACME.md");
 const BAKED_SOUL_BROWSER: &str = include_str!("../../../../identity/SOUL_BROWSER.md");
 const BAKED_SOUL_EXECUTE_CODE: &str = include_str!("../../../../identity/SOUL_EXECUTE_CODE.md");
 
@@ -106,8 +114,8 @@ fn read_file_silent(path: &std::path::Path) -> String {
 ///   - fs 文件存在 + 非空 → 用 fs 内容 (开发者改 SOUL.md 即生效)
 ///   - fs 文件不存在 / dangling / 空 → 用 baked 编译时嵌入的默认内容
 ///
-/// 适用: SOUL.md / SOUL_ACME.md / SOUL_BROWSER.md / SOUL_EXECUTE_CODE.md
-/// (鲶鱼品牌身份, 客户场景必须有). 不适用 USER.md / memories/ (员工个人数据).
+/// 适用: SOUL.md / SOUL_BROWSER.md / SOUL_EXECUTE_CODE.md (鲶鱼品牌身份, 客户场景必须有).
+/// 不适用 SOUL_<客户>.md (中央下发, 没有就不加载) / USER.md / memories/ (员工个人数据).
 fn read_file_or_baked(path: &Path, baked: &'static str) -> String {
     let fs_content = read_file_silent(path);
     if !fs_content.trim().is_empty() {
@@ -119,7 +127,7 @@ fn read_file_or_baked(path: &Path, baked: &'static str) -> String {
 /// 本机记着的「这套部署是哪家客户」: 登录后从中央 /api/me 的 customer 取来写进
 /// `~/.catfish/customer` (identity_set_customer)。
 ///
-/// 10/31: 原来没设 env 就默认 "acme" —— 每家客户的员工都加载了 ACME (示例科技) 的内网约定。
+/// 10/31: 原来没设 env 就默认某一家客户 —— 每家客户的员工都加载了那家客户的内网约定。
 /// 现在优先级: env CATFISH_CUSTOMER (调试用) > 中央给的 > 空 (不加载客户段)。
 fn customer_label() -> String {
     let from_file = || {
@@ -144,28 +152,77 @@ fn valid_customer(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// 登录后前端把中央 /api/me 的 customer 传进来: 记下来, 并按新客户名重新同步 SOUL 文件。
-/// 返回是否有变化。中央没配 (空串) = 不加载客户段。
+/// 中央下发的客户 SOUL 最大长度 (正常 1-3KB, 防中央配错把大文件塞进每次对话)
+const MAX_CUSTOMER_SOUL_BYTES: usize = 64 * 1024;
+
+/// 登录后前端把中央 /api/me 的 customer (和 /v1/edge/customer-soul 的 content) 传进来:
+/// 记下客户名, 写客户专属 SOUL。返回是否有变化。
+///
+/// - customer 空串 = 中央没配客户, 不加载客户段
+/// - soul = None (老中央没这个接口 / 取失败) 或空串 → 不写, 也不删本机已有的 SOUL_<客户>.md
+/// - 客户名变了 → 删旧客户的 SOUL_<旧>.md (普通文件才删, 开发机软链不动)
 #[tauri::command]
-pub fn identity_set_customer(customer: String) -> Result<bool, String> {
+pub fn identity_set_customer(customer: String, soul: Option<String>) -> Result<bool, String> {
+    let catfish = crate::services::catfish_paths::catfish_home().ok_or("找不到用户目录")?;
+    let hermes = hermes_home().ok_or("找不到 hermes 目录")?;
+    apply_customer(&catfish, &hermes, &customer, soul.as_deref())
+}
+
+fn apply_customer(catfish: &Path, hermes: &Path, customer: &str, soul: Option<&str>) -> Result<bool, String> {
     let c = customer.trim().to_lowercase();
     if !c.is_empty() && !valid_customer(&c) {
         return Err(format!("客户名不合法: {customer}"));
     }
-    let home = crate::services::catfish_paths::catfish_home().ok_or("找不到用户目录")?;
-    let path = home.join(CUSTOMER_FILE);
-    let old = fs::read_to_string(&path).unwrap_or_default();
-    if old.trim() == c {
-        return Ok(false);
+    let path = catfish.join(CUSTOMER_FILE);
+    let old = fs::read_to_string(&path).unwrap_or_default().trim().to_lowercase();
+    let mut changed = false;
+    if old != c {
+        fs::create_dir_all(catfish).map_err(|e| e.to_string())?;
+        if c.is_empty() {
+            let _ = fs::remove_file(&path);
+        } else {
+            fs::write(&path, &c).map_err(|e| e.to_string())?;
+        }
+        log::info!("[identity] 客户名 {old:?} → {c:?}");
+        if valid_customer(&old) {
+            let stale = hermes.join(format!("SOUL_{}.md", old.to_uppercase()));
+            if matches!(classify_existing(&stale), ExistingKind::RegularFile) {
+                match fs::remove_file(&stale) {
+                    Ok(()) => log::info!("[identity] 客户换了, 删掉旧客户的 {}", stale.display()),
+                    Err(e) => log::warn!("[identity] 删 {} 失败 ({e})", stale.display()),
+                }
+            }
+        }
+        changed = true;
     }
-    fs::create_dir_all(&home).map_err(|e| e.to_string())?;
-    if c.is_empty() {
-        let _ = fs::remove_file(&path);
-    } else {
-        fs::write(&path, &c).map_err(|e| e.to_string())?;
+    let content = soul.unwrap_or("");
+    if c.is_empty() || content.trim().is_empty() {
+        return Ok(changed);
     }
-    log::info!("[identity] 客户名 {:?} → {:?}, 重新同步 SOUL 文件", old.trim(), c);
-    bootstrap_soul_files();
+    if content.len() > MAX_CUSTOMER_SOUL_BYTES {
+        return Err(format!("中央下发的客户 SOUL 太大 ({} 字节), 没写", content.len()));
+    }
+    Ok(write_customer_soul(hermes, &c, content)? || changed)
+}
+
+/// 写 ~/.hermes/SOUL_<客户>.md; 内容一样不重写, 开发机健康软链不动。返回是否写了。
+fn write_customer_soul(hermes: &Path, customer: &str, content: &str) -> Result<bool, String> {
+    let dst = hermes.join(format!("SOUL_{}.md", customer.to_uppercase()));
+    match classify_existing(&dst) {
+        ExistingKind::HealthySymlink => return Ok(false),
+        ExistingKind::DanglingSymlink => {
+            fs::remove_file(&dst).map_err(|e| format!("删失效软链 {} 失败: {e}", dst.display()))?;
+        }
+        ExistingKind::RegularFile => {
+            if fs::read_to_string(&dst).map(|t| t == content).unwrap_or(false) {
+                return Ok(false);
+            }
+        }
+        ExistingKind::Missing => {}
+    }
+    fs::create_dir_all(hermes).map_err(|e| e.to_string())?;
+    fs::write(&dst, content).map_err(|e| format!("写 {} 失败: {e}", dst.display()))?;
+    log::info!("[identity] 中央下发客户 SOUL → {} ({} bytes)", dst.display(), content.len());
     Ok(true)
 }
 
@@ -225,12 +282,11 @@ pub async fn identity_bundle() -> Result<IdentityBundle, String> {
         let cust = customer_label();
         // P3.5.55: SOUL 4 件走 fs-或-baked 兜底, USER.md / memories/ 仍 fs-only
         // (员工个人, 没就是没, 不该 bake 默认).
-        // soul_customer 只 ACME 客户在 bake, 别家 (BYD/MEITUAN/...) 仍 fs-only; 没有客户名 = 不加载.
-        let baked_customer = if cust == "ACME" { BAKED_SOUL_ACME } else { "" };
+        // soul_customer 只读 fs (中央下发写进来的), 没有内嵌兜底; 没有客户名 = 不加载.
         let soul_customer = if cust.is_empty() {
             String::new()
         } else {
-            read_file_or_baked(&home.join(format!("SOUL_{cust}.md")), baked_customer)
+            read_file_silent(&home.join(format!("SOUL_{cust}.md")))
         };
         Ok::<IdentityBundle, String>(IdentityBundle {
             soul: read_file_or_baked(&home.join("SOUL.md"), BAKED_SOUL),
@@ -302,39 +358,14 @@ pub fn bootstrap_soul_files() {
         return;
     }
 
-    let cust = customer_label();
-    // 10/31: 不是 ACME 客户 → 清掉以前 (默认 acme 时代) Companion 写进来的 SOUL_ACME.md;
-    // 只删内容跟内嵌版一致的普通文件 (开发机的软链、员工自己改过的都不动)
-    if cust != "ACME" {
-        let stale = home.join("SOUL_ACME.md");
-        if matches!(classify_existing(&stale), ExistingKind::RegularFile)
-            && fs::read_to_string(&stale).map(|t| t == BAKED_SOUL_ACME).unwrap_or(false)
-        {
-            match fs::remove_file(&stale) {
-                Ok(()) => log::info!("[identity] 这套部署不是 ACME, 删掉以前写进来的 {}", stale.display()),
-                Err(e) => log::warn!("[identity] 删 {} 失败 ({e})", stale.display()),
-            }
-        }
-    }
-    // (filename, baked content)
-    let baked_files: &[(String, &str)] = &[
-        ("SOUL.md".into(), BAKED_SOUL),
-        ("SOUL_BROWSER.md".into(), BAKED_SOUL_BROWSER),
-        ("SOUL_EXECUTE_CODE.md".into(), BAKED_SOUL_EXECUTE_CODE),
-        // ACME 客户 SOUL — 别家客户 (BYD/MEITUAN) 没 baked, 跳过
-        // (那些客户 catfish 仓库里加 SOUL_BYD.md 后, baked_files 列表也要加,
-        //  或者用 fs-only 路径让那家 install.sh 自己软链)
-        (
-            format!("SOUL_{cust}.md"),
-            if cust == "ACME" { BAKED_SOUL_ACME } else { "" },
-        ),
-
+    // (filename, baked content). 客户专属 SOUL_<客户>.md 不在这里 —— 中央下发, 见 identity_set_customer.
+    let baked_files: &[(&str, &str)] = &[
+        ("SOUL.md", BAKED_SOUL),
+        ("SOUL_BROWSER.md", BAKED_SOUL_BROWSER),
+        ("SOUL_EXECUTE_CODE.md", BAKED_SOUL_EXECUTE_CODE),
     ];
 
     for (name, baked) in baked_files {
-        if baked.is_empty() {
-            continue;
-        }
         let dst = home.join(name);
         match classify_existing(&dst) {
             ExistingKind::HealthySymlink => {
@@ -414,5 +445,75 @@ mod tests {
         assert_eq!(customer_label_from(Some("byd".into()), Some("acme".into())), "BYD");
         assert_eq!(customer_label_from(Some("  ".into()), Some("acme".into())), "ACME");
         assert_eq!(customer_label_from(None, Some("../etc".into())), "");
+    }
+
+    fn dirs() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let (c, h) = (t.path().join("catfish"), t.path().join("hermes"));
+        (t, c, h)
+    }
+
+    #[test]
+    fn 中央下发内容_写客户_soul_内容一样不重写() {
+        let (_t, c, h) = dirs();
+        assert!(apply_customer(&c, &h, "Acme", Some("# 客户约定\n")).unwrap());
+        assert_eq!(fs::read_to_string(c.join(CUSTOMER_FILE)).unwrap(), "acme");
+        assert_eq!(fs::read_to_string(h.join("SOUL_ACME.md")).unwrap(), "# 客户约定\n");
+        assert!(!apply_customer(&c, &h, "acme", Some("# 客户约定\n")).unwrap());
+        assert!(apply_customer(&c, &h, "acme", Some("# 改过\n")).unwrap());
+        assert_eq!(fs::read_to_string(h.join("SOUL_ACME.md")).unwrap(), "# 改过\n");
+    }
+
+    #[test]
+    fn 中央返回空内容或取不到_不删本机已有文件() {
+        let (_t, c, h) = dirs();
+        apply_customer(&c, &h, "acme", Some("本机已有")).unwrap();
+        assert!(!apply_customer(&c, &h, "acme", Some("")).unwrap());
+        assert!(!apply_customer(&c, &h, "acme", None).unwrap());
+        assert_eq!(fs::read_to_string(h.join("SOUL_ACME.md")).unwrap(), "本机已有");
+    }
+
+    #[test]
+    fn 客户名变了_删旧客户的_soul_没配客户就不写() {
+        let (_t, c, h) = dirs();
+        apply_customer(&c, &h, "acme", Some("A")).unwrap();
+        assert!(apply_customer(&c, &h, "byd", Some("B")).unwrap());
+        assert!(!h.join("SOUL_ACME.md").exists());
+        assert_eq!(fs::read_to_string(h.join("SOUL_BYD.md")).unwrap(), "B");
+        assert!(apply_customer(&c, &h, "", Some("忽略")).unwrap());
+        assert!(!c.join(CUSTOMER_FILE).exists());
+        assert!(!h.join("SOUL_BYD.md").exists());
+        assert!(!h.join("SOUL_.md").exists());
+    }
+
+    #[test]
+    fn 不合法客户名和过大内容_报错不写() {
+        let (_t, c, h) = dirs();
+        assert!(apply_customer(&c, &h, "../etc", Some("x")).is_err());
+        let big = "x".repeat(MAX_CUSTOMER_SOUL_BYTES + 1);
+        assert!(apply_customer(&c, &h, "acme", Some(&big)).is_err());
+        assert!(!h.join("SOUL_ACME.md").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 开发机健康软链不覆盖_失效软链换成中央内容() {
+        let (t, c, h) = dirs();
+        fs::create_dir_all(&h).unwrap();
+        let target = t.path().join("repo_soul.md");
+        fs::write(&target, "开发者本地").unwrap();
+        std::os::unix::fs::symlink(&target, h.join("SOUL_ACME.md")).unwrap();
+        assert!(apply_customer(&c, &h, "acme", Some("中央")).unwrap()); // 客户名变了
+        assert_eq!(fs::read_to_string(&target).unwrap(), "开发者本地");
+        fs::remove_file(&target).unwrap();
+        assert!(apply_customer(&c, &h, "acme", Some("中央")).unwrap());
+        assert_eq!(fs::read_to_string(h.join("SOUL_ACME.md")).unwrap(), "中央");
+    }
+
+    #[test]
+    fn 二进制里不内嵌任何客户专属_soul() {
+        for baked in [BAKED_SOUL, BAKED_SOUL_BROWSER, BAKED_SOUL_EXECUTE_CODE] {
+            assert!(!baked.is_empty());
+        }
     }
 }

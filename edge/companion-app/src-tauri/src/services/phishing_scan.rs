@@ -289,7 +289,7 @@ mod tests {
     fn similar_domain_homograph() {
         let (sub, send, body, recv, att, dom) = msg(
             "账户验证",
-            "system <admin@ch1natelecom.cn>",
+            "system <admin@examp1e-group.cn>",
             "请验证账户",
             &["target@example-group.cn"],
             vec![],

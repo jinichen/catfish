@@ -77,7 +77,7 @@ fn url_host(url: &str) -> String {
 
 /// 域名同形异义检测 — 把字符规约到 canonical form, 看是否撞 our_domain.
 /// 规约: 0/o → o, 1/l/i → l, 3/e → e, 删 hyphen.
-/// 这样 "ch1natelecom" 跟 "examplegroup" 都 → "chlnatelecom", 撞.
+/// 这样 "examp1e-group" 跟 "example-group" 都 → "examplegroup", 撞.
 fn looks_like_homograph(domain: &str, our_domains: &[String]) -> Option<String> {
     let normalize = |s: &str| -> String {
         s.chars()
@@ -138,7 +138,7 @@ pub(crate) fn scan_sender(msg: &MessageData, cfg: &PhishingConfig, flags: &mut V
         }
     }
 
-    // PHISH-002: 域名同形异义 (examplegroup vs ch1natelecom)
+    // PHISH-002: 域名同形异义 (example-group vs examp1e-group)
     if cfg.is_rule_enabled("PHISH-002") {
         if let Some(ours) = looks_like_homograph(&domain, msg.our_domains) {
             flags.push(PhishingFlag {
@@ -151,7 +151,7 @@ pub(crate) fn scan_sender(msg: &MessageData, cfg: &PhishingConfig, flags: &mut V
         }
     }
 
-    // PHISH-003: 子域名仿冒 (secure-examplegroup.attacker.com)
+    // PHISH-003: 子域名仿冒 (secure-example-group.attacker.com)
     if cfg.is_rule_enabled("PHISH-003") {
         for ours in msg.our_domains {
             if domain.contains(ours.as_str()) && !domain.ends_with(ours.as_str()) {

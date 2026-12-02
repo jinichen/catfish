@@ -230,7 +230,7 @@ tell application "Mail"
     end tell
 
     -- 11/11: Mail files a saved draft by its own rules, not always in the Drafts box of the account
-    -- we asked for (11/11 test: asked for Google, landed in examplegroup; looking only in Google's
+    -- we asked for (11/11 test: asked for Google, landed in ExampleGroup; looking only in Google's
     -- box found nothing, we returned a placeholder id, and Companion's jump opened nothing).
     -- So snapshot every account's Drafts box first and look for the new copy in all of them.
     set accts to every account

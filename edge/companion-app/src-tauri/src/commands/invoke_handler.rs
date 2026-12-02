@@ -622,7 +622,7 @@ pub(crate) fn handler(
             crate::commands::mobile_bridge::mobile_set_enabled,
             crate::commands::mobile_bridge::mobile_pair_decide,
             crate::commands::mobile_bridge::mobile_revoke,
-            // 10/31 客户专属 SOUL 按中央 /api/me 的 customer 决定 (原来默认 ACME)
+            // 10/31 客户专属 SOUL 按中央 /api/me 的 customer 决定; 12/02 内容也由中央下发
             crate::commands::identity_bundle::identity_set_customer,
             crate::commands::device_migration::migration_scan,
             crate::commands::device_migration::migration_pick_save,

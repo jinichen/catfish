@@ -43,7 +43,7 @@ def test_editing_never_copies_the_old_version_into_trash(adapter):  # noqa: F811
 
 
 def test_draft_is_found_again_when_the_server_ignores_header_search(adapter):  # noqa: F811
-    """9/26 真机: 电信邮箱 `UID SEARCH HEADER Message-ID` 返回空, 存草稿报
+    """9/26 真机: 示例集团邮箱 `UID SEARCH HEADER Message-ID` 返回空, 存草稿报
     「草稿存进去了, 但找不回它的 UID」(草稿其实在)。兜底翻最新几封的 Message-ID。"""
     fake = adapter._fake
     fake.appenduid = False  # 逼它走"新连接上找回"那条兜底
