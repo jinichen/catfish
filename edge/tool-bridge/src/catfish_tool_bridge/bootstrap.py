@@ -23,7 +23,7 @@ logger = logging.getLogger("catfish.tool_bridge.bootstrap")
 def find_hermes_agent_path() -> Path:
     """优先级:
     1. 环境变量 HERMES_AGENT_PATH 显式指向
-    2. ~/.hermes/hermes-agent (默认 hermes 安装位置)
+    2. <hermes home>/hermes-agent (默认 hermes 安装位置); profile 里跑时看主 home; 再看起我们的 venv 属于哪棵
     3. 沿当前 cwd 向上找带 model_tools.py 的目录(开发场景)
     """
     if env := os.environ.get("HERMES_AGENT_PATH"):
@@ -34,9 +34,17 @@ def find_hermes_agent_path() -> Path:
             f"HERMES_AGENT_PATH 设置了 {p} 但 model_tools.py 不在那 — 路径错了？"
         )
 
-    default = _hermes_home() / "hermes-agent"
-    if (default / "model_tools.py").exists():
-        return default
+    home = _hermes_home()
+    candidates = [home / "hermes-agent"]
+    # 12/02: 专家机器人跑在 profile 里, HERMES_HOME = <主 home>/profiles/<id>, 那下面没有 hermes-agent ——
+    # 以前每次起都「找不到 hermes-agent」直接退出, 专家机器人一直没有鲶鱼工具。hermes 只装在主 home 里。
+    if home.parent.name == "profiles":
+        candidates.append(home.parent.parent / "hermes-agent")
+    # 起我们的就是 hermes 自己 venv 里的 python (<hermes-agent>/venv): venv 的上一层就是 hermes-agent
+    candidates.append(Path(sys.prefix).parent)
+    for cand in candidates:
+        if (cand / "model_tools.py").exists():
+            return cand
 
     cwd = Path.cwd()
     for parent in [cwd, *cwd.parents]:
