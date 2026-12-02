@@ -235,9 +235,12 @@ def check_p59() -> None:
 # ── 子进程跑定时任务的那条路: 只在 Linux + systemd 托管时走, Mac / Windows 一律进程内 ──
 
 def check_dispatch() -> None:
-    from tools import process_registry as pr
+    try:  # v0.23.6 挪到 gateway/systemd_scope.py, 之前在 tools/process_registry.py
+        from gateway.systemd_scope import restart_safe_gateway_child_argv as child_argv
+    except ImportError:
+        from tools.process_registry import restart_safe_gateway_child_argv as child_argv
 
-    src = inspect.getsource(pr.restart_safe_gateway_child_argv)
+    src = inspect.getsource(child_argv)
     report("非 Linux 一律进程内跑定时任务 (补丁在 gateway 进程里生效)",
            "if not _IS_LINUX" in src and '"in_process"' in src)
     import cron.scheduler as sched

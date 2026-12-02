@@ -1,10 +1,14 @@
 """微信适配器模块在哪 (11/06, hermes v0.23)。P28 / P56 / P60 打补丁、P30 / wechat_push 调函数都从这里取。
 
 - v0.22 及以前: `gateway.platforms.weixin` (核心里的一个文件)。
-- v0.23 起: 挪进内置平台插件 `plugins/platforms/weixin/adapter.py`, 由插件加载器**延迟**加载, 模块名是
+- v0.23.0–0.23.5: 挪进内置平台插件 `plugins/platforms/weixin/adapter.py`, 由插件加载器**延迟**加载, 模块名是
   `hermes_plugins.<插件名>.adapter`。**不能**直接 `import plugins.platforms.weixin.adapter` 来打补丁 —— 那是另一份模块,
   里面的 `WeixinAdapter` 跟网关真正用的不是同一个类, 补丁静默无效 (上游给 signal / yuanbao 修过同样的病, 微信没修)。
   所以从平台注册表取网关真正用的那个类 (`platform_registry.get("weixin").adapter_factory`), 再按 `cls.__module__` 找模块。
+
+- v0.23.6 起: 移出核心, 成了官方插件 (hermes-official-plugins `weixin/`), Companion 随包装在
+  `~/.hermes/plugins/weixin/` (见 Companion hermes_weixin_plugin.rs), 模块名 `hermes_plugins.weixin.adapter`。
+  平台注册表那条路照样能取到网关真正用的类。
 
 `when_adapter_module(fn, label)`: 现在能拿到就马上 `fn(module)`; 微信还没注册 (我们的插件先于内置平台插件加载) 就挂在
 `PlatformRegistry.register` 上, 微信一注册就补上。同一个模块对象同一个 label 只打一次。
@@ -53,12 +57,57 @@ def current_module():
     return _module_of(entry) if entry is not None else None
 
 
+def _plugin_dirs() -> list:
+    """v0.23.6 起微信移出核心, 官方插件由 Companion 装在 `<hermes home>/plugins/weixin/`; profile 里也看主 home。"""
+    import os  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+    try:
+        from hermes_constants import get_hermes_home  # noqa: PLC0415
+        home = Path(get_hermes_home())
+    except Exception:  # noqa: BLE001
+        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+    dirs = [home / "plugins" / "weixin"]
+    if home.parent.name == "profiles":
+        dirs.append(home.parent.parent / "plugins" / "weixin")
+    return dirs
+
+
+def _standalone_module():
+    """网关没加载微信时 (比如单独的 CLI 进程), 独立导入一份只用来调函数。"""
+    try:
+        import plugins.platforms.weixin.adapter as mod  # noqa: PLC0415  v0.23.0–0.23.5 内置平台插件
+        return mod
+    except ImportError:
+        pass
+    for name in ("hermes_plugins.weixin.adapter", "_catfish_weixin_plugin.adapter"):
+        if name in sys.modules:
+            return sys.modules[name]
+    import importlib  # noqa: PLC0415
+    import importlib.util  # noqa: PLC0415
+    pkg = "_catfish_weixin_plugin"
+    for d in _plugin_dirs():
+        init = d / "__init__.py"
+        if not (init.is_file() and (d / "adapter.py").is_file()):
+            continue
+        spec = importlib.util.spec_from_file_location(pkg, init, submodule_search_locations=[str(d)])
+        pkg_mod = importlib.util.module_from_spec(spec)
+        sys.modules[pkg] = pkg_mod
+        try:
+            spec.loader.exec_module(pkg_mod)
+            return importlib.import_module(f"{pkg}.adapter")
+        except Exception as e:  # noqa: BLE001
+            sys.modules.pop(pkg, None)
+            sys.modules.pop(f"{pkg}.adapter", None)
+            raise ImportError(f"微信插件 {d} 导入失败: {e}") from e
+    raise ImportError("hermes 核心里没有微信, 也没装微信插件 (plugins/weixin)")
+
+
 def function(name: str):
     """模块级函数 / 常量 (扫码绑定、主动推送用; 只调用不打补丁, 哪份模块都行)。拿不到抛 ImportError。"""
     mod = current_module()
     if mod is None:
         try:
-            import plugins.platforms.weixin.adapter as mod  # noqa: PLC0415  兜底: 调函数用独立导入的一份也可以
+            mod = _standalone_module()
         except ImportError as e:
             raise ImportError(f"找不到 hermes 的微信适配器: {e}") from e
     if not hasattr(mod, name):

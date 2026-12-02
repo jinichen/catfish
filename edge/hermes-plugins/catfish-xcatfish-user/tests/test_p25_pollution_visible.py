@@ -89,12 +89,13 @@ def test_cron_跑完会还原那个标记():
 
 def test_审批判定优先读_session_作用域():
     """approval 仍然优先走 session 作用域, 而不是直接读进程 env。"""
-    # v0.22 起判定拆进了 tools/approval_context.py
-    src = _read("tools/approval.py")
-    try:
-        src += _read("tools/approval_context.py")
-    except FileNotFoundError:
-        pass
+    # v0.22 起判定拆进了 tools/approval_context.py; v0.23.6 整体挪到 approval/ (老位置只剩转发壳)
+    src = ""
+    for rel in ("tools/approval.py", "tools/approval_context.py", "approval/gate.py", "approval/context.py"):
+        try:
+            src += _read(rel)
+        except FileNotFoundError:
+            pass
     assert "get_session_env" in src, (
         "tools/approval.py 不再用 get_session_env —— 审批判定可能回到进程级 env。"
     )

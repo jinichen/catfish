@@ -18,8 +18,9 @@ HERMES = Path(os.environ.get("HERMES_ROOT") or os.path.expanduser("~/.hermes/her
 
 
 def _dangerous_descriptions():
-    # v0.22 起清单搬到 tools/approval_detection.py
-    candidates = [HERMES / "tools" / "approval_detection.py", HERMES / "tools" / "approval.py"]
+    # v0.22 起清单搬到 tools/approval_detection.py; v0.23.6 挪到 approval/detection/patterns.py
+    candidates = [HERMES / "tools" / "approval_detection.py", HERMES / "tools" / "approval.py",
+                  HERMES / "approval" / "detection" / "patterns.py"]
     if not any(p.exists() for p in candidates):
         pytest.skip("本机没装 hermes")
     tree = ast.Module(body=[], type_ignores=[])

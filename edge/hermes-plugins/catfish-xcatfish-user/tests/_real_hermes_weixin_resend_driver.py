@@ -27,9 +27,30 @@ def report(check: str, ok: bool, detail: str = "") -> None:
     print(json.dumps({"check": check, "ok": bool(ok), "detail": detail}, ensure_ascii=False), flush=True)
 
 
+def _ensure_weixin_platform():
+    """v0.23.6 起微信离开 hermes 核心: 像 Companion 那样把自带的官方微信插件装进 HERMES_HOME/plugins/weixin 并启用。"""
+    from gateway.config import Platform
+    if hasattr(Platform, "WEIXIN"):
+        return Platform.WEIXIN
+    import shutil
+    home = Path(os.environ["HERMES_HOME"])
+    dest = home / "plugins" / "weixin"
+    if not dest.exists():
+        shutil.copytree(PLUGIN_DIR.parent / "hermes-weixin", dest,
+                        ignore=shutil.ignore_patterns("ORIGIN.md", "__pycache__"))
+    cfg = home / "config.yaml"
+    if not cfg.exists():
+        cfg.write_text("plugins:\n  enabled:\n  - weixin\n", encoding="utf-8")
+    from hermes_cli.plugins import discover_plugins
+    discover_plugins(force=True)
+    return Platform("weixin")
+
+
 def main() -> None:
     os.environ["CATFISH_HOME"] = str(Path(os.environ["HERMES_HOME"]).parent / ".catfish")
     from gateway.config import Platform
+    WEIXIN = _ensure_weixin_platform()
+    report("微信平台可用 (核心自带或装了自带的官方微信插件)", WEIXIN is not None and WEIXIN.value == "weixin")
     from gateway.platforms.base import SendResult
     from cron import scheduler as sched
     from cron import jobs as cj
@@ -60,7 +81,7 @@ def main() -> None:
     calls: list[str] = []
 
     class FakeWeixin:
-        platform = Platform.WEIXIN
+        platform = WEIXIN
         name = "weixin"
         is_connected = True
 
@@ -77,7 +98,7 @@ def main() -> None:
 
     loop = asyncio.new_event_loop()
     threading.Thread(target=loop.run_forever, daemon=True).start()
-    adapters = {Platform.WEIXIN: FakeWeixin()}
+    adapters = {WEIXIN: FakeWeixin()}
 
     job = cj.create_job(prompt="写日报", schedule="30 9 * * 1-5", name="测试日报", deliver=f"weixin:{CHAT}")
     cj.update_job(job["id"], {"last_run_at": __import__("datetime").datetime.now().astimezone().isoformat(),
