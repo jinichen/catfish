@@ -488,7 +488,7 @@ bash "$SCRIPT_DIR/verify-app-arch.sh" "$DMG_TAG" "$APP_PATH"
 
 # 12/03: 程序和前端产物里不许有打包机的用户目录 (上面 RUSTFLAGS 的回归守护)
 HOME_HITS=$(strings -n 6 "$APP_PATH/Contents/MacOS/"* 2>/dev/null | grep -c "$HOME/" || true)
-DIST_HITS=$(grep -rl "$HOME/" "$APP_ROOT/dist" 2>/dev/null | wc -l | tr -d ' ')
+DIST_HITS=$( (grep -rl "$HOME/" "$APP_ROOT/dist" 2>/dev/null || true) | wc -l | tr -d ' ')  # 没命中时 grep 退 1, pipefail 下会让整个脚本静默退出
 if [[ "$HOME_HITS" != 0 || "$DIST_HITS" != 0 ]]; then
   echo "❌ 程序里有 $HOME_HITS 处、前端产物里有 $DIST_HITS 个文件带着打包机用户目录 $HOME" >&2
   exit 1
