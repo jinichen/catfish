@@ -123,6 +123,17 @@ PYCHK
     [ "$new_n" -ge 800 ] && EXEMPT_HIT="${EXEMPT_HIT}  ${f}  (${new_n} 行)"$'\n'
     continue
   fi
+  # vendored 第三方代码: 跟 check_file_sizes.sh 同一判据 (某个祖先目录 (不是仓根) 里有 LICENSE)。
+  # 12/02 原样带进来的 hermes 官方微信插件 adapter.py 1518 行, 拆了下次同步上游就对不上。
+  d="$(dirname "$f")"; is_vendor=0
+  while [ "$d" != "." ] && [ -n "$d" ]; do
+    if [ -f "$d/LICENSE" ] || [ -f "$d/LICENSE.md" ] || [ -f "$d/LICENSE.txt" ]; then is_vendor=1; break; fi
+    d="$(dirname "$d")"
+  done
+  if [ "$is_vendor" -eq 1 ]; then
+    [ "$new_n" -ge 800 ] && EXEMPT_HIT="${EXEMPT_HIT}  ${f}  (${new_n} 行, vendored: ${d}/LICENSE)"$'\n'
+    continue
+  fi
 
   if [ "$new_n" -ge 800 ]; then
     if [ "$old_n" -lt 800 ]; then

@@ -137,13 +137,53 @@ def _queue_resend(text: str, chat_id: str, kind: str) -> bool:
         return False
 
 
+def _weixin_plugin_dirs() -> list[Path]:
+    """v0.23.6 起微信是官方插件, Companion 装在 `<hermes home>/plugins/weixin/`。profile 里跑时也看主 home。"""
+    home = hermes_home()
+    dirs = [home / "plugins" / "weixin"]
+    if home.parent.name == "profiles":
+        dirs.append(home.parent.parent / "plugins" / "weixin")
+    dirs.append(Path.home() / ".hermes" / "plugins" / "weixin")
+    return dirs
+
+
+def _load_weixin_plugin_adapter():
+    """把装在 hermes home 里的官方微信插件当成一个包导入 (它用相对导入), 取 adapter 模块。"""
+    import importlib  # noqa: PLC0415
+    import importlib.util  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+    pkg = "_catfish_weixin_plugin"
+    if f"{pkg}.adapter" in sys.modules:
+        return sys.modules[f"{pkg}.adapter"]
+    for d in _weixin_plugin_dirs():
+        init = d / "__init__.py"
+        if not (d / "adapter.py").is_file() or not init.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location(pkg, init, submodule_search_locations=[str(d)])
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[pkg] = mod
+        try:
+            spec.loader.exec_module(mod)
+            return importlib.import_module(f"{pkg}.adapter")
+        except Exception:
+            sys.modules.pop(pkg, None)
+            sys.modules.pop(f"{pkg}.adapter", None)
+            raise
+    raise ImportError("hermes 里没有微信适配器, 也没装微信插件 (plugins/weixin)")
+
+
 async def _send(tgt: dict[str, str], text: str) -> dict[str, Any]:
-    # hermes venv 里才有。11/06: v0.23 把微信适配器挪进内置平台插件 (plugins/platforms/weixin/adapter.py)。
-    # 这里只调函数不打补丁, 直接导入那一份就行 (打补丁要取网关真正用的那份, 见 hermes 插件 weixin_compat.py)。
+    # hermes venv 里才有。这里只调函数不打补丁, 哪份模块都行 (打补丁要取网关真正用的那份, 见 hermes 插件 weixin_compat.py)。
+    # v0.22: 核心 gateway/platforms/weixin.py; v0.23.0–0.23.5: 内置平台插件 plugins/platforms/weixin/adapter.py;
+    # v0.23.6 起: 移出核心, 官方插件由 Companion 装在 <hermes home>/plugins/weixin/。
     try:
         from gateway.platforms.weixin import check_weixin_requirements, send_weixin_direct  # noqa: PLC0415
     except ImportError:
-        from plugins.platforms.weixin.adapter import check_weixin_requirements, send_weixin_direct  # noqa: PLC0415
+        try:
+            from plugins.platforms.weixin.adapter import check_weixin_requirements, send_weixin_direct  # noqa: PLC0415
+        except ImportError:
+            mod = _load_weixin_plugin_adapter()
+            check_weixin_requirements, send_weixin_direct = mod.check_weixin_requirements, mod.send_weixin_direct
 
     if not check_weixin_requirements():
         return {"error": "缺少微信通道依赖 (aiohttp / cryptography)"}

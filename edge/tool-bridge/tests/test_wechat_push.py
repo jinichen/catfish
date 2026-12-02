@@ -144,3 +144,35 @@ def test_push_failure_never_blocks_the_alarm(iso, monkeypatch):
     toasts = []
     assert local_pim.fire_due_alarms(datetime(2026, 10, 9, 10, 0, 5), lambda t, b: toasts.append((t, b))) == [r["task_id"]]
     assert toasts  # 系统通知照弹, 闹钟照样标记已弹
+
+
+def test_loads_weixin_plugin_installed_in_hermes_home(iso):
+    """hermes v0.23.6 起微信移出核心: 适配器从 Companion 装的 <hermes home>/plugins/weixin/ 导入 (插件用相对导入)。"""
+    import sys
+    d = Path(wechat_push.hermes_home()) / "plugins" / "weixin"
+    d.mkdir(parents=True)
+    (d / "__init__.py").write_text("from .adapter import register\n", encoding="utf-8")
+    (d / "_i18n.py").write_text("T = 'ok'\n", encoding="utf-8")
+    (d / "adapter.py").write_text(
+        "from ._i18n import T\n"
+        "def register(ctx):\n    pass\n"
+        "def check_weixin_requirements():\n    return T == 'ok'\n"
+        "async def send_weixin_direct(**kw):\n    return {'success': True, 'kw': kw}\n",
+        encoding="utf-8")
+    for k in [k for k in sys.modules if k.startswith("_catfish_weixin_plugin")]:
+        sys.modules.pop(k)
+    try:
+        mod = wechat_push._load_weixin_plugin_adapter()
+        assert mod.check_weixin_requirements() is True
+    finally:
+        for k in [k for k in sys.modules if k.startswith("_catfish_weixin_plugin")]:
+            sys.modules.pop(k)
+
+
+def test_no_weixin_anywhere_is_import_error(iso, monkeypatch):
+    import sys
+    monkeypatch.setattr(wechat_push.Path, "home", staticmethod(lambda: Path(wechat_push.hermes_home()).parent / "nohome"))
+    for k in [k for k in sys.modules if k.startswith("_catfish_weixin_plugin")]:
+        sys.modules.pop(k)
+    with pytest.raises(ImportError):
+        wechat_push._load_weixin_plugin_adapter()

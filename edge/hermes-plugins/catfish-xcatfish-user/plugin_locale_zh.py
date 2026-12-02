@@ -30,7 +30,7 @@ LANG = "zh"
 SOURCE = "plugin:catfish-xcatfish-user"
 
 #: 这些 key 里的「代理」是网络代理 / Docker 出站代理, 不换
-_PROXY_KEYS = ("gateway.proxy.", "slash.egress.")
+_PROXY_KEYS = ("gateway.proxy.", "slash.egress.", "slash.folded.status-egress")  # 12/02 v0.23.6: 「出站代理」是 proxy
 #: 只在这几段换「代理」: 员工在聊天里看得到的。cli / tips 是开发者在终端里看的, 不动
 _AGENT_WORD_SECTIONS = ("gateway.", "platform.", "slash.")
 

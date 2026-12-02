@@ -41,7 +41,8 @@ PLUGINS = {
 EMPLOYEE = "alice.test@corp"
 
 pytestmark = pytest.mark.skipif(
-    not (HERMES_PY.exists() and (HERMES_ROOT / "tools" / "delegate_tool.py").exists()),
+    not (HERMES_PY.exists() and any((HERMES_ROOT / p).exists() for p in (
+        "tools/delegate_tool.py", "agent/subagents/spawn.py"))),  # v0.23.6 挪到 agent/subagents/
     reason=f"没有带 venv、带 delegate_task 的 hermes 树 ({HERMES_ROOT}) —— CI/沙箱里跳过",
 )
 
