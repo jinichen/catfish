@@ -17,11 +17,12 @@ SOUL_DST="$HOME/.hermes/SOUL.md"
 BACKUP="$HOME/.hermes/SOUL.md.before-catfish"
 
 # 5/13 拆分: 客户特定段独立文件 (CATFISH_CUSTOMER env 决定 gateway 注入哪份)
-# 默认 acme (兼容现有). 别家客户加 SOUL_BYD.md / SOUL_MEITUAN.md 同模式.
+# 默认空 (跟 Companion / 中央 10/31 起一致): 没设 CATFISH_CUSTOMER 就不装客户段.
+# 客户 SOUL 由中央下发, 仓库里不带; 本地调试要装就把 SOUL_<客户>.md 放本目录再设 env.
 # bash 3.2 (mac 默认) 不支持 ${VAR^^}, 用 tr 大写
-CUSTOMER="${CATFISH_CUSTOMER:-acme}"
+CUSTOMER="${CATFISH_CUSTOMER:-}"
 CUSTOMER_UPPER="$(echo "$CUSTOMER" | tr '[:lower:]' '[:upper:]')"
-SOUL_CUSTOMER_SRC="$SCRIPT_DIR/SOUL_${CUSTOMER_UPPER}.md"   # SOUL_ACME.md
+SOUL_CUSTOMER_SRC="$SCRIPT_DIR/SOUL_${CUSTOMER_UPPER}.md"   # 例 SOUL_ACME.md
 SOUL_CUSTOMER_DST="$HOME/.hermes/SOUL_${CUSTOMER_UPPER}.md"
 
 GREEN='\033[32m'; YELLOW='\033[33m'; RESET='\033[0m'
@@ -65,8 +66,10 @@ if [ "$SOUL_NEEDS_LINK" = "1" ]; then
     ok "$SOUL_DST → $SOUL_SRC"
 fi
 
-# 5/13: 同步装客户特定 SOUL (CATFISH_CUSTOMER=acme 装 SOUL_ACME.md)
-if [ -f "$SOUL_CUSTOMER_SRC" ]; then
+# 5/13: 同步装客户特定 SOUL (例 CATFISH_CUSTOMER=acme 装 SOUL_ACME.md); 没设客户就跳过
+if [ -z "$CUSTOMER" ]; then
+    ok "没设 CATFISH_CUSTOMER, 不装客户特定 SOUL"
+elif [ -f "$SOUL_CUSTOMER_SRC" ]; then
     if [ -L "$SOUL_CUSTOMER_DST" ] && [ "$(readlink "$SOUL_CUSTOMER_DST")" = "$SOUL_CUSTOMER_SRC" ]; then
         ok "客户特定 SOUL 已是最新软链 ($CUSTOMER)"
     else

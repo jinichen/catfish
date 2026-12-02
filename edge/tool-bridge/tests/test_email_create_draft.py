@@ -89,7 +89,7 @@ def test_建草稿_参数透传_返回draft_id(fake_cli):
         "subject": "Re: 摸底",
         "body": "收到, 9/10 前提交。",
         "cc": "c@x.com",
-        "in_reply_to": "apple_mail|examplegroup|2057",
+        "in_reply_to": "apple_mail|ExampleGroup|2057",
         "account": "work@x.com",
     })
     assert r["ok"] is True
@@ -179,17 +179,17 @@ def test_改草稿_replaces透传_不留重复(fake_cli):
 def test_转发主题_原邮件id填在in_reply_to也按转发(fake_cli, subject):
     r = edc.tool_email_create_draft({
         "to": "a@x.com", "subject": subject, "body": "各位: 请看下方通知。",
-        "in_reply_to": "apple_mail|examplegroup|3387",
+        "in_reply_to": "apple_mail|ExampleGroup|3387",
     })
     assert r["ok"] is True
     argv = _recorded(fake_cli)["argv"]
-    assert argv[argv.index("--forward") + 1] == "apple_mail|examplegroup|3387"
+    assert argv[argv.index("--forward") + 1] == "apple_mail|ExampleGroup|3387"
     assert "--in-reply-to" not in argv, "转发不串回复线程"
 
 
 def test_回复主题不受影响(fake_cli):
     edc.tool_email_create_draft({"to": "a@x.com", "subject": "Re: 转发的那个事", "body": "收到",
-                                 "in_reply_to": "apple_mail|examplegroup|1"})
+                                 "in_reply_to": "apple_mail|ExampleGroup|1"})
     argv = _recorded(fake_cli)["argv"]
     assert "--in-reply-to" in argv and "--forward" not in argv
 

@@ -48,8 +48,8 @@ class FakeMsg:
     extras: dict = field(default_factory=dict)
 
 
-APPLE = ("apple-mail", FakeMsg(id="apple_mail|examplegroup|2610"))
-EMLX = ("apple-mail", FakeMsg(id="apple_mail|examplegroup|emlx:2610"))
+APPLE = ("apple-mail", FakeMsg(id="apple_mail|ExampleGroup|2610"))
+EMLX = ("apple-mail", FakeMsg(id="apple_mail|ExampleGroup|emlx:2610"))
 IMAP = ("imap", FakeMsg(id="imap|INBOX|1|8418"))
 
 
@@ -83,7 +83,7 @@ def test_same_mail_from_both_sources_keeps_the_one_that_can_delete():
     out = _dedupe_messages([IMAP, APPLE], READ_ONLY)
     assert len(out) == 1
     assert out[0][0] == "apple-mail"
-    assert out[0][1].id == "apple_mail|examplegroup|2610"
+    assert out[0][1].id == "apple_mail|ExampleGroup|2610"
 
 
 def test_order_does_not_decide_the_winner():
@@ -91,7 +91,7 @@ def test_order_does_not_decide_the_winner():
     行为就变, 而顺序是另一个文件里的事 (inbox.py 的候选表)。"""
     first = _dedupe_messages([IMAP, APPLE], READ_ONLY)
     second = _dedupe_messages([APPLE, IMAP], READ_ONLY)
-    assert first[0][1].id == second[0][1].id == "apple_mail|examplegroup|2610"
+    assert first[0][1].id == second[0][1].id == "apple_mail|ExampleGroup|2610"
 
 
 def test_imap_only_mail_is_kept():

@@ -111,7 +111,7 @@ open -e ~/.hermes/USER.md
 
 ### B5. 文件上传 → 转 Excel 端到端 (G2 + 5/6 的 PDF 结构化模式)
 
-新对话, 把 `~/Library/Application Support/Claude/...uploads/北京示例-社保-2025.pdf` 拖入聊天框, 发:
+新对话, 把 `~/Library/Application Support/Claude/...uploads/示例科技-社保-2025.pdf` 拖入聊天框, 发:
 ```
 帮我把这份社保 PDF 转成 Excel,按人汇总
 ```

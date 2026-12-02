@@ -300,7 +300,7 @@ def test_reminder_deleted_in_reminders_closes_task_row(tmp_path, monkeypatch):
     monkeypatch.setenv("CATFISH_TASK_LIBRARY_PATH", str(tmp_path / "tasks.db"))
     task_library.upsert_reminders([
         {"id": "keep", "title": "高新资质申报跟进"},
-        {"id": "gone", "title": "跟进示例科技申报受理/补件反馈"},
+        {"id": "gone", "title": "跟进示例科技北京公司高新申报受理/补件反馈"},
     ])
     snapshot = [{"id": "keep", "title": "高新资质申报跟进"}]
     task_library.upsert_reminders(snapshot)

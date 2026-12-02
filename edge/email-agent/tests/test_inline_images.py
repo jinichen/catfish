@@ -3,7 +3,7 @@
 # 撞到的是什么
 
 林舟 catch "为什么图片显示不出来": 信息安全中心那封通知, 正文里两张截图,
-界面上是两个白洞。实测 (apple_mail|examplegroup|2610) 的 MIME 树:
+界面上是两个白洞。实测 (apple_mail|ExampleGroup|2610) 的 MIME 树:
 
     multipart/related
     ├── multipart/alternative (text/plain + text/html)

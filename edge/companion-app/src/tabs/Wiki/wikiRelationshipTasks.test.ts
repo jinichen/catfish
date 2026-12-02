@@ -73,14 +73,14 @@ describe("buildWikiRelationshipTasks", () => {
 
   it("9/24: 同一个名字指向不明, 不管多少处引用只算一条任务", () => {
     const company = file({ rel_path: "wiki/entities/company.md", title: "示例科技有限公司", aliases: ["示例科技"] });
-    const dup = file({ rel_path: "wiki/entities/shili.md", title: "示例科技", aliases: ["示例科技"] });
+    const dup = file({ rel_path: "wiki/entities/shili.md", title: "示例", aliases: ["示例科技"] });
     const refs = Array.from({ length: 24 }, (_, i) =>
       file({ rel_path: `wiki/concepts/c${i}.md`, title: `规则${i}`, related: [{ name: "示例科技", rel: "隶属" }] }));
     const tasks = buildWikiRelationshipTasks([company, dup, ...refs]);
     const ambiguous = tasks.filter((task) => task.kind === "ambiguous");
     expect(ambiguous).toHaveLength(1);
     expect(ambiguous[0].refs).toHaveLength(24);
-    expect(ambiguous[0].candidates?.map((c) => c.title).sort()).toEqual(["示例科技有限公司", "示例科技"].sort());
+    expect(ambiguous[0].candidates?.map((c) => c.title).sort()).toEqual(["示例科技有限公司", "示例"].sort());
     expect(tasks.some((task) => task.kind === "broken")).toBe(false);
   });
 
@@ -119,7 +119,7 @@ describe("buildWikiRelationshipTasks", () => {
       file({ rel_path: "wiki/entities/c.md", title: "云堤", subtype: "org" }),
       file({ rel_path: "wiki/entities/d.md", title: "云堤公司", subtype: "org" }),
       file({ rel_path: "wiki/entities/e.md", title: "北京分公司", subtype: "org" }),
-      file({ rel_path: "wiki/entities/f.md", title: "北京示例软件技术股份有限公司福州分公司", subtype: "org" }),
+      file({ rel_path: "wiki/entities/f.md", title: "北京示例科技软件技术股份有限公司福州分公司", subtype: "org" }),
       file({ rel_path: "wiki/entities/g.md", title: "财务部", subtype: "department" }),
       file({ rel_path: "wiki/entities/h.md", title: "示例集团", subtype: "org" }),
       file({ rel_path: "wiki/entities/i.md", title: "示例集团海南公司", subtype: "org" }),

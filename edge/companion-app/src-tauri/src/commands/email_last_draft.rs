@@ -93,8 +93,8 @@ mod tests {
     #[test]
     fn 兜底查询的输出_有就解析_null和坏的都当没有() {
         assert_eq!(
-            parse_recent("{\"id\": \"apple_mail|examplegroup|3542\", \"adapter\": \"apple_mail\", \"created_at\": 1794295189.7}\n"),
-            Some(LastDraft { id: "apple_mail|examplegroup|3542".into(), created_at: 1794295189.7 })
+            parse_recent("{\"id\": \"apple_mail|ExampleGroup|3542\", \"adapter\": \"apple_mail\", \"created_at\": 1794295189.7}\n"),
+            Some(LastDraft { id: "apple_mail|ExampleGroup|3542".into(), created_at: 1794295189.7 })
         );
         assert_eq!(parse_recent("null\n"), None);
         assert_eq!(parse_recent(""), None);

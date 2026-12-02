@@ -185,7 +185,7 @@ pub fn ontology_target_resolves(home: &Path, name: &str) -> bool {
     matches == 1
 }
 
-/// 9/24「示例科技」: 这个名字是否已被某个条目 (title 或 aliases) 认领 —— 返回那个条目的
+/// 9/24「示例」: 这个名字是否已被某个条目 (title 或 aliases) 认领 —— 返回那个条目的
 /// (rel_path, title)。新建时标题被认领 = 同一个东西, 应该更新那一条而不是建第二份;
 /// 否则两个条目认领同一个名字, 所有写这个名字的关系都会解析成"指向不明"。
 /// 跟 catfish-memory wiki_resolve.name_owners / tool-bridge wiki_names.name_owners 同口径。
@@ -238,7 +238,7 @@ mod tests {
         std::fs::create_dir_all(&ents).unwrap();
         std::fs::write(
             ents.join("company.md"),
-            "---\ntype: entity\ntitle: 示例科技有限公司\nentity_type: org\naliases: [\"示例科技\", \"示例科技\"]\n---\n\n公司简介, 写长一点免得被当成墓碑条目隐藏掉。公司简介, 写长一点免得被当成墓碑条目隐藏掉。\n",
+            "---\ntype: entity\ntitle: 示例科技有限公司\nentity_type: org\naliases: [\"示例科技\", \"示例\"]\n---\n\n公司简介, 写长一点免得被当成墓碑条目隐藏掉。公司简介, 写长一点免得被当成墓碑条目隐藏掉。\n",
         )
         .unwrap();
         std::fs::write(
@@ -246,7 +246,7 @@ mod tests {
             "---\ntype: entity\ntitle: 旧主体\nentity_type: org\nontology_status: rejected\n---\n\n已驳回的条目, 写长一点免得被当成墓碑条目隐藏掉。已驳回的条目。\n",
         )
         .unwrap();
-        let owner = super::name_owner(home.path(), " 示例科技 ").map(|(_, title)| title);
+        let owner = super::name_owner(home.path(), " 示例 ").map(|(_, title)| title);
         assert_eq!(owner.as_deref(), Some("示例科技有限公司"));
         assert!(super::name_owner(home.path(), "示例科技有限公司").is_some());
         assert!(super::name_owner(home.path(), "旧主体").is_none());

@@ -39,7 +39,7 @@ describe("robustJsonParse", () => {
   it("截断在数组中间 —— 老版本在这里返 null, 整个功能报错", () => {
     const truncated =
       '{"suggestions":[{"title":"示例科技","confidence":0.9,"snippet":"a"},' +
-      '{"title":"北京示例","confidence":0.8,"snippet":"b"},{"title":"示例科技","conf';
+      '{"title":"北京示例","confidence":0.8,"snippet":"b"},{"title":"示例","conf';
     const parsed = robustJsonParse<{ suggestions: unknown[] }>(truncated);
     expect(parsed).not.toBeNull();
     // 断在第 3 条中间 → 保住前 2 条完整的
@@ -51,7 +51,7 @@ describe("robustJsonParse", () => {
   });
 
   it("回归钉子: 截断元素内部的逗号不能当安全点", () => {
-    // 第一版把 `,` 也当安全点, 结果被 `{"title":"示例科技","conf` 里那个逗号带偏,
+    // 第一版把 `,` 也当安全点, 结果被 `{"title":"示例","conf` 里那个逗号带偏,
     // 补齐后仍然不合法 —— 修复功能自己静默失败。node 实测复现过。
     const t =
       '{"suggestions":[{"title":"A","confidence":0.9,"snippet":"a"},' +

@@ -48,7 +48,7 @@ pub(crate) fn domain_of(addr: &str) -> Option<String> {
     (d.contains('.') && !d.contains(' ')).then_some(d)
 }
 
-/// 发件人域是不是本单位的域 (或其子域)。`evilchinatelecom.cn` 不算 `example-group.cn`。
+/// 发件人域是不是本单位的域 (或其子域)。`evilexample-group.cn` 不算 `example-group.cn`。
 pub(crate) fn is_own_sender(sender: &str, own: &[String]) -> bool {
     let Some(d) = domain_of(sender) else { return false };
     own.iter().any(|o| d == *o || d.ends_with(&format!(".{o}")))
@@ -190,7 +190,7 @@ mod tests {
         let own = vec!["example-group.cn".to_string()];
         assert!(is_own_sender("信息安全中心 <nic@example-group.cn>", &own));
         assert!(is_own_sender("x@fj.example-group.cn", &own));
-        assert!(!is_own_sender("x@evilchinatelecom.cn", &own));
+        assert!(!is_own_sender("x@evilexample-group.cn", &own));
         assert!(!is_own_sender("x@example-group.cn.attacker.com", &own));
         assert!(!is_own_sender("x@gmail.com", &own));
     }
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn 中央回包_只认域名_公共邮箱剔掉_老中央没有这项() {
-        let v = serde_json::json!({"room_retention_days": 90, "org_mail_domains": ["example-group.cn", "@example-corp.cn", "qq.com", "x"]});
+        let v = serde_json::json!({"room_retention_days": 90, "org_mail_domains": ["Example-Group.cn", "@example-corp.cn", "qq.com", "x"]});
         assert_eq!(policy_domains(&v), vec!["example-group.cn".to_string(), "example-corp.cn".to_string()]);
         assert!(policy_domains(&serde_json::json!({"room_retention_days": 90})).is_empty());
     }
@@ -214,11 +214,11 @@ mod tests {
         // 这次都取不到: 全用上次的 (不会变空)
         let (k, all) = merge(None, vec![], &last);
         assert_eq!(k, last);
-        assert_eq!(all, vec!["example-group.cn".to_string(), "example-corp.cn".to_string()]);
+        assert_eq!(all, vec!["example-corp.cn".to_string(), "example-group.cn".to_string()]);
         // 中央下发了新的: 以中央为准, 再并上员工自己的
         let (k, all) = merge(Some(vec!["example-cloud.cn".into()]), vec!["example-group.cn".into()], &last);
         assert_eq!(k.org, vec!["example-cloud.cn".to_string()]);
-        assert_eq!(all, vec!["example-group.cn".to_string(), "example-cloud.cn".to_string()]);
+        assert_eq!(all, vec!["example-cloud.cn".to_string(), "example-group.cn".to_string()]);
         // 管理员清空了: 中央那层就是空的
         let (k, _) = merge(Some(vec![]), vec!["abc.com".into()], &last);
         assert!(k.org.is_empty());

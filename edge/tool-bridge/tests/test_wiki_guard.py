@@ -78,7 +78,7 @@ def test_读过之后别人改过_不覆写_把现在的内容交回去(home):
 
 def test_相似名归一():
     n = wiki_guard.normalize_name
-    assert n("示例科技有限公司") == n("示例科技") == n("示例科技（信息科技）")
+    assert n("示例数码信息科技有限公司") == n("示例数码") == n("示例数码（信息科技）")
     assert n("云堤公司") == n("云堤") and n("公司董事会") != n("董事会")
     assert n("ISO 27001") == n("iso27001")
 
@@ -86,7 +86,7 @@ def test_相似名归一():
 def test_像不像_人力部与人力资源部算像_北京分公司与长名字不算():
     alike = wiki_guard.names_alike
     assert alike("人力部", "人力资源部") and alike("云堤", "云堤公司") and alike("董事会", "公司董事会")
-    assert not alike("北京分公司", "北京示例软件技术股份有限公司福州分公司")
+    assert not alike("北京分公司", "示例科技北京公司软件技术股份有限公司福州分公司")
     assert not alike("示例集团", "示例集团海南公司") and not alike("CCRC 信息安全服务资质", "CCRC 信息安全服务资质软件安全开发一级")
     assert alike("揭榜挂帅", "揭榜挂帅机制") and alike("墨攻平台", "墨攻安全运营平台")
     assert not alike("星辰", "星辰平台"), "两个字的名字不比, 太容易误中"
@@ -169,8 +169,8 @@ def test_小鲶自己加确认不算_界面点的才算(home, monkeypatch):
 # ── 记忆口径挪进知识库 ───────────────────────────────────────────
 
 def test_口径不糊进实体页_失败回滚(home):
-    _page(home, "wiki/entities/shili.md", "示例科技", type="entity", entity_type="org", aliases='["示例科技"]')
-    memory_compact_moves.save("abc123", {"title": "示例科技", "body": "报销走 OA。"})
+    _page(home, "wiki/entities/shili.md", "示例科技", type="entity", entity_type="org", aliases='["示例"]')
+    memory_compact_moves.save("abc123", {"title": "示例", "body": "报销走 OA。"})
     r = memory_compact_moves.apply("abc123")
     assert not r["ok"] and "不是做事口径" in r["error"]
     assert "报销走 OA" not in (home / "wiki/entities/shili.md").read_text()

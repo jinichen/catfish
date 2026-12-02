@@ -1,0 +1,4 @@
+# 本机真实账号 / client 注册表 (含真 bcrypt hash、公司邮箱), 不进 git。
+# 模板是同目录的 *.yaml.example: 首次部署 cp 一份再改 (见 README「首次启动」)。
+config/users.yaml
+config/clients.yaml

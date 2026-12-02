@@ -73,7 +73,7 @@ describe("ImapSetup · 服务器上保留多久", () => {
   it("能从「邮件」App 带入服务器和用户名, 密码不带", async () => {
     mocks.getImapStatus.mockResolvedValue({ ...SAVED, configured: false });
     mocks.getMailAccountSettings.mockResolvedValue([
-      { name: "examplegroup", address: "me@example.cn", host: "imap.example.cn", user: "me@example.cn",
+      { name: "ExampleGroup", address: "me@example.cn", host: "imap.example.cn", user: "me@example.cn",
         port: 993, ssl: true, protocol: "imap", client: "apple_mail" },
       { name: "Old", address: "old@example.cn", host: "pop.example.cn", user: "old",
         port: 995, ssl: true, protocol: "pop", client: "apple_mail" },

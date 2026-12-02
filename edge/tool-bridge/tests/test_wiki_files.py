@@ -315,17 +315,17 @@ def test_path_traversal_blocked(bad, tmp_path, monkeypatch):
 
 
 def test_create_refuses_title_that_is_existing_alias(tmp_path, monkeypatch):
-    """9/24「示例科技」: 标题已是别的条目的别名 → 同一个东西, 让它去更新那一条。"""
+    """9/24「示例」: 标题已是别的条目的别名 → 同一个东西, 让它去更新那一条。"""
     monkeypatch.setenv("CATFISH_HOME", str(tmp_path))
     ents = tmp_path / "wiki" / "entities"
     ents.mkdir(parents=True)
     (ents / "company.md").write_text(
-        '---\ntype: entity\ntitle: 示例科技有限公司\nentity_type: org\naliases: ["示例科技", "示例科技"]\n---\n\n公司。\n',
+        '---\ntype: entity\ntitle: 示例科技有限公司\nentity_type: org\naliases: ["示例科技", "示例"]\n---\n\n公司。\n',
         encoding="utf-8",
     )
-    r = wiki_files.create_wiki_entry("entity", "示例科技", "中标单位", subtype="org")
+    r = wiki_files.create_wiki_entry("entity", "示例", "中标单位", subtype="org")
     assert not r["ok"] and r["rel_path"] == "wiki/entities/company.md", r
-    assert not (ents / "示例科技.md").exists()
+    assert not (ents / "示例.md").exists()
 
 
 def test_update_drops_alias_claimed_by_another_entry(tmp_path, monkeypatch):

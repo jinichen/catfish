@@ -23,7 +23,7 @@ def test_directory_reads_person_fields_and_text_pairs(tmp_path):
           "- 单位联系人李小倩 lxq@ex.cn\n"
           "| 陈小平 | cxp@ex.cn |\n"
           "- 发件地址 noreply@ex.cn; 通讯录 book@ex.cn; 申请书里的电子邮箱填的是 `x@ex.cn`\n"
-          "- 只有前缀不收: frank=陈仁德\n")
+          "- 只有前缀不收: chenrd=陈仁德\n")
     d = {e["name"]: e for e in wp.directory(tmp_path)}
     assert d["张三"]["email"] == "zhang@ex.cn" and d["张三"]["aliases"] == ["张总"]
     assert d["王五"]["email"] == "ww@ex.cn"

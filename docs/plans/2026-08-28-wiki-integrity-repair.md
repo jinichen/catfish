@@ -76,7 +76,7 @@
 
 ### Task 6: Merge the confirmed duplicate entity and remove requested orphan concepts — Completed
 
-**Step 1:** Merge the scoped 2026-08-15 “示例科技” qualification statistic into `示例科技有限公司`, preserving aliases `示例科技` and `示例科技` for existing references.
+**Step 1:** Merge the scoped 2026-08-15 “示例科技” qualification statistic into `示例科技有限公司`, preserving alias `示例科技` for existing references.
 
 **Step 2:** Back up and delete the duplicate `wiki/entities/示例科技.md` and the 13 user-specified orphan concepts. No raw/source or deprecated history files were touched.
 

@@ -216,7 +216,7 @@ def test_人部门组织都有定义_部门按组织架构句式抽():
     assert {"person", "department", "org"} <= set(schema)
     got = wt._regex_extract("# 云网运营事业部\n\n示例科技生产运营体系一级部。下辖市场销售部、综合推进部、智能网络部。", schema["department"])
     assert got == {"system": "生产运营体系", "level": "一级部", "children": "市场销售部、综合推进部、智能网络部"}
-    got = wt._regex_extract("傅岱松是人力资源部的员工（通讯录邮箱：grace@example-group.cn）", schema["person"])
-    assert got == {"email": "grace@example-group.cn"}
+    got = wt._regex_extract("傅岱松是人力资源部的员工（通讯录邮箱：fuds@example-group.cn）", schema["person"])
+    assert got == {"email": "fuds@example-group.cn"}
     got = wt._regex_extract("示例科技（简称示例科技）成立于1987年，注册资本2.01亿元。", schema["org"])
     assert got == {"founded": "1987", "capital": "2.01亿元"}

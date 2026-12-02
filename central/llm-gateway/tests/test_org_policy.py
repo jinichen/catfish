@@ -53,7 +53,7 @@ def test_本单位邮箱域名_规范化_去重_只改传了的那项(client):
     c, store, as_user = client
     as_user("it@x.com", "admin")
     c.put("/api/admin/org/policy", json={"room_retention_days": 90})
-    r = c.put("/api/admin/org/policy", json={"org_mail_domains": [" @example-group.cn ", "example-corp.cn", "example-group.cn", ""]}).json()
+    r = c.put("/api/admin/org/policy", json={"org_mail_domains": [" @Example-Group.cn ", "example-corp.cn", "example-group.cn", ""]}).json()
     assert r["org_mail_domains"] == ["example-group.cn", "example-corp.cn"]
     assert r["room_retention_days"] == 90   # 没传的不动
     as_user("zhang@x.com", "employee")

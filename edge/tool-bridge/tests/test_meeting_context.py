@@ -36,13 +36,13 @@ def test_series_key_drops_dates_and_counts():
 
 
 def test_wiki_context_picks_mentioned_entries_only(tmp_path):
-    _wiki(tmp_path, "entities", "laoli", "李建国", "示例集团政企部总监, 负责资质集采。", aliases="老李")
+    _wiki(tmp_path, "entities", "laoli", "李建国", "示例集团福建公司政企部总监, 负责资质集采。", aliases="老李")
     _wiki(tmp_path, "concepts", "csmm", "CSMM", "软件过程能力成熟度评估。")
     _wiki(tmp_path, "entities", "other", "王五", "没被提到的人。")
     _wiki(tmp_path, "entities", "pend", "待确认人", "还没确认。", status="pending")
     ctx = mc.wiki_context(tmp_path, "老李说 CSMM 二级周五交, 待确认人也在")
     assert [w["title"] for w in ctx] == ["CSMM", "李建国"]
-    assert ctx[1]["excerpt"].startswith("示例集团政企部总监")
+    assert ctx[1]["excerpt"].startswith("示例集团福建公司政企部总监")
     assert ctx[1]["rel_path"] == "wiki/entities/laoli.md"
 
 
@@ -94,7 +94,7 @@ def test_wiki_context_long_entry_picks_sections_about_what_was_said(tmp_path):
     """11/15: 长条目不再从头截 600 字 —— 会上说到答辩档期, 就带上「当前状态」和最新通知那节。"""
     filler = "基本信息。" * 300
     body = (f"运维一级, 公司升级申报。\n## 基本信息\n{filler}\n## 当前状态（10-30）\n答辩预计 11/18、11/19。\n"
-            f"## 变更历史\n{filler}\n## 正式评审会通知（11-11）\n评审会 11/19 8:45, 电信实业大厦 303。")
+            f"## 变更历史\n{filler}\n## 正式评审会通知（11-11）\n评审会 11/19 8:45, 示例集团大厦 303。")
     _wiki(tmp_path, "entities", "itss1", "ITSS一级", body)
     ctx = mc.wiki_context(tmp_path, "关于 ITSS一级 的答辩, 听说改到 18 号了。另外别的事。")
     ex = ctx[0]["excerpt"]

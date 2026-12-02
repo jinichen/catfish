@@ -688,7 +688,7 @@ docker exec -i catfish-postgres pg_restore -U catfish -d catfish < backup.dump
 
 ## 联系方式
 
-**产品负责**: 示例科技 catfish 项目组  
+**产品负责**: catfish 项目组  
 **技术支持**: 提交 issue 到 https://github.com/jinichen/catfish/issues  
 **紧急联系**: (公司内部联系方式)
 

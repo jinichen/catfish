@@ -11,7 +11,7 @@
 
 # 规则
 
-  · 只认问题里**原样出现**的名字 (含别名), 长的优先 (「示例科技信息科技」命中时不再算「示例科技」)
+  · 只认问题里**原样出现**的名字 (含别名), 长的优先 (「示例科技有限公司」命中时不再算「示例科技」)
   · 按关系分组, 一种关系一行; 「关联」(没标类型) 放最后、标明「未标关系类型」—— 它不说明是什么关系
   · 只读 wiki_graph.db (Companion 写), 读不到就整段不出; 按文件 mtime 缓存
 """
@@ -73,7 +73,7 @@ class _Graph:
             if start < 0 or rel in found:
                 continue
             end = start + len(name)
-            # 已被更长的名字覆盖的位置不再算 (「示例科技信息科技」里的「示例科技」)
+            # 已被更长的名字覆盖的位置不再算 (「示例科技有限公司」里的「示例科技」)
             if any(s <= start and end <= e for s, e in taken):
                 continue
             taken.append((start, end))

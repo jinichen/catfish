@@ -43,7 +43,7 @@ oidc:
 # P3.3.65 (6/13 林舟) — 钓鱼规则可配置.
 #
 # 全字段都可省略 — 没设的字段走 catfish 内置默认值 (跟 P3.3.58 一致).
-# 集团信安统一下发本段, 政企事业部加 org_whitelist (example-group.cn / example-cloud.cn).
+# 集团信安统一下发本段, 政企事业部加 org_whitelist (example-group.cn / example-isp.cn).
 # 改后**重启 Companion** 生效 (OnceLock 单例不 hot-reload, 跟 email 同 pattern).
 #
 # 在 Dashboard 看当前 effective: 调 phishing_config_get Tauri command (待补 UI).
@@ -75,9 +75,7 @@ phishing:
     # 集团示例:
     # org_whitelist:
     #   - example-group.cn
-    #   - example-cloud.cn
-    #   - 189.cn
-    #   - example-tech.com
+    #   - example-isp.cn
 
   # 附件扩展名
   attachment_lists:

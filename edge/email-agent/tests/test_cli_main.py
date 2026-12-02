@@ -197,8 +197,8 @@ def test_cmd_list_json_table_sorted_by_date_desc(capsys):
 def test_cmd_list_deduplicates_same_rfc_message_id_and_prefers_live_id(capsys):
     """AppleScript + EMLX 表示同一封信时只输出一条，并保留可路由的 live id."""
     live = Message(
-        id="apple_mail|examplegroup|2221",
-        account="examplegroup",
+        id="apple_mail|ExampleGroup|2221",
+        account="ExampleGroup",
         folder="Inbox",
         subject="同一封邮件",
         sender="x@y.com",
@@ -216,7 +216,7 @@ def test_cmd_list_deduplicates_same_rfc_message_id_and_prefers_live_id(capsys):
     )
     adapter = _FakeAdapter(
         name="apple_mail",
-        accounts=[Account("examplegroup", "me@example.cn")],
+        accounts=[Account("ExampleGroup", "me@example.cn")],
         messages=[live, indexed],
     )
 
@@ -226,7 +226,7 @@ def test_cmd_list_deduplicates_same_rfc_message_id_and_prefers_live_id(capsys):
     out = json.loads(capsys.readouterr().out)
     assert len(out) == 1
     assert out[0]["id"] == live.id
-    assert out[0]["account"] == "examplegroup"
+    assert out[0]["account"] == "ExampleGroup"
 
 
 def test_cmd_list_keeps_messages_without_rfc_id_when_adapter_ids_differ(capsys):

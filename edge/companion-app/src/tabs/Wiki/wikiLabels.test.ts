@@ -37,7 +37,7 @@ describe("11/09 分类", () => {
   it("英文类型显示中文; 同一个显示名的合成一组", async () => {
     const { groupByType, ENTITY_TYPE_ORDER } = await import("./wikiLabels");
     const groups = groupByType(
-      [f("org", "示例科技"), f("organization", "示例科技"), f("strategy", "云改数转"), f("software", "A"), f("软件产品", "B"), f(null, "没类型")],
+      [f("org", "示例科技"), f("organization", "示例集团"), f("strategy", "云改数转"), f("software", "A"), f("软件产品", "B"), f(null, "没类型")],
       ENTITY_TYPE_ORDER,
     );
     expect(groups.map(([label, list]) => [label, list.length])).toEqual([

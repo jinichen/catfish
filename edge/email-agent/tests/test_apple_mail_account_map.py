@@ -14,8 +14,8 @@ UUID = "36984457-CE3B-4239-92E7-3374CE655974"
 
 
 def test_mail开着时_顺手记下编号表():
-    ids = f"{UUID}{FS}examplegroup{FS}alice@example-group.cn{RS}AAAA{FS}Google{FS}x@gmail.com{RS}"
-    accounts = f"examplegroup{FS}alice@example-group.cn{FS}0{RS}"
+    ids = f"{UUID}{FS}ExampleGroup{FS}alice@example-group.cn{RS}AAAA{FS}Google{FS}x@gmail.com{RS}"
+    accounts = f"ExampleGroup{FS}alice@example-group.cn{FS}0{RS}"
 
     def run(script, **_):
         return ids if "id of acc" in script else accounts
@@ -25,7 +25,7 @@ def test_mail开着时_顺手记下编号表():
         a.list_accounts()
         assert account_map.load() == {}   # 平时取列表不多问 Mail
         a.refresh_account_map()
-    assert account_map.load()[UUID] == {"name": "examplegroup", "address": "alice@example-group.cn"}
+    assert account_map.load()[UUID] == {"name": "ExampleGroup", "address": "alice@example-group.cn"}
 
 
 def test_accounts命令_一个客户端没权限_别的照列(capsys):
@@ -46,7 +46,7 @@ def test_accounts命令_一个客户端没权限_别的照列(capsys):
 
         def list_accounts(self):
             from catfish_email.adapters.base import Account
-            return [Account(name="examplegroup", address="alice@example-group.cn")]
+            return [Account(name="ExampleGroup", address="alice@example-group.cn")]
 
         def refresh_account_map(self):
             Ok.refreshed = True
@@ -58,7 +58,7 @@ def test_accounts命令_一个客户端没权限_别的照列(capsys):
 
 
 def test_表还新_不再问Mail():
-    account_map.save({UUID: {"name": "examplegroup", "address": "a@example-group.cn"}})
+    account_map.save({UUID: {"name": "ExampleGroup", "address": "a@example-group.cn"}})
     calls = []
     account_map.refresh(lambda s: calls.append(s) or "")
     assert calls == []
@@ -69,7 +69,7 @@ def test_EMLX兜底_编号目录换回账号名和邮箱_也能按账号名找�
     (fake / UUID).mkdir(parents=True)
     (fake / "FF204811-C0B1-4B99-8651-4A2A2447D54D").mkdir()
     monkeypatch.setattr(emlx_path, "_detect_mail_data_dir", lambda: fake)
-    account_map.save({UUID: {"name": "examplegroup", "address": "alice@example-group.cn"}})
+    account_map.save({UUID: {"name": "ExampleGroup", "address": "alice@example-group.cn"}})
 
     def denied(script, **_):
         raise ClientNotRunningError("没权限")
@@ -78,9 +78,9 @@ def test_EMLX兜底_编号目录换回账号名和邮箱_也能按账号名找�
         a = AppleMailAdapter()
         accounts = a.list_accounts()
         got = {x.name: x.address for x in accounts}
-        assert got["examplegroup"] == "alice@example-group.cn"
+        assert got["ExampleGroup"] == "alice@example-group.cn"
         assert "FF204811-C0B1-4B99-8651-4A2A2447D54D" in got   # 表里没有的照旧显示编号
-        assert a._account_dir_emlx("examplegroup").name == UUID
+        assert a._account_dir_emlx("ExampleGroup").name == UUID
         assert a._account_dir_emlx("alice@example-group.cn").name == UUID
 
 

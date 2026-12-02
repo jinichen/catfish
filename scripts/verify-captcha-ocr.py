@@ -240,7 +240,7 @@ def main() -> int:
             print(f"      {Y}没有样本, 识别准不准无从谈起。先确认 selector:{N}")
             print("        浏览器右键验证码图 → 检查, 拿到真实 id/class,")
             print("        再 --selector '<那个>' 重跑。")
-            print(f"      {Y}⚠ 同一个 selector 写死在 skills/department/site-login/script.py:98{N}")
+            print(f"      {Y}⚠ 同一个 selector 也写死在凝固出的 site-login skill 的 script.py 里{N}")
             return 1
         saved = _save_png(_unarchive(br, shot), png)
 

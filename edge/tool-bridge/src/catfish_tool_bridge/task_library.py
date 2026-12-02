@@ -279,7 +279,7 @@ def close_deleted_reminders(snapshot: list[dict[str, Any]], *, limit: int) -> li
     """Reminders 里已经删掉的提醒, 任务库里对应的未完成行一起关掉。
 
     以前导入只增改不删: 员工在 Reminders 删了一条, 任务库那行永远是 pending,
-    早安页每天照读, 删了的待办第二天又冒出来 (9/24「新提醒事项」、9/26 北京示例
+    早安页每天照读, 删了的待办第二天又冒出来 (9/24「新提醒事项」、9/26 示例科技北京公司
     高新那张卡都是这样)。只在拿到完整快照时做: 快照撑满 limit 可能被截断,
     快照为空而库里有未完成提醒多半是读取出了问题, 这两种都不动。
     """
@@ -436,7 +436,7 @@ def _bigrams(text: str) -> set[str]:
 def _find_existing_by_title(title: str) -> tuple[str | None, list[dict[str, Any]]]:
     """没带 task_id 的新建: 标题 (去标点空格) 相同的未完成任务直接复用;
     相近的列出来提醒模型。以前 task_id 由标题哈希生成, 小鲶每换一种说法
-    (「高新资质申报跟进」「跟进示例科技申报受理/补件反馈」「示例科技高新申报跟进」)
+    (「高新资质申报跟进」「跟进示例科技北京公司高新申报受理/补件反馈」「示例科技高新申报跟进」)
     就多一条任务, 早安页当成几件事分别出卡片。"""
     key = _title_key(title)
     grams = _bigrams(key)

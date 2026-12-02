@@ -250,21 +250,21 @@ def test_search_returns_results():
 def test_search_default_account_none_iterates_all_accounts():
     """P3.5.153: account=None 跨所有 Apple Mail 账号搜, 合并 + date 倒序 + 截 limit.
 
-    场景: 林舟本机有 3 个 apple_mail 账号 (iCloud / Google / examplegroup),
-    dave/erin 邮件在 examplegroup 账号. 老逻辑只搜 iCloud (first
+    场景: 林舟本机有 3 个 apple_mail 账号 (iCloud / Google / ExampleGroup),
+    lijl/hongyd 邮件在 ExampleGroup 账号. 老逻辑只搜 iCloud (first
     account) 永远漏. 新逻辑应遍历 3 个 account 都搜.
     """
     accounts_stdout = (
         f"iCloud{FS}a@icloud.com{FS}0{RS}"
         f"Google{FS}b@gmail.com{FS}0{RS}"
-        f"examplegroup{FS}c@example-group.cn{FS}0{RS}"
+        f"ExampleGroup{FS}c@example-group.cn{FS}0{RS}"
     )
-    # iCloud 0 命中, Google 0 命中, examplegroup 2 命中
+    # iCloud 0 命中, Google 0 命中, ExampleGroup 2 命中
     search_outputs = [
         "",   # iCloud
         "",   # Google
-        f"100{FS}智能体列表{FS}dave@x.com{FS}2026-06-30T04:05:00{FS}1{FS}INBOX{RS}"
-        f"101{FS}回复智能体{FS}erin@x.com{FS}2026-06-30T00:46:00{FS}0{FS}INBOX{RS}",
+        f"100{FS}智能体列表{FS}lijl@x.com{FS}2026-06-30T04:05:00{FS}1{FS}INBOX{RS}"
+        f"101{FS}回复智能体{FS}hongyd@x.com{FS}2026-06-30T00:46:00{FS}0{FS}INBOX{RS}",
     ]
     with (
         patch.object(am, "_is_mail_running", return_value=True),
@@ -274,9 +274,9 @@ def test_search_default_account_none_iterates_all_accounts():
         ),
     ):
         msgs = AppleMailAdapter().search("智能体", account=None, limit=10)
-    # 跨 3 账号, 第 3 账号 examplegroup 命中 2 封
+    # 跨 3 账号, 第 3 账号 ExampleGroup 命中 2 封
     assert len(msgs) == 2
-    assert {m.account for m in msgs} == {"examplegroup"}
+    assert {m.account for m in msgs} == {"ExampleGroup"}
     # date 倒序: 04:05 在 00:46 前
     assert msgs[0].subject == "智能体列表"
     assert msgs[1].subject == "回复智能体"
@@ -284,7 +284,7 @@ def test_search_default_account_none_iterates_all_accounts():
 
 def test_search_explicit_account_unchanged_behaviour():
     """P3.5.153: account=str 路径不变 — 单账号 search 走 _search_as 一次."""
-    accounts_stdout = f"examplegroup{FS}c@example-group.cn{FS}0{RS}"
+    accounts_stdout = f"ExampleGroup{FS}c@example-group.cn{FS}0{RS}"
     search_stdout = f"99{FS}智能体{FS}x@x.com{FS}date1{FS}1{FS}INBOX{RS}"
     with (
         patch.object(am, "_is_mail_running", return_value=True),
@@ -309,8 +309,8 @@ def test_search_wildcard_folder_routes_to_mailboxes_branch():
     # 模拟跨 2 mailbox 命中 2 封 — 每条第 6 列是 mailbox name 不是 "*"
     # date 用真 ISO 让 sort 行为稳定 (P3.5.153 sort by date desc)
     search_stdout = (
-        f"100{FS}列表如下{FS}dave@x.com{FS}2026-06-30T04:05:00{FS}1{FS}INBOX{RS}"
-        f"101{FS}回复{FS}erin@x.com{FS}2026-06-30T00:46:00{FS}0{FS}Sent{RS}"
+        f"100{FS}列表如下{FS}lijl@x.com{FS}2026-06-30T04:05:00{FS}1{FS}INBOX{RS}"
+        f"101{FS}回复{FS}hongyd@x.com{FS}2026-06-30T00:46:00{FS}0{FS}Sent{RS}"
     )
     captured: dict = {}
     with (

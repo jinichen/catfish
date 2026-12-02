@@ -80,7 +80,7 @@ KA017 那个不用管了, 上次确认是赵总的私人关系户
 
 ### 准备
 
-- 准备 demo 用的"北京示例-社保-2025.pdf" (320 人, 45 页, ~1MB) — 5/6 已用过这个文件 ✓
+- 准备 demo 用的"示例科技-社保-2025.pdf" (320 人, 45 页, ~1MB) — 5/6 已用过这个文件 ✓
 - 桌宠不显 (主屏幕给 chat)
 
 ### 林舟操作
@@ -105,9 +105,9 @@ KA017 那个不用管了, 上次确认是赵总的私人关系户
 > recs = json.load(open('/tmp/catfish_pdf_xxx_structured.json'))
 > # 1600 行展平
 > flat = [{**r, **s} for r in recs for s in r['_sub']]
-> pd.DataFrame(flat).to_excel('/Users/老李/.catfish/output/北京示例社保-按人.xlsx')
+> pd.DataFrame(flat).to_excel('/Users/老李/.catfish/output/示例科技社保-按人.xlsx')
 > ```
-> 出来了: [📎 北京示例社保-按人.xlsx]
+> 出来了: [📎 示例科技社保-按人.xlsx]
 >
 > 概览:
 > - 320 人, 1600 条险种行

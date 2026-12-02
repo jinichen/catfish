@@ -184,7 +184,7 @@ fn real_online_meeting_records_two_aligned_tracks() {
     let sum = rec::stop().unwrap().unwrap();
     let sys = system_track_dir(dir.path());
     let (mic_s, sys_s) = (track_seconds(dir.path()), track_seconds(&sys));
-    println!("summary {sum:?} · mic {mic_s:.2}s · system {sys_s:.2}s · 录音示例科技脑声音电平 {peak:.3}");
+    println!("summary {sum:?} · mic {mic_s:.2}s · system {sys_s:.2}s · 录音里的电脑声音电平 {peak:.3}");
     assert!((mic_s - sys_s).abs() < 0.3, "两条差太多: mic {mic_s} / system {sys_s}");
     let samples: Vec<i16> = list_segments(&sys).iter().flat_map(|p| read_wav(p).1).collect();
     let rate = read_wav(&list_segments(&sys)[0]).0.sample_rate as usize;

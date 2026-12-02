@@ -216,7 +216,7 @@ def load_nodes(catfish_home: Path, *, head_bytes: int | None = None) -> list[Wik
 def name_owners(nodes: list[WikiNode], name: str, *, exclude: str = "") -> list[WikiNode]:
     """哪些条目已经用 title 或 aliases「认领」了这个名字 (大小写/首尾空白无关)。
 
-    9/24: 新建「示例科技」时别名填了「示例科技」, 跟「示例科技有限公司」的
+    9/24: 新建「示例」时别名填了「示例科技」, 跟「示例科技有限公司」的
     别名撞了 —— 库里 24 处指向「示例科技」的关系当场全变成"指向不明"。
     写入前用它查: 标题被认领 → 该更新那一条; 别名被认领 → 不能再占。
     废弃/驳回的条目不算 (它们不再参与解析的竞争)。

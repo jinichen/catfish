@@ -55,7 +55,7 @@ fn safe_llm_does_not_clear_high_risk_rule() {
             severity: Severity::High,
             category: crate::services::phishing_scan::Category::SenderSpoofing,
             reason: "同形域名".into(),
-            matched_text: Some("ch1natelecom.cn".into()),
+            matched_text: Some("examp1e-group.cn".into()),
         }],
         highest_severity: Severity::High,
         ..Default::default()

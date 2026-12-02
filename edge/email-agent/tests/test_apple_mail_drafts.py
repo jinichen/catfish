@@ -156,7 +156,7 @@ def _run_recorder(create_out: str, *, delete_raises: Exception | None = None):
     def fake_run(script, **_):
         calls.append(script)
         if "repeat with acc in every account" in script:
-            return f"Google{FS}me@gmail.com{FS}1\x1eChinatelecom{FS}me@corp.cn{FS}0\x1e"
+            return f"Google{FS}me@gmail.com{FS}1\x1eExampleGroup{FS}me@corp.cn{FS}0\x1e"
         if "make new outgoing message" in script and "save newMsg in mbx" in script:
             return create_out
         if "delete d" in script and "draftById" in script:
@@ -183,9 +183,9 @@ def _assign(script: str, var: str) -> str:
 
 
 def test_new_draft_returns_the_saved_id_and_the_account_it_landed_in():
-    calls, fake_run = _run_recorder(f"examplegroup{FS}2801{FS}4")
+    calls, fake_run = _run_recorder(f"ExampleGroup{FS}2801{FS}4")
     draft_id = _create(fake_run)
-    assert draft_id == "apple_mail|examplegroup|2801"
+    assert draft_id == "apple_mail|ExampleGroup|2801"
     script = calls[-1]
     # 没指定账号: 交给 Mail 的默认发件账号, 不再硬塞第一个账号 (Google)
     assert _assign(script, "accName") == ""
@@ -195,12 +195,12 @@ def test_new_draft_returns_the_saved_id_and_the_account_it_landed_in():
 
 
 def test_saved_draft_is_looked_for_in_every_accounts_drafts_box():
-    """11/11 林舟:「跳到草稿箱但没打开那封」。小鲶存草稿时 Mail 把它放进了 examplegroup 的草稿箱, 而我们只在
+    """11/11 林舟:「跳到草稿箱但没打开那封」。小鲶存草稿时 Mail 把它放进了 ExampleGroup 的草稿箱, 而我们只在
     (默认发件的) Google 草稿箱里找, 找不到就回了占位号 apple_mail|Google|outgoing-6, Companion 打不开它。
     现在存之前给每个账号的草稿箱拍快照, 存完在所有账号里找新出现、主题一样的那封, 报它真正落的账号。"""
-    calls, fake_run = _run_recorder(f"examplegroup{FS}3567{FS}12")
+    calls, fake_run = _run_recorder(f"ExampleGroup{FS}3567{FS}12")
     draft_id = _create(fake_run, account="Google")
-    assert draft_id == "apple_mail|examplegroup|3567"   # 报真正落的账号, 不是要求的那个
+    assert draft_id == "apple_mail|ExampleGroup|3567"   # 报真正落的账号, 不是要求的那个
     script = calls[-1]
     assert "set accts to every account" in script and "repeat with a in accts" in script
     assert "set end of beforeAll to ids" in script            # 每个账号都拍了快照
@@ -209,23 +209,23 @@ def test_saved_draft_is_looked_for_in_every_accounts_drafts_box():
 
 
 def test_reply_draft_goes_to_the_account_of_the_original_mail():
-    calls, fake_run = _run_recorder(f"examplegroup{FS}2802{FS}5")
-    _create(fake_run, in_reply_to="apple_mail|examplegroup|2760")
-    assert _assign(calls[-1], "accName") == "examplegroup"
+    calls, fake_run = _run_recorder(f"ExampleGroup{FS}2802{FS}5")
+    _create(fake_run, in_reply_to="apple_mail|ExampleGroup|2760")
+    assert _assign(calls[-1], "accName") == "ExampleGroup"
     assert not any("repeat with acc in every account" in c for c in calls)
 
 
 def test_explicit_account_address_is_resolved_to_the_mail_account_name():
-    calls, fake_run = _run_recorder(f"examplegroup{FS}2803{FS}6")
+    calls, fake_run = _run_recorder(f"ExampleGroup{FS}2803{FS}6")
     _create(fake_run, account="me@corp.cn")
     create_script = next(c for c in calls if "save newMsg in mbx" in c)
-    assert _assign(create_script, "accName") == "examplegroup"
+    assert _assign(create_script, "accName") == "ExampleGroup"
 
 
 def test_editing_a_draft_removes_the_old_one_only_after_the_new_one_is_confirmed():
-    calls, fake_run = _run_recorder(f"examplegroup{FS}2805{FS}7")
-    new_id = _create(fake_run, replaces="apple_mail|examplegroup|2801")
-    assert new_id == "apple_mail|examplegroup|2805"
+    calls, fake_run = _run_recorder(f"ExampleGroup{FS}2805{FS}7")
+    new_id = _create(fake_run, replaces="apple_mail|ExampleGroup|2801")
+    assert new_id == "apple_mail|ExampleGroup|2805"
     delete_script = calls[-1]
     assert "draftById(mbx, targetIdStr)" in delete_script
     assert _assign(delete_script, "targetIdStr") == "2801"
@@ -235,17 +235,17 @@ def test_editing_a_draft_removes_the_old_one_only_after_the_new_one_is_confirmed
 
 
 def test_unconfirmed_save_keeps_the_old_draft_and_returns_a_non_numeric_id():
-    calls, fake_run = _run_recorder(f"examplegroup{FS}{FS}8")
-    new_id = _create(fake_run, replaces="apple_mail|examplegroup|2801")
-    assert new_id == "apple_mail|examplegroup|outgoing-8"
+    calls, fake_run = _run_recorder(f"ExampleGroup{FS}{FS}8")
+    new_id = _create(fake_run, replaces="apple_mail|ExampleGroup|2801")
+    assert new_id == "apple_mail|ExampleGroup|outgoing-8"
     assert not any("delete d" in c for c in calls[1:])
 
 
 def test_old_draft_that_cannot_be_removed_does_not_lose_the_new_one():
     calls, fake_run = _run_recorder(
-        f"examplegroup{FS}2806{FS}9", delete_raises=DataNotFoundError("gone"),
+        f"ExampleGroup{FS}2806{FS}9", delete_raises=DataNotFoundError("gone"),
     )
-    assert _create(fake_run, replaces="apple_mail|examplegroup|2801") == "apple_mail|examplegroup|2806"
+    assert _create(fake_run, replaces="apple_mail|ExampleGroup|2801") == "apple_mail|ExampleGroup|2806"
 
 
 def test_garbled_answer_from_mail_is_an_error_not_a_fake_id():
@@ -262,7 +262,7 @@ def test_cli_no_longer_refuses_to_edit_apple_mail_drafts():
 
 
 def test_send_uses_the_compose_window_the_draft_was_saved_from():
-    drafts.remember_outgoing("apple_mail|examplegroup|2801", "4")
+    drafts.remember_outgoing("apple_mail|ExampleGroup|2801", "4")
     seen: list[str] = []
 
     def fake_run(script, **_):
@@ -271,10 +271,10 @@ def test_send_uses_the_compose_window_the_draft_was_saved_from():
 
     with patch.object(am, "_run_osascript", side_effect=fake_run), \
             patch.object(drafts, "_draft_source", return_value=None):
-        AppleMailAdapter().send_message("apple_mail|examplegroup|2801")
+        AppleMailAdapter().send_message("apple_mail|ExampleGroup|2801")
     assert _assign(seen[0], "outIdStr") == "4"
     assert _assign(seen[0], "targetIdStr") == "2801"
-    assert drafts.outgoing_for("apple_mail|examplegroup|2801") == ""  # 发完就忘
+    assert drafts.outgoing_for("apple_mail|ExampleGroup|2801") == ""  # 发完就忘
 
 
 def test_send_checks_the_compose_window_subject_and_sender_before_sending():
@@ -304,7 +304,7 @@ def test_send_refusals_are_explained(code):
 
     with patch.object(am, "_run_osascript", side_effect=fake_run):
         with pytest.raises(EmailAdapterError) as info:
-            AppleMailAdapter().send_message("apple_mail|examplegroup|2801")
+            AppleMailAdapter().send_message("apple_mail|ExampleGroup|2801")
     assert "AppleScript" not in str(info.value)
 
 
@@ -321,7 +321,7 @@ def test_send_gives_up_after_three_not_found():
         patch.object(drafts, "_draft_source", return_value=None),
     ):
         with pytest.raises(DataNotFoundError):
-            AppleMailAdapter().send_message("apple_mail|examplegroup|2801")
+            AppleMailAdapter().send_message("apple_mail|ExampleGroup|2801")
     assert len(attempts) == 3
 
 
@@ -337,7 +337,7 @@ def test_rebuild_on_send_uses_the_drafts_own_html(tmp_path):
 
     with patch.object(am, "_run_osascript", side_effect=fake_run), \
             patch.object(AppleMailAdapter, "read_raw_source", return_value=raw):
-        AppleMailAdapter().send_message("apple_mail|examplegroup|2801")
+        AppleMailAdapter().send_message("apple_mail|ExampleGroup|2801")
     html_path = _assign(seen[0], "htmlPath")
     assert html_path and html_path.endswith(".html")
     assert not Path(html_path).exists()  # 发完删掉临时文件
@@ -349,7 +349,7 @@ def test_forward_draft_body_goes_in_as_html():
 
     def fake_run(script, **_):
         seen.append(script)
-        return f"examplegroup{FS}2802{FS}7"
+        return f"ExampleGroup{FS}2802{FS}7"
 
     with patch.object(am, "_run_osascript", side_effect=fake_run):
         AppleMailAdapter().create_draft(to=["a@b.cn"], subject="转发: x", body="纯文字后备",
@@ -430,7 +430,7 @@ def test_account_settings_are_read_without_passwords(capsys):
     from catfish_email.cli_action import _cmd_mail_accounts
 
     rows = (
-        f"examplegroup{FS}me@example.cn{FS}imap{FS}imap.example.cn{FS}me@example.cn{FS}993{FS}1\x1e"
+        f"ExampleGroup{FS}me@example.cn{FS}imap{FS}imap.example.cn{FS}me@example.cn{FS}993{FS}1\x1e"
         f"Google{FS}me@gmail.com{FS}imap{FS}imap.gmail.com{FS}{FS}993{FS}1\x1e"
         f"Old{FS}old@example.cn{FS}pop{FS}pop.example.cn{FS}old{FS}995{FS}1\x1e"
     )
@@ -477,7 +477,7 @@ def test_成批取列表的长度校验不用_contents_of_引用():
 
 def test_forward_draft_lands_in_the_account_of_the_original():
     """11/4 真机: 转发没指定账号时落到了「邮件」App 的默认账号 (Google), 应跟原邮件同账号。"""
-    assert drafts._draft_account(AppleMailAdapter(), None, "apple_mail|examplegroup|3390") == "examplegroup"
+    assert drafts._draft_account(AppleMailAdapter(), None, "apple_mail|ExampleGroup|3390") == "ExampleGroup"
     assert "forward_of" in inspect.signature(drafts.create_draft).parameters
 
 
@@ -510,7 +510,7 @@ def test_rebuild_on_send_carries_the_drafts_attachments(tmp_path):
     with patch.object(am, "_run_osascript", side_effect=fake_run), \
             patch.object(drafts.time, "sleep"), \
             patch.object(AppleMailAdapter, "read_raw_source", return_value=_raw_with_attachments()):
-        AppleMailAdapter().send_message("apple_mail|examplegroup|2801")
+        AppleMailAdapter().send_message("apple_mail|ExampleGroup|2801")
     assert [Path(p).name for p in listed] == ["结算单-上海擎标.docx", "服务质量考核单.docx"]
     assert not any(Path(p).exists() for p in listed)  # 发完清掉临时文件
     assert not Path(_assign(seen[0], "attPath")).exists()
@@ -531,7 +531,7 @@ def test_rebuild_on_send_without_attachments_passes_an_empty_list():
     raw = b"Content-Type: text/plain; charset=utf-8\r\n\r\nhi\r\n"
     with patch.object(am, "_run_osascript", side_effect=fake_run), \
             patch.object(AppleMailAdapter, "read_raw_source", return_value=raw):
-        AppleMailAdapter().send_message("apple_mail|examplegroup|2801")
+        AppleMailAdapter().send_message("apple_mail|ExampleGroup|2801")
     assert _assign(seen[0], "attPath") == ""
 
 

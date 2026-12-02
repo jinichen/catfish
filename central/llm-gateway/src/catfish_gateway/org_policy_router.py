@@ -43,7 +43,7 @@ KEYS = ("room_retention_days", "org_mail_domains")
 
 
 def normalize_domains(raw: list[str]) -> list[str]:
-    """「@example-group.cn」「 example-corp.cn 」→ ["example-group.cn", "example-corp.cn"]; 去重保序。格式不对 / 公共邮箱报错。"""
+    """「@Example-Group.cn」「 example-corp.cn 」→ ["example-group.cn", "example-corp.cn"]; 去重保序。格式不对 / 公共邮箱报错。"""
     out: list[str] = []
     for item in raw:
         d = str(item or "").strip().lower().lstrip("@").rstrip(".")

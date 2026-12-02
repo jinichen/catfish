@@ -107,9 +107,9 @@ users:
     role: admin               # admin / manager / employee, 默认 employee
     # Phase 2 加: manager 管理的子部门
     managed_departments: []   # admin 留空 (隐式管全部); manager 列他管的部门
-  - email: alice@example-corp.cn
+  - email: carol@example-corp.cn
     password_hash: $2b$12$...
-    name: Alice
+    name: Carol
     department: 研发部
     role: manager
     managed_departments: ["研发部"]
@@ -125,9 +125,9 @@ users:
 JWT payload 加:
 ```json
 {
-  "sub": "alice@example-corp.cn",
-  "email": "alice@example-corp.cn",
-  "name": "Alice",
+  "sub": "carol@example-corp.cn",
+  "email": "carol@example-corp.cn",
+  "name": "Carol",
   "department": "研发部",
   "role": "manager",
   "managed_departments": ["研发部"],

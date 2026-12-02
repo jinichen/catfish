@@ -77,7 +77,7 @@ def test_merges_duplicate_company_and_deletes_requested_orphans(tmp_path):
         tmp_path,
         "shi-li-ke-ji-xin-xi-ke-ji-you-xian-gong-si.md",
         '---\ntype: entity\ntitle: 示例科技有限公司\nupdated: 2026-07-27\n'
-        'aliases: ["示例科技", "示例科技"]\n'
+        'aliases: ["示例科技", "示例"]\n'
         'sources: ["employee_journal"]\n---\n# 示例科技有限公司\n',
     )
     duplicate = _wiki(

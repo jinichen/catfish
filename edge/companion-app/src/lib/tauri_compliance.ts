@@ -247,8 +247,9 @@ export interface TransparentLogVerifyReport {
   /** 做过的统一脱敏 (打码规则变严后旧记录重新打码、重算指纹), 一条一句 */
   rechains: string[];
 }
-/** 记下中央说的「这套部署是哪家客户」, 按它重新同步客户专属 SOUL。返回是否有变化 */
-export const identitySetCustomer = (customer: string) => rawInvoke<boolean>("identity_set_customer", { customer });
+/** 记下中央说的「这套部署是哪家客户」, 写中央下发的客户专属 SOUL (soul 空 / null = 不写也不删)。返回是否有变化 */
+export const identitySetCustomer = (customer: string, soul: string | null = null) =>
+  rawInvoke<boolean>("identity_set_customer", { customer, soul });
 
 /** 本机设备号 (第一次调时生成) */
 export const deviceIdGet = () => rawInvoke<string>("device_id_get");

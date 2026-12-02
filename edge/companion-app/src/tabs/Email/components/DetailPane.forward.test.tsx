@@ -29,7 +29,7 @@ import { _buildForwardSubject } from "./helpers";
 
 const msg = {
   id: "imap_examplegroup|INBOX|1|42",
-  account: "examplegroup",
+  account: "ExampleGroup",
   folder: "Inbox",
   subject: "关于补充医疗保险理赔的通知",
   sender: "hr <hr@example-group.cn>",
@@ -73,7 +73,7 @@ describe("转发", () => {
     expect(args.inReplyTo).toBeUndefined();
     expect(args.body).toBe("张工, 请看附件");
     expect(args.subject).toBe("转发: 关于补充医疗保险理赔的通知");
-    expect(args.account).toBe("examplegroup");
+    expect(args.account).toBe("ExampleGroup");
   });
 
   it("点「回复」照旧: 带原发件人、Re: 主题、引用原文、in-reply-to, 不带 forward", async () => {

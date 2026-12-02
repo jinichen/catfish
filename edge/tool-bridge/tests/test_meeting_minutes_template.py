@@ -36,7 +36,7 @@ def test_template_second_call_gets_filled_template_and_structured_result(tmp_pat
     sent = calls[1][1]["content"]
     # 占位符发出去前就换好了; 不认识的占位符原样留着
     assert "# 资质集采周会" in sent and "时间: 2026-10-01" in sent
-    assert "参会: 林达华、林舟 (3 人, 1 分钟)" in sent and "{{未知}}" in sent
+    assert "参会: 林舟、林达华 (3 人, 1 分钟)" in sent and "{{未知}}" in sent
     assert '"decisions": ["d"]' in sent, "结构化结果要给模型参照 (负责人 / 截止以它为准)"
     assert "我们先过一下资质集采" in sent, "短会议给转写原文"
 

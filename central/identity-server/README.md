@@ -19,8 +19,14 @@ GET  /healthz                             liveness
 
 ```bash
 cd central/identity-server
+# 首次: 真实配置不进 git (.gitignore 已排除), 从模板复制一份再改
+[ -f config/users.yaml ]   || cp config/users.yaml.example config/users.yaml
+[ -f config/clients.yaml ] || cp config/clients.yaml.example config/clients.yaml
 PYTHONPATH=src python3 -m catfish_identity
 ```
+
+没有 `config/users.yaml` 也能起, 只是用户表为空 (日志 warn, 谁都登不进);
+没有 `config/clients.yaml` 则 client 注册表为空, client_credentials 一律 401。
 
 默认 `127.0.0.1:8998`. 改 env:
 
@@ -33,12 +39,14 @@ PYTHONPATH=src python3 -m catfish_identity
 
 ## Demo 用户
 
-`config/users.yaml` 默认 2 个 demo user:
+`config/users.yaml.example` 只带一个占位 sysadmin (`admin@yourcompany.com`,
+hash 是 `CHANGE_ME...`), 复制后按文件头注释生成真 hash 替换。本机开发可以
+自己加 demo 账号, 例如:
 
 | email | password | role |
 |---|---|---|
-| alice@example-corp.cn | catfish123 | admin |
-| demo@example-corp.cn | demo123 | employee |
+| alice@example-corp.cn | (自己生成 hash) | sysadmin |
+| demo@example-corp.cn | (自己生成 hash) | employee |
 
 **生产部署立即改密码 + 删 demo user**.
 

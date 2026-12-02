@@ -261,10 +261,10 @@ mod tests {
     #[test]
     fn test_extract_recent_under_limit() {
         // 林舟 MEMORY.md 真实示例 (摘): 5 个段, max_bytes 充裕 → 全返
-        let raw = "资质评估流程：必须正式评估.\n§\nmylearning.cn 代理模式补充.\n§\n月度资质通报模版.\n§\n一级建造师补位已完成.\n§\n示例科技高新发票佐证已发起.";
+        let raw = "资质评估流程：必须正式评估.\n§\nmylearning.cn 代理模式补充.\n§\n月度资质通报模版.\n§\n一级建造师补位已完成.\n§\n示例科技发票佐证已发起.";
         let out = extract_recent_segments(raw, 2000);
         assert!(out.contains("资质评估流程"));
-        assert!(out.contains("示例科技高新发票"));
+        assert!(out.contains("示例科技发票"));
         assert!(out.matches("§").count() >= 4);
     }
 

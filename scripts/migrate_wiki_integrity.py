@@ -208,7 +208,7 @@ ORPHAN_CONCEPTS_TO_REMOVE = (
     "wiki/concepts/zizhi-kenengxing-pinggu-liucheng.md",
 )
 
-shili_MERGED_BLOCK = """\n## 资质统计口径（2026-08-15）
+DUP_COMPANY_MERGED_BLOCK = """\n## 资质统计口径（2026-08-15）
 
 “示例科技”原条目记录：按“知识库全量口径”统计为 56 项，其中低空经济 17 项、信通院 2 项；该口径包含低空经济及信通院资质，并剔除荣誉类 3 项及入网证类 5 项。这个数字是特定统计口径下的历史记录，不能与“对标矩阵v0731”口径下的数量直接比较。
 
@@ -347,8 +347,8 @@ def migrate(root: Path, *, apply: bool, today: date | None = None) -> int:
     if canonical.is_file() and duplicate.is_file():
         canonical_text = canonical.read_text(encoding="utf-8", errors="replace")
         merged = canonical_text
-        if shili_MERGED_BLOCK.strip() not in merged:
-            merged = merged.rstrip() + shili_MERGED_BLOCK
+        if DUP_COMPANY_MERGED_BLOCK.strip() not in merged:
+            merged = merged.rstrip() + DUP_COMPANY_MERGED_BLOCK
         if "journal:2026-08-15" not in merged:
             merged = merged.replace(
                 'sources: ["employee_journal", "file:4607878_20260428175329936.pdf"]',

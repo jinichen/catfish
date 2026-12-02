@@ -237,7 +237,7 @@ mod ellipsis_tests {
     #[test]
     fn 省略号写法找回真文件_对上多个不猜() {
         let dir = tempfile::tempdir().unwrap();
-        let real = "评分标准（标包二：通信工程施工总承包二级）-2026-2028年示例科技资质能力服务第三期集中采购项目.docx";
+        let real = "评分标准（标包二：通信工程施工总承包二级）-示例第三期集中采购项目.docx";
         std::fs::write(dir.path().join(real), b"x").unwrap();
         std::fs::write(dir.path().join("技术规范书（标包二）-2026-2028年第三期集中采购项目.docx"), b"x").unwrap();
         let short = dir.path().join("评分标准（标包二：通信工程施工总承包二级）-...第三期集中采购项目.docx");

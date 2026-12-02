@@ -54,7 +54,7 @@ def verify_frozen_script(
         script_py_text: script.py 文件全文
         allowed_tools: 允许在 _call(...) 第一参数出现的 tool 名集合.
             ↪ 调用方应传 trace_recorder.RECORDED_TOOLS.
-        expected_fn_name: 期望 render 函数名 (不带 'render_' 前缀, 例 'eis_login').
+        expected_fn_name: 期望 render 函数名 (不带 'render_' 前缀, 例 'site_login').
             ↪ 调用方应传 _slugify(skill_name).
 
     Returns:

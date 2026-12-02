@@ -175,7 +175,7 @@ function isSubsequence(short: string, long: string): boolean {
   return i === short.length;
 }
 /** 「像」的定义 (跟 tool-bridge wiki_guard.names_alike 同一条): 归一后一样, 或短的是长的子序列且长度不少于长的一半
- *  (「人力部」/「人力资源部」算; 「北京分公司」对「北京示例…福州分公司」不算)。两个字以下不比。 */
+ *  (「人力部」/「人力资源部」算; 「北京分公司」对「北京示例科技…福州分公司」不算)。两个字以下不比。 */
 export function namesAlike(a: string, b: string): boolean {
   const na = stripSuffix(normalizeName(a));
   const nb = stripSuffix(normalizeName(b));

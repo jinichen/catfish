@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { markOf, sameSender, senderAddress, withMark } from "./phishingMarks";
 import type { PhishingMarks, PhishingScanResult } from "./tauri_services";
 
-const NIC = "信息安全中心 <FF_NIC@example-group.cn>";
+const NIC = "信息安全中心 <NIC@example-group.cn>";
 const flagged: PhishingScanResult = {
   messageId: "m1", scannedAt: "", highestSeverity: "high", llmVerdict: "suspicious",
   flags: [{ ruleId: "PHISH-001-display-name-mismatch", severity: "high", category: "sender_spoofing", reason: "", matchedText: null }],
@@ -16,7 +16,7 @@ describe("phishingMarks", () => {
     expect(senderAddress(NIC)).toBe("nic@example-group.cn");
     expect(senderAddress("a@b.cn")).toBe("a@b.cn");
     expect(senderAddress("没有地址")).toBe("");
-    expect(markOf(marks("safe"), "x <nic@example-group.cn>")).toBe("safe");
+    expect(markOf(marks("safe"), "x <nic@Example-Group.cn>")).toBe("safe");
   });
 
   it("标过不是钓鱼: 不再报, 规则记录留着", () => {
