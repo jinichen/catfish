@@ -169,9 +169,8 @@ def test_loads_weixin_plugin_installed_in_hermes_home(iso):
             sys.modules.pop(k)
 
 
-def test_no_weixin_anywhere_is_import_error(iso, monkeypatch):
+def test_no_weixin_anywhere_is_import_error(iso):
     import sys
-    monkeypatch.setattr(wechat_push.Path, "home", staticmethod(lambda: Path(wechat_push.hermes_home()).parent / "nohome"))
     for k in [k for k in sys.modules if k.startswith("_catfish_weixin_plugin")]:
         sys.modules.pop(k)
     with pytest.raises(ImportError):

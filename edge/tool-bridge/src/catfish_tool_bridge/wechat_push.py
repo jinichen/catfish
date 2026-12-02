@@ -138,12 +138,12 @@ def _queue_resend(text: str, chat_id: str, kind: str) -> bool:
 
 
 def _weixin_plugin_dirs() -> list[Path]:
-    """v0.23.6 起微信是官方插件, Companion 装在 `<hermes home>/plugins/weixin/`。profile 里跑时也看主 home。"""
+    """v0.23.6 起微信是官方插件, Companion 装在 `<hermes home>/plugins/weixin/`。profile 里跑时也看主 home。
+    home 用 hermes_paths.hermes_home (Windows 是 %LOCALAPPDATA%\\hermes, 不能写死 ~/.hermes)。"""
     home = hermes_home()
     dirs = [home / "plugins" / "weixin"]
     if home.parent.name == "profiles":
         dirs.append(home.parent.parent / "plugins" / "weixin")
-    dirs.append(Path.home() / ".hermes" / "plugins" / "weixin")
     return dirs
 
 

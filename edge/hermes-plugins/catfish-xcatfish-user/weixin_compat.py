@@ -59,13 +59,12 @@ def current_module():
 
 def _plugin_dirs() -> list:
     """v0.23.6 起微信移出核心, 官方插件由 Companion 装在 `<hermes home>/plugins/weixin/`; profile 里也看主 home。"""
-    import os  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
     try:
-        from hermes_constants import get_hermes_home  # noqa: PLC0415
+        from hermes_constants import get_hermes_home  # noqa: PLC0415  Windows 上是 %LOCALAPPDATA%\hermes
         home = Path(get_hermes_home())
-    except Exception:  # noqa: BLE001
-        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+    except Exception:  # noqa: BLE001  不在 hermes 进程里就没地方找
+        return []
     dirs = [home / "plugins" / "weixin"]
     if home.parent.name == "profiles":
         dirs.append(home.parent.parent / "plugins" / "weixin")
