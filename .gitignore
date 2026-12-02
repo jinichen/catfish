@@ -212,3 +212,6 @@ edge/companion-app/src-tauri/resources/windows/install.ps1
 *.mobileprovision
 *-PASSWORD.txt
 *_PASSWORD.txt
+
+# 12/03: 仓库根目录的个人资料 PDF 不进库
+/*.pdf
