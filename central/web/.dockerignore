@@ -49,3 +49,8 @@ dist
 npm-debug.log*
 .npm
 .cache
+
+# 12/03: 不带 ** 只排根目录一层; 子目录里的本机缓存 (.pyc 里有打包机路径和已删代码) 和 egg-info (旧说明) 曾进过交付镜像。
+**/__pycache__
+**/*.pyc
+**/*.egg-info
