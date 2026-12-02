@@ -96,6 +96,7 @@ pub(crate) mod hermes_dep_overrides; // 10/25: 不升 hermes 单独把有漏洞�
 pub mod hermes_profile_plugins; // 10/30: 专家机器人 profile 里的插件副本跟着同步
 pub mod hermes_policy_plugin; // 10/21: 红线策略插件 catfish-policy 随 Companion 装 + 启用
 pub mod hermes_weixin_plugin; // 12/02: hermes v0.23.6 微信移出核心, 官方微信插件随 Companion 装 + 启用
+pub mod hermes_unused_platforms; // 12/02: 关掉鲶鱼不用、刷警告的上游通道插件 (photon)
 pub mod hermes_plugin; // P3.5.56 (6/21 林舟): Companion boot 自动装 catfish-xcatfish-user plugin (baked + ensure config.yaml enabled)
 pub mod hermes_store_guard; // 10/29: hermes 登记的 Python 没建好依赖环境 → 挪开登记, 网关回到 venv
 pub mod hermes_gateway_health; // 10/27: hermes 网关没在跑就 `hermes gateway start` 拉起来 (重启后 / 打开 Companion 时)
