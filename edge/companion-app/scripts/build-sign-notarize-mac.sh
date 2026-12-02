@@ -457,6 +457,10 @@ sign_archive() {
 
 echo "=== 构建完整 $DMG_TAG App ==="
 cd "$APP_ROOT"
+# 12/03: Rust 会把源码绝对路径 (报错位置) 编进程序, 里面带着打包机的用户目录
+# (~/.cargo/registry/..., 仓库路径)。统一换成 "~", 不把打包人的账户名发出去。
+# mac target 在 .cargo/config.toml 里没有 rustflags, 用环境变量不会盖掉别的设置。
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=~"
 npm run tauri:build:clean
 # 9/28: 清掉旧版本留下的编译产物 (见脚本头)
 if [[ "$ARCH" == x64 ]]; then
@@ -481,6 +485,15 @@ fi
 # 打错架构的包签名公证照样会过 (Rosetta 2 透明转译, 没有任何报错), 员工只觉得"慢";
 # 企业禁装 Rosetta 则 hermes 直接起不来。所以在签名前先钉死架构 (P3.5.83 的教训)。
 bash "$SCRIPT_DIR/verify-app-arch.sh" "$DMG_TAG" "$APP_PATH"
+
+# 12/03: 程序和前端产物里不许有打包机的用户目录 (上面 RUSTFLAGS 的回归守护)
+HOME_HITS=$(strings -n 6 "$APP_PATH/Contents/MacOS/"* 2>/dev/null | grep -c "$HOME/" || true)
+DIST_HITS=$(grep -rl "$HOME/" "$APP_ROOT/dist" 2>/dev/null | wc -l | tr -d ' ')
+if [[ "$HOME_HITS" != 0 || "$DIST_HITS" != 0 ]]; then
+  echo "❌ 程序里有 $HOME_HITS 处、前端产物里有 $DIST_HITS 个文件带着打包机用户目录 $HOME" >&2
+  exit 1
+fi
+echo "✓ 程序和前端产物里没有打包机用户目录"
 
 # 8/5: 直接遍历 Contents/Resources 里的 Mach-O。
 #
