@@ -45,6 +45,8 @@ export interface Attachment {
 
   /** image 才有: base64 编码 (不含 data URI 前缀, gateway 那边拼) */
   base64?: string;
+  /** image 才有: 一条消息的图合计太大、发送前一起缩到的长边 (像素)。只在发出去的那份上, 原图不动 (lib/imageBudget) */
+  wireEdge?: number;
 
   // 5/5 重构 (preview-only mode): 不再塞全文进 prompt. file attach 只放 preview
   // (~5K 字), 完整数据 LLM 调 execute_code 走 pandas/openpyxl/pypdfium2 读.

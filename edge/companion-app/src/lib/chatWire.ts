@@ -306,6 +306,12 @@ export function toWire(messages: ChatMessage[]): OpenAIWireMessage[] {
       for (const [j, att] of imageAttachments.entries()) {
         if (!keepSet.has(j)) textContent += droppedImageNote(att);
       }
+      const shrunk = sentImages.filter((a) => a.wireEdge);
+      if (shrunk.length > 0) {
+        const paths = shrunk.filter((a) => a.keptPath).map((a) => `「${a.name}」${a.keptPath}`);
+        textContent += `\n[这条的 ${shrunk.length} 张图合计太大, 为了一起发出缩到了长边 ${shrunk[0].wireEdge}px;` +
+          ` 看不清小字就用工具读原图` + (paths.length ? `: ${paths.join("; ")}` : "") + "]";
+      }
 
       // 没图片要带: 直接返普通 string content (兼容非 vision 模型)
       if (sentImages.length === 0) {

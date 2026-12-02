@@ -45,6 +45,7 @@ import { useChatStore } from "../store/chat";
 import { useTeachingStore } from "../store/teaching";
 import type { ChatMessage } from "../types/chat";
 import type { OpenAITool } from "./chat_types";
+import { fitNewestImages } from "./imageBudget";
 
 export interface PreparedChatRequest {
   url: string;
@@ -120,7 +121,7 @@ export async function prepareChatRequest(opts: {
   const body: Record<string, unknown> = {
     model: effectiveModel,
     messages: [
-      ...toWire(messages),
+      ...toWire(await fitNewestImages(messages)),
       { role: "system", content: `${FACT_EVIDENCE_RULES}\n\n${CHAT_UI_RULES}` },
     ],
     stream: true,

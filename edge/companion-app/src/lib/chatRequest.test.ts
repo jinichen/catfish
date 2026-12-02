@@ -71,7 +71,7 @@ let bundle = { ...EMPTY_BUNDLE };
 vi.mock("./tauri", () => ({
   fetchIdentityBundle: vi.fn(async () => bundle),
 }));
-vi.mock("./chatWire", () => ({ toWire: (m: unknown) => m }));
+vi.mock("./chatWire", () => ({ toWire: (m: unknown) => m, WIRE_IMAGE_BUDGET_CHARS: 6_000_000 }));
 
 import { prepareChatRequest } from "./chatRequest";
 import { FACT_EVIDENCE_RULES } from "./factEvidence";
