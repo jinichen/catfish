@@ -125,8 +125,15 @@ mod imp {
                 }
             }
         }
-        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("swift/catfish-audiotap");
-        dev.exists().then_some(dev)
+        // 开发期才找源码目录里的 helper; 发布版不编进去 (否则打包机的用户目录会留在程序里, 12/03)
+        #[cfg(debug_assertions)]
+        {
+            let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("swift/catfish-audiotap");
+            if dev.exists() {
+                return Some(dev);
+            }
+        }
+        None
     }
 
     fn run_json(args: &[&str]) -> Result<serde_json::Value, String> {
