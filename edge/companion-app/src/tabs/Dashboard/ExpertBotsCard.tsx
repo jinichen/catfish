@@ -171,9 +171,12 @@ export default function ExpertBotsCard() {
           <div style={{ marginTop: 5, color: "var(--catfish-text-muted)", fontSize: 11 }}>
             每个 Bot 是隔离的 Hermes Profile；可独立设置人设、技能、模型策略和使用场景。
           </div>
+          <div style={{ marginTop: 3, color: "var(--catfish-text-muted)", fontSize: 11 }}>
+            场景总开关只管下面「场景绑定」里的 Bot（如早安工作参谋）：关着时这些场景由小鲶自己处理。工作台里能直接找的专家不受它影响。
+          </div>
         </div>
         <span style={{ fontSize: 11, color: snapshot?.enabled ? "var(--catfish-cyan)" : "var(--catfish-text-muted)" }}>
-          {snapshot?.enabled ? "运行中" : "总开关关闭"}
+          {snapshot?.enabled ? "场景总开关开" : "场景总开关关"}
         </span>
         <button
           type="button"

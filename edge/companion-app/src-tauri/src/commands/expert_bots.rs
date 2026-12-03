@@ -56,8 +56,11 @@ fn build_snapshot(home: &Path, cfg: &ExpertBotsConfig) -> Result<ExpertBotsSnaps
             } else {
                 profile_is_served(&gateway, id)
             };
-            let (ready, reason) = if !cfg.enabled {
-                (false, "专家 Bot 总开关未开启".to_string())
+            // 12/03: 总开关只管「绑到场景」(早安参谋 / 邮件) 这条路; 工作台「找谁」里能直接找的本机专家 (chat)
+            // 不受它管, 网关照样挂着 (expert_bots_gateway::desired_profiles)。原来这里一律报「总开关未开启」,
+            // 员工看着以为这两个专家用不了。
+            let (ready, reason) = if !cfg.enabled && !registration.chat {
+                (false, "场景总开关未开启，绑定的场景由小鲶自己处理".to_string())
             } else if !registration.enabled {
                 (false, "该专家 Bot 已停用".to_string())
             } else if profile.is_none() {
@@ -556,6 +559,32 @@ mod tests {
         assert!(snapshot.bots[0].ready);
         assert_eq!(snapshot.bots[0].bound_scenarios, vec!["email.draft"]);
         assert!(!snapshot.bots[0].managed_by_companion);
+    }
+
+    #[test]
+    fn chat_expert_is_ready_while_scenario_switch_is_off() {
+        let dir = tempdir().unwrap();
+        for id in ["advisor", "qualify"] {
+            let profile = dir.path().join("profiles").join(id);
+            std::fs::create_dir_all(&profile).unwrap();
+            std::fs::write(profile.join(".env"), "API_SERVER_KEY=0123456789abcdef\n").unwrap();
+        }
+        std::fs::write(
+            dir.path().join("config.yaml"),
+            "gateway:\n  multiplex_profiles: true\n  multiplex_profile_allowlist: [advisor, qualify]\n",
+        )
+        .unwrap();
+        let mut cfg = ExpertBotsConfig::default();
+        assert!(!cfg.enabled);
+        cfg.registrations.insert("advisor".into(), BotRegistration::default());
+        cfg.registrations.insert("qualify".into(), BotRegistration { chat: true, ..BotRegistration::default() });
+        cfg.bindings.insert("briefing.advisor".into(), "advisor".into());
+
+        let snapshot = build_snapshot(dir.path(), &cfg).unwrap();
+        let bot = |id: &str| snapshot.bots.iter().find(|b| b.id == id).unwrap().clone();
+        assert!(!bot("advisor").ready);
+        assert!(bot("advisor").reason.contains("场景总开关未开启"));
+        assert!(bot("qualify").ready, "{}", bot("qualify").reason);
     }
 
     #[test]
