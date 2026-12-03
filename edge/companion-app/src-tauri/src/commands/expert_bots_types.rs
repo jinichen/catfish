@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const EXPERT_BOTS_SCHEMA_VERSION: u32 = 2;
+/// 3 (12/03): 去掉了「场景总开关」。场景归谁做只看 bindings, 专家能不能用只看各自的 enabled。
+pub const EXPERT_BOTS_SCHEMA_VERSION: u32 = 3;
 pub const DEFAULT_ADVISOR_PROFILE: &str = "catfish-advisor";
 pub const MANAGED_PROFILE_MARKER: &str = ".catfish-managed-profile";
 
@@ -80,7 +81,6 @@ pub struct GatewayOwnership {
 #[serde(default)]
 pub struct ExpertBotsConfig {
     pub schema_version: u32,
-    pub enabled: bool,
     pub registrations: BTreeMap<String, BotRegistration>,
     pub bindings: BTreeMap<String, String>,
     pub gateway_ownership: GatewayOwnership,
@@ -90,7 +90,6 @@ impl Default for ExpertBotsConfig {
     fn default() -> Self {
         Self {
             schema_version: EXPERT_BOTS_SCHEMA_VERSION,
-            enabled: false,
             registrations: BTreeMap::new(),
             bindings: BTreeMap::new(),
             gateway_ownership: GatewayOwnership::default(),
@@ -129,7 +128,6 @@ pub fn is_valid_profile_name(name: &str) -> bool {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpertBotsStatus {
-    pub enabled: bool,
     pub ready: bool,
     pub advisor_profile: String,
     pub reason: String,
@@ -163,7 +161,6 @@ pub struct ExpertBotSummary {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpertBotsSnapshot {
-    pub enabled: bool,
     pub bots: Vec<ExpertBotSummary>,
     pub available_profiles: Vec<AvailableProfileSummary>,
     pub scenarios: Vec<ExpertScenarioSummary>,
@@ -207,7 +204,6 @@ pub struct ExpertBotUpdateInput {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpertBotRoute {
-    pub enabled: bool,
     pub ready: bool,
     pub profile_id: Option<String>,
     pub model: String,

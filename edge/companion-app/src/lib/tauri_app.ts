@@ -123,7 +123,6 @@ export interface EmailConfigPublic {
 
 // ── Hermes Profile 专家 Bot 管理器（默认关闭）──────────────────
 export interface ExpertBotsStatus {
-  enabled: boolean;
   ready: boolean;
   advisorProfile: string;
   reason: string;
@@ -132,8 +131,6 @@ export interface ExpertBotsStatus {
 export const expertBotsStatus = () =>
   rawInvoke<ExpertBotsStatus>("expert_bots_status");
 
-export const expertBotsSetEnabled = (enabled: boolean) =>
-  rawInvoke<ExpertBotsStatus>("expert_bots_set_enabled", { enabled });
 
 export type ExpertBotModelPolicy =
   | { mode: "inherit_picker"; model_id?: null }
@@ -169,7 +166,6 @@ export interface ExpertBotScenario {
 }
 
 export interface ExpertBotsSnapshot {
-  enabled: boolean;
   bots: ExpertBotSummary[];
   availableProfiles: AvailableExpertProfile[];
   scenarios: ExpertBotScenario[];
@@ -194,7 +190,6 @@ export interface ExpertBotUpdateInput {
 }
 
 export interface ExpertBotRoute {
-  enabled: boolean;
   ready: boolean;
   profileId: string | null;
   model: string;

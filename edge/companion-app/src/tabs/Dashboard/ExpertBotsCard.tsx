@@ -9,7 +9,6 @@ import {
   expertBotRegisterExisting,
   expertBotSoulGet,
   expertBotsList,
-  expertBotsSetEnabled,
   expertBotUnregister,
   expertBotUpdate,
   type ExpertBotModelPolicy,
@@ -87,6 +86,11 @@ function ModelPolicyEditor({
     </div>
   );
 }
+
+
+// 12/03 去掉总开关后, 内置早安参谋 (catfish-advisor) 改成在场景绑定里选到时现建 (expert_bot_bind)。
+const BRIEFING_SCENARIO = "briefing.advisor";
+const BUILTIN_ADVISOR = "catfish-advisor";
 
 export default function ExpertBotsCard() {
   const { catalog } = useCatalog();
@@ -172,20 +176,9 @@ export default function ExpertBotsCard() {
             每个 Bot 是隔离的 Hermes Profile；可独立设置人设、技能、模型策略和使用场景。
           </div>
           <div style={{ marginTop: 3, color: "var(--catfish-text-muted)", fontSize: 11 }}>
-            场景总开关只管下面「场景绑定」里的 Bot（如早安工作参谋）：关着时这些场景由小鲶自己处理。工作台里能直接找的专家不受它影响。
+            工作台里能直接找的专家，勾上「启用」就能用；早安工作参谋这类固定场景交给谁，在下面「场景绑定」里选，不选就由小鲶自己处理。
           </div>
         </div>
-        <span style={{ fontSize: 11, color: snapshot?.enabled ? "var(--catfish-cyan)" : "var(--catfish-text-muted)" }}>
-          {snapshot?.enabled ? "场景总开关开" : "场景总开关关"}
-        </span>
-        <button
-          type="button"
-          disabled={busy || !snapshot}
-          onClick={() => void expertBotsSetEnabled(!snapshot?.enabled).then(reload).catch((e) => setError(errorText(e)))}
-          style={buttonStyle}
-        >
-          {snapshot?.enabled ? "关闭全部" : "开启"}
-        </button>
         <button type="button" disabled={busy} onClick={() => setShowCreate(true)} style={buttonStyle}>+ 新建 Bot</button>
       </div>
 
@@ -251,7 +244,7 @@ export default function ExpertBotsCard() {
             )}
           </div>
         ))}
-        {snapshot && snapshot.bots.length === 0 && <div style={{ color: "var(--catfish-text-muted)", fontSize: 11 }}>还没有专家 Bot。开启会自动建立“早安工作参谋”，也可以先新建。</div>}
+        {snapshot && snapshot.bots.length === 0 && <div style={{ color: "var(--catfish-text-muted)", fontSize: 11 }}>还没有专家 Bot。可以新建；早安工作参谋也能在下面「场景绑定」里直接选内置的那个。</div>}
       </div>
 
       <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px dashed var(--catfish-border)" }}>
@@ -261,8 +254,11 @@ export default function ExpertBotsCard() {
             <label key={scenario.id} style={{ display: "contents", fontSize: 11 }}>
               <span>{scenario.label}</span>
               <select style={fieldStyle} value={scenario.profileId ?? ""} disabled={busy} onChange={(e) => void run(() => expertBotBind(scenario.id, e.target.value || null))}>
-                <option value="">不使用专家 Bot</option>
+                <option value="">不使用专家 Bot（小鲶自己处理）</option>
                 {snapshot.bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.displayName}</option>)}
+                {scenario.id === BRIEFING_SCENARIO && !snapshot.bots.some((bot) => bot.id === BUILTIN_ADVISOR) && (
+                  <option value={BUILTIN_ADVISOR}>早安工作参谋（内置，选了自动建立）</option>
+                )}
               </select>
             </label>
           ))}

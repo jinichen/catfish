@@ -46,16 +46,14 @@ fn set_gateway_value(root: &mut Value, key: &str, value: Value) -> Result<(), St
 }
 
 pub fn desired_profiles(cfg: &ExpertBotsConfig) -> BTreeSet<String> {
-    let mut out: BTreeSet<String> = if cfg.enabled {
-        cfg.bindings
-            .values()
-            .filter(|id| cfg.registrations.get(*id).map(|item| item.enabled).unwrap_or(false))
-            .cloned()
-            .collect()
-    } else {
-        BTreeSet::new()
-    };
-    // 10/18 本机专家: 员工在工作台「找谁」里直接找它, 不绑场景、不受早安 / 邮件那个总开关管
+    // 12/03: 没有总开关了 —— 绑了场景的就挂。
+    let mut out: BTreeSet<String> = cfg
+        .bindings
+        .values()
+        .filter(|id| cfg.registrations.get(*id).map(|item| item.enabled).unwrap_or(false))
+        .cloned()
+        .collect();
+    // 10/18 本机专家: 员工在工作台「找谁」里直接找它, 不绑场景也挂
     out.extend(cfg.registrations.iter().filter(|(_, r)| r.enabled && r.chat).map(|(id, _)| id.clone()));
     out
 }
@@ -123,7 +121,7 @@ pub fn profile_is_served(root: &Value, id: &str) -> bool {
 // `gateway.parked` 标记 (`hermes -p X gateway stop` 打的就是它, hermes_cli/profiles.py
 // profile_is_parked)。所以 v0.22 上:
 //   · Companion 注册过、且当前要用的 → 删标记
-//   · Companion 注册过、但停用 / 没绑场景 / 总开关关 → 放标记
+//   · Companion 注册过、但停用 / 没绑场景也不是 chat 专家 → 放标记
 //   · 员工自己建、Companion 没注册的 → 不碰
 //   · 主配置只在要用时写 multiplex_profiles: true (显式 true 网关不再二次判断), 不写 false / 白名单
 
@@ -236,7 +234,7 @@ mod tests {
     #[test]
     fn reconciliation_preserves_external_entries_and_removes_only_owned() {
         let raw = "gateway:\n  multiplex_profiles: true\n  multiplex_profile_allowlist:\n    - finance\n    - old-bot\n";
-        let mut cfg = ExpertBotsConfig { enabled: true, ..ExpertBotsConfig::default() };
+        let mut cfg = ExpertBotsConfig::default();
         cfg.registrations.insert("new-bot".into(), BotRegistration::default());
         cfg.bindings.insert("briefing.advisor".into(), "new-bot".into());
         cfg.gateway_ownership.allowlist_entries.push("old-bot".into());
@@ -249,7 +247,7 @@ mod tests {
 
     #[test]
     fn no_binding_means_no_profile_is_served_by_companion() {
-        let mut cfg = ExpertBotsConfig { enabled: true, ..ExpertBotsConfig::default() };
+        let mut cfg = ExpertBotsConfig::default();
         cfg.registrations.insert("bot".into(), BotRegistration::default());
         assert!(desired_profiles(&cfg).is_empty());
     }
@@ -262,7 +260,7 @@ mod tests {
         }
         // 之前停放过, 现在要用 → 标记要删
         std::fs::write(tmp.path().join("in-use").join(PARKED_MARKER), "x").unwrap();
-        let mut cfg = ExpertBotsConfig { enabled: true, ..ExpertBotsConfig::default() };
+        let mut cfg = ExpertBotsConfig::default();
         cfg.registrations.insert("in-use".into(), BotRegistration::default());
         cfg.registrations.insert("disabled".into(), BotRegistration { enabled: false, ..BotRegistration::default() });
         cfg.registrations.insert("unbound".into(), BotRegistration::default());
@@ -276,15 +274,15 @@ mod tests {
         assert!(profile_is_served_v022(tmp.path(), "employee-own"), "Companion 没注册的不碰");
         assert!(!reconcile_parked_markers(tmp.path(), &cfg).unwrap(), "第二次 no-op");
 
-        // 总开关关 → 注册过的全停放
-        cfg.enabled = false;
+        // 解绑 → 停放
+        cfg.bindings.clear();
         assert!(reconcile_parked_markers(tmp.path(), &cfg).unwrap());
         assert!(!profile_is_served_v022(tmp.path(), "in-use"));
     }
 
     #[test]
     fn v022_gateway_config_only_turns_multiplex_on_never_off_or_allowlist() {
-        let mut cfg = ExpertBotsConfig { enabled: true, ..ExpertBotsConfig::default() };
+        let mut cfg = ExpertBotsConfig::default();
         cfg.registrations.insert("bot".into(), BotRegistration::default());
         cfg.bindings.insert("briefing.advisor".into(), "bot".into());
         let (out, changed) = reconcile_gateway_config_v022("model:\n  default: x\n", &cfg).unwrap();
@@ -292,7 +290,7 @@ mod tests {
         let root: Value = serde_yaml::from_str(&out).unwrap();
         assert!(multiplex_enabled(&root));
         assert!(configured_allowlist(&root).is_none());
-        cfg.enabled = false;
+        cfg.bindings.clear();
         let (out2, changed2) = reconcile_gateway_config_v022(&out, &cfg).unwrap();
         assert!(!changed2, "不写 false (v0.22 作废)");
         assert_eq!(out2, out);
@@ -301,7 +299,7 @@ mod tests {
     #[test]
     fn existing_unrestricted_multiplex_stays_unrestricted() {
         let raw = "gateway:\n  multiplex_profiles: true\n";
-        let mut cfg = ExpertBotsConfig { enabled: true, ..ExpertBotsConfig::default() };
+        let mut cfg = ExpertBotsConfig::default();
         cfg.registrations.insert("bot".into(), BotRegistration::default());
         cfg.bindings.insert("briefing.advisor".into(), "bot".into());
         let (updated, _) = reconcile_gateway_config(raw, &mut cfg).unwrap();

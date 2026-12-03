@@ -83,12 +83,12 @@ fn migrate_legacy(section: &Value) -> Result<ExpertBotsConfig, String> {
     if !is_valid_profile_name(&id) {
         return Err(format!("legacy advisor_profile 不合法: {id}"));
     }
-    let mut cfg = ExpertBotsConfig {
-        enabled: legacy.enabled,
-        ..ExpertBotsConfig::default()
-    };
+    let mut cfg = ExpertBotsConfig::default();
     cfg.registrations.insert(id.clone(), BotRegistration::default());
-    cfg.bindings.insert("briefing.advisor".to_string(), id.clone());
+    // 12/03 总开关去掉了: 原来关着 = 早安由小鲶自己做, 迁过来就是不绑定。
+    if legacy.enabled {
+        cfg.bindings.insert("briefing.advisor".to_string(), id.clone());
+    }
     cfg.gateway_ownership = GatewayOwnership {
         enabled_multiplex: legacy.managed_multiplex,
         allowlist_entries: if legacy.managed_allowlist { vec![id] } else { vec![] },
@@ -104,9 +104,20 @@ pub fn parse_companion_config(raw: &str) -> Result<ExpertBotsConfig, String> {
     if section.get("schema_version").is_none() {
         return migrate_legacy(section);
     }
-    let cfg: ExpertBotsConfig = serde_yaml::from_value(section.clone())
+    let mut cfg: ExpertBotsConfig = serde_yaml::from_value(section.clone())
         .map_err(|e| format!("解析 companion.yaml expert_bots 失败: {e}"))?;
+    retire_master_switch(section, &mut cfg);
     normalize_config(cfg)
+}
+
+/// 12/03 (schema 3) 去掉「场景总开关」。老配置里总开关关着时, 绑定其实不生效 (场景由小鲶自己做);
+/// 迁过来把绑定清掉, 员工看到的效果不变。开着的绑定照旧。文件在下次保存时写成 schema 3、不再带 enabled。
+fn retire_master_switch(section: &Value, cfg: &mut ExpertBotsConfig) {
+    let old_version = section.get("schema_version").and_then(Value::as_u64).unwrap_or(0);
+    let master_on = section.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+    if old_version < 3 && !master_on {
+        cfg.bindings.clear();
+    }
 }
 
 pub fn merge_companion_config(raw: &str, cfg: &ExpertBotsConfig) -> Result<String, String> {
@@ -136,18 +147,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_section_is_disabled_v2() {
+    fn missing_section_is_empty_v3() {
         let cfg = parse_companion_config("advisor:\n  cache_max_age_minutes: 240\n").unwrap();
-        assert!(!cfg.enabled);
-        assert_eq!(cfg.schema_version, 2);
+        assert_eq!(cfg.schema_version, 3);
         assert!(cfg.registrations.is_empty());
+        assert!(cfg.bindings.is_empty());
+    }
+
+    #[test]
+    fn v2_master_switch_off_drops_bindings_but_keeps_bots() {
+        // 12/03 本机就是这样: 总开关关着, 早安绑了 catfish-advisor (实际不生效), 两个 chat 专家。
+        let raw = "expert_bots:\n  schema_version: 2\n  enabled: false\n  registrations:\n    catfish-advisor: {}\n    expert-a:\n      chat: true\n  bindings:\n    briefing.advisor: catfish-advisor\n";
+        let cfg = parse_companion_config(raw).unwrap();
+        assert!(cfg.bindings.is_empty(), "关着时早安由小鲶自己做, 迁过来就是不绑定");
+        assert!(cfg.registrations.contains_key("catfish-advisor"));
+        assert!(cfg.registrations["expert-a"].chat);
+        assert_eq!(cfg.schema_version, 3);
+        let merged = merge_companion_config(raw, &cfg).unwrap();
+        assert!(!merged.contains("enabled: false\n  registrations"), "{merged}");
+        let again = parse_companion_config(&merged).unwrap();
+        assert_eq!(again, cfg, "迁过一次再读不变");
+    }
+
+    #[test]
+    fn v2_master_switch_on_keeps_bindings() {
+        let raw = "expert_bots:\n  schema_version: 2\n  enabled: true\n  registrations:\n    catfish-advisor: {}\n  bindings:\n    briefing.advisor: catfish-advisor\n";
+        let cfg = parse_companion_config(raw).unwrap();
+        assert_eq!(cfg.bindings["briefing.advisor"], "catfish-advisor");
     }
 
     #[test]
     fn legacy_single_bot_migrates_without_losing_root_keys() {
         let raw = "advisor:\n  cache_max_age_minutes: 240\nexpert_bots:\n  enabled: true\n  advisor_profile: finance\n  managed_multiplex: true\n  managed_allowlist: true\n";
         let cfg = parse_companion_config(raw).unwrap();
-        assert!(cfg.enabled);
         assert!(cfg.registrations.contains_key("finance"));
         assert_eq!(cfg.bindings["briefing.advisor"], "finance");
         assert_eq!(cfg.gateway_ownership.allowlist_entries, vec!["finance"]);
@@ -155,7 +187,7 @@ mod tests {
         let merged = merge_companion_config(raw, &cfg).unwrap();
         let root: Value = serde_yaml::from_str(&merged).unwrap();
         assert_eq!(root["advisor"]["cache_max_age_minutes"].as_u64(), Some(240));
-        assert_eq!(root["expert_bots"]["schema_version"].as_u64(), Some(2));
+        assert_eq!(root["expert_bots"]["schema_version"].as_u64(), Some(3));
     }
 
     #[test]
