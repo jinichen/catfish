@@ -32,6 +32,7 @@ import { useArtifactAutoOpen } from "./artifacts/useArtifactAutoOpen";
 import { usePolledApprovals } from "../../hooks/usePolledApprovals";
 import { useArtifactStore } from "../../store/artifacts";
 import { sessionArtifactPaths } from "../../lib/artifactKinds";
+import { handoffStep } from "../../lib/chatHandoff";
 
 export default function ChatTab() {
   const { catalog } = useCatalog();
@@ -72,12 +73,24 @@ export default function ChatTab() {
    * tool calls 和 assistant response。旧的 UI store 主动消息路径只追加 assistant,
    * 并在另一个异步分支创建 session, 这会让模型根本没有收到“请处理这封邮件”的请求。
    *
-   * 等模型和当前流都准备好后再消费 action。reset 只清空当前 Companion 视图并
+   * 等模型准备好后再消费 action。reset 只清空当前 Companion 视图并
    * 开新 session, 不会删除旧 session, 这样邮件上下文不会混入上一段聊天。
+   *
+   * 12/03: 工作台里有任务在跑时不再等它跑完 (原来卡在 isStreaming, 邮件要等那个任务结束才发)。
+   * 跟下面提醒条一样: 先 reset 开新对话 (不打断老的流, 它在后台跑完), 重渲染后拿到新的 send 再发。
    */
   useEffect(() => {
-    if (!pendingEmailChat || !model || isStreaming) return;
-    if (autoSentEmailRequest.current === pendingEmailChat.requestId) return;
+    const step = handoffStep({
+      pendingRequestId: pendingEmailChat?.requestId,
+      sentRequestId: autoSentEmailRequest.current,
+      hasModel: !!model,
+      isStreaming,
+    });
+    if (step === "wait") return;
+    if (step === "new-chat-first") {
+      reset();
+      return;
+    }
 
     const action = consumeEmailChat();
     if (!action) return;
@@ -122,11 +135,16 @@ export default function ChatTab() {
   const pendingReminderChat = useUIStore((s) => s.pendingReminderChat);
   const autoSentReminderRequest = useRef<string | null>(null);
   useEffect(() => {
-    if (!pendingReminderChat || !model) return;
-    if (autoSentReminderRequest.current === pendingReminderChat.requestId) return;
     // 当前对话还在出字: 不等它 —— 先开新对话 (跟「+ 新对话」一样不打断老的流, 它在后台跑完)。
     // reset 把 isStreaming 清掉, 重渲染后拿到新的 send (老的 send 闭包里 isStreaming=true 会直接不发) 再走下面。
-    if (isStreaming) {
+    const step = handoffStep({
+      pendingRequestId: pendingReminderChat?.requestId,
+      sentRequestId: autoSentReminderRequest.current,
+      hasModel: !!model,
+      isStreaming,
+    });
+    if (step === "wait") return;
+    if (step === "new-chat-first") {
       reset();
       return;
     }
