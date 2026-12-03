@@ -62,6 +62,7 @@ def _browser_evaluate_impl(args: Dict[str, Any]) -> Dict[str, Any]:
     # 延迟 import —— 见文件头。打桩打的是 catfish_tools_browser 那份,
     # 顶层 import 会建新绑定, 打不到。
     from .catfish_tools_browser import _connect_playwright_browser, _import_playwright  # noqa: PLC0415
+    from .catfish_tools_browser_bounded import evaluate_bounded  # noqa: PLC0415
 
     expression = args.get("expression")
     if not isinstance(expression, str) or not expression.strip():
@@ -91,7 +92,9 @@ def _browser_evaluate_impl(args: Dict[str, Any]) -> Dict[str, Any]:
 
             page.set_default_timeout(timeout_ms)
             try:
-                value = page.evaluate(expression)
+                # 12/03: 不用 page.evaluate —— 它把返回值整个序列化回来, 返回页面内部大对象
+                # (网页表格的选区连着整个工作簿) 一次把工具服务撑到 20 GB。改成页面里按上限转好再传。
+                value, value_cut = evaluate_bounded(page, expression)
             except Exception as e:
                 # Playwright 把 JS 语法/运行错包成 Error, msg 里会带 stack
                 # 给 LLM 看时截短, 防 stack 太长污染 context
@@ -104,9 +107,8 @@ def _browser_evaluate_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                     "expression": expression[:200],
                 }
 
-            # 序列化 value — 已是 JSON-safe (Playwright evaluate 走 CDP 序列化协议)
-            # 但保险起见, 不可 JSON 的类型 (DOM Node 等) Playwright 自己已经
-            # 转 None / 字符串, 这里只截长字符串
+            # value 已在页面里按上限转成普通数据 (DOM 节点 / 函数 / 重复对象换成描述)。
+            # 给小鲶看的再截到 4000 字: 大对象给前 4000 字的 JSON, 不是一句「截断」什么也看不到。
             value_type = type(value).__name__
             display: Any = value
             if isinstance(display, str) and len(display) > 4000:
@@ -115,12 +117,12 @@ def _browser_evaluate_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                 try:
                     serialized = json.dumps(display, ensure_ascii=False)
                     if len(serialized) > 4000:
-                        display = (
-                            json.loads(serialized[:4000]) if False
-                            else f"<{value_type} 大对象, {len(serialized)} chars, 截断>"
-                        )
+                        display = serialized[:4000] + f"…(JSON 截断, 共 {len(serialized)} 字)"
                 except Exception:
                     display = str(display)[:4000]
+            note = ""
+            if value_cut:
+                note = "返回值很大, 只带回了前几层/前一部分; 想看哪部分就在表达式里直接取那部分 (如 .slice(0,20) 或具体字段)"
 
             actual_url = page.url
             page_title = ""
@@ -136,6 +138,7 @@ def _browser_evaluate_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                 "page_url": actual_url,
                 "page_title": page_title,
                 "summary": f"在 {actual_url} 跑 JS, 返 {value_type}",
+                **({"note": note} if note else {}),
             }
     except Exception as e:
         return {
