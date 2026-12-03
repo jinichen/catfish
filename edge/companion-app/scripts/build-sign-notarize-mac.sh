@@ -448,9 +448,18 @@ sign_archive() {
   # 8/5: 原来先 find 出顶层条目再 `tar czf ... "${entries[@]}"`。两个毛病:
   #   1. macOS 自带 bash 3.2 下, 空数组展开 "${entries[@]}" 在 `set -u` 里直接
   #      "unbound variable" 退出 —— 归档一旦是空的就炸。
-  #   2. 纯属多余 —— `-C "$unpack" .` 打出的结构完全一样, 而且这正是
-  #      build-mac-resources.sh 自己用的写法 (第 246、364 行)。
-  tar czf "$repacked" -C "$unpack" .
+  #   2. 以为 `-C "$unpack" .` 打出的结构完全一样。
+  # 12/03: 不一样 —— 每个条目多了 `./` 前缀 (`./python/bin/python3`)。Companion 解内嵌 Python 用
+  # --strip-components=1, 只剥掉了 `.`, 于是 1.0.122 起的 Mac 正式包在没装过的机器上装不上。
+  # 现在按顶层条目名打 (不带 `./`), 和源码里的归档一个结构; 能走到这里说明里面有签过的文件, 不会是空的。
+  local entries=()
+  while IFS= read -r -d '' entry; do entries+=("${entry#./}"); done \
+    < <(cd "$unpack" && find . -mindepth 1 -maxdepth 1 -print0 | LC_ALL=C sort -z)
+  tar czf "$repacked" -C "$unpack" "${entries[@]}"
+  if tar tzf "$repacked" | grep '^\./' >/dev/null; then  # 不用 -q: pipefail 下 tar 会吃 SIGPIPE
+    echo "❌ 重打的 $name 里还有 ./ 开头的条目" >&2
+    exit 1
+  fi
   cp "$repacked" "$archive"
   rm -rf "$unpack" "$repacked"   # chromium 解开近 1G, 三个归档同时留着会撑爆 /tmp
 }

@@ -122,23 +122,48 @@ pub(crate) fn ensure_embedded_python(artifacts: &RuntimeArtifacts, paths: &Boots
     remove_any(&stage)?;
     std::fs::create_dir_all(&stage).with_context(|| format!("创建 {}", stage.display()))?;
     let mut untar = crate::services::process::background_command("tar");
-    untar.arg("-xzf").arg(tar).arg("-C").arg(&stage).arg("--strip-components=1");
+    // 12/03: 不再 --strip-components=1。Mac 打包签名后重打的归档条目带 `./` 前缀 (`./python/bin/python3`),
+    // 剥一层只剥掉 `.`, 落成 stage/python/bin/python3 —— 1.0.122 起的 Mac 正式包在没装过的机器上
+    // 都报「内嵌 Python 不是 3.14」。现在整个解开, 再找真正的 Python 根目录, 两种写法都认。
+    untar.arg("-xzf").arg(tar).arg("-C").arg(&stage);
     if let Err(e) = untar_python(untar, &stage, paths) {
         let _ = remove_any(&stage);
         return Err(e);
     }
-    if !python_is_wanted(&python_in(&stage)) {
-        let _ = remove_any(&stage);
-        anyhow::bail!("内嵌 Python 不是 {}.{}: {}", PYTHON_MINOR.0, PYTHON_MINOR.1, tar.display());
-    }
+    let extracted = match python_root_in(&stage) {
+        Some(dir) if python_is_wanted(&python_in(&dir)) => dir,
+        _ => {
+            let _ = remove_any(&stage);
+            anyhow::bail!("内嵌 Python 不是 {}.{}: {}", PYTHON_MINOR.0, PYTHON_MINOR.1, tar.display());
+        }
+    };
     if root.exists() {
         let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
         let old = paths.hermes_home.join(format!("python-3.14.broken-{stamp}"));
         std::fs::rename(&root, &old).with_context(|| format!("挪开坏的 Python {}", root.display()))?;
         log::warn!("[hermes-install] {} 不可用, 挪到 {}", root.display(), old.display());
     }
-    std::fs::rename(&stage, &root).with_context(|| format!("放置内嵌 Python {}", root.display()))?;
+    std::fs::rename(&extracted, &root).with_context(|| format!("放置内嵌 Python {}", root.display()))?;
+    if extracted != stage {
+        let _ = remove_any(&stage);
+    }
     Ok(python)
+}
+
+/// 解开的归档里 Python 的根目录: stage 自己 (已经平铺), 或 stage 下唯一的那个目录 (`python/`, 不管条目带不带 `./`)。
+fn python_root_in(stage: &Path) -> Option<PathBuf> {
+    if python_in(stage).is_file() {
+        return Some(stage.to_path_buf());
+    }
+    let dirs: Vec<PathBuf> = std::fs::read_dir(stage)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_dir())
+        .collect();
+    match dirs.as_slice() {
+        [only] if python_in(only).is_file() => Some(only.clone()),
+        _ => None,
+    }
 }
 
 /// 解内嵌 Python。Windows 上安全软件只拦了 VC 运行库两个 DLL、而 System32 里有它们时继续 (10/21,
@@ -152,7 +177,7 @@ fn untar_python(mut untar: Command, stage: &Path, paths: &BootstrapPaths) -> Res
     if cfg!(target_os = "windows") {
         if let Some(dlls) = super::hermes_python_dlls::blocked_runtime_dlls(&stderr) {
             let system32 = super::hermes_python_dlls::system32();
-            if python_in(stage).is_file() && super::hermes_python_dlls::all_present_in(&system32, &dlls) {
+            if python_root_in(stage).is_some() && super::hermes_python_dlls::all_present_in(&system32, &dlls) {
                 log::warn!(
                     "[hermes-install] {} 没写进内嵌 Python 目录 (多半被安全软件拦了), System32 里有, 用系统那份继续",
                     dlls.join(", ")
@@ -565,5 +590,33 @@ mod tests {
         for want in ["--no-index", "--require-hashes", "-r"] {
             assert!(normal.contains(&want.to_string()), "{normal:?}");
         }
+    }
+
+    /// 12/03: 源码里的归档是 `python/bin/...`, Mac 签名后重打的是 `./python/bin/...`。两种都要找得到根目录。
+    #[test]
+    fn 内嵌python归档带不带点斜杠前缀都找得到根目录() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let py = python_in(&src.join("python"));
+        std::fs::create_dir_all(py.parent().unwrap()).unwrap();
+        std::fs::write(&py, "x").unwrap();
+        for (name, members) in [("plain", "python"), ("dotted", ".")] {
+            let tar = tmp.path().join(format!("{name}.tar.gz"));
+            let ok = Command::new("tar").arg("czf").arg(&tar).arg("-C").arg(&src).arg(members).status().unwrap();
+            assert!(ok.success());
+            let listing = Command::new("tar").arg("tzf").arg(&tar).output().unwrap().stdout;
+            assert_eq!(String::from_utf8_lossy(&listing).starts_with("./"), name == "dotted");
+            let stage = tmp.path().join(format!("stage-{name}"));
+            std::fs::create_dir_all(&stage).unwrap();
+            let ok = Command::new("tar").arg("-xzf").arg(&tar).arg("-C").arg(&stage).status().unwrap();
+            assert!(ok.success());
+            assert_eq!(python_root_in(&stage), Some(stage.join("python")), "{name}");
+        }
+        // 已经平铺的也认; 空的 / 多个目录的不认
+        assert_eq!(python_root_in(&src.join("python")), Some(src.join("python")));
+        let empty = tmp.path().join("empty");
+        std::fs::create_dir_all(empty.join("a")).unwrap();
+        std::fs::create_dir_all(empty.join("b")).unwrap();
+        assert_eq!(python_root_in(&empty), None);
     }
 }
