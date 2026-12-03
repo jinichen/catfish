@@ -36,7 +36,8 @@ export function advisorRequestUrlFromStatus(args: {
   status: ExpertBotsStatus | null;
 }): string {
   const { baseUrl, useHermes, query, status } = args;
-  if (useHermes && status?.enabled && status.ready) {
+  // 12/03 去掉了总开关: 早安绑了专家且就绪才走它; 没绑 (advisorProfile 空) = 小鲶自己做。
+  if (useHermes && status?.ready && status.advisorProfile) {
     return buildHermesProfileUrl(
       baseUrl,
       status.advisorProfile,
@@ -89,7 +90,7 @@ export async function resolveExpertBotRequest(args: {
     console.warn(`[expert-bots] ${args.scenario} 路由读取失败，回落 default profile:`, error);
     return fallback("专家 Bot 路由读取失败");
   }
-  if (!route.enabled || !route.ready || !route.profileId || !route.model.trim()) {
+  if (!route.ready || !route.profileId || !route.model.trim()) {
     return fallback(route.reason);
   }
   return {

@@ -56,17 +56,17 @@ fn build_snapshot(home: &Path, cfg: &ExpertBotsConfig) -> Result<ExpertBotsSnaps
             } else {
                 profile_is_served(&gateway, id)
             };
-            // 12/03: 总开关只管「绑到场景」(早安参谋 / 邮件) 这条路; 工作台「找谁」里能直接找的本机专家 (chat)
-            // 不受它管, 网关照样挂着 (expert_bots_gateway::desired_profiles)。原来这里一律报「总开关未开启」,
-            // 员工看着以为这两个专家用不了。
-            let (ready, reason) = if !cfg.enabled && !registration.chat {
-                (false, "场景总开关未开启，绑定的场景由小鲶自己处理".to_string())
-            } else if !registration.enabled {
+            // 12/03: 去掉了「场景总开关」(schema 3)。没绑场景、也不在工作台「找谁」里的 Bot 网关不挂,
+            // 直接说清楚, 别让员工以为坏了。
+            let in_use = registration.chat || cfg.bindings.values().any(|bound| bound == id);
+            let (ready, reason) = if !registration.enabled {
                 (false, "该专家 Bot 已停用".to_string())
             } else if profile.is_none() {
                 (false, "Hermes Profile 不存在".to_string())
             } else if !profile.is_some_and(|item| item.has_api_server_key) {
                 (false, "Profile 缺少可用 API_SERVER_KEY".to_string())
+            } else if !in_use {
+                (false, "还没绑定场景，用到时在下面「场景绑定」里选它".to_string())
             } else if !served {
                 (false, "Hermes gateway 尚未挂载该 Profile".to_string())
             } else {
@@ -118,7 +118,6 @@ fn build_snapshot(home: &Path, cfg: &ExpertBotsConfig) -> Result<ExpertBotsSnaps
         .collect();
 
     Ok(ExpertBotsSnapshot {
-        enabled: cfg.enabled,
         bots,
         available_profiles,
         scenarios,
@@ -241,56 +240,31 @@ pub async fn expert_bots_list() -> Result<ExpertBotsSnapshot, String> {
 
 #[tauri::command]
 pub async fn expert_bots_status() -> Result<ExpertBotsStatus, String> {
-    let snapshot = expert_bots_list().await?;
-    let advisor_id = snapshot
+    Ok(advisor_status(&expert_bots_list().await?))
+}
+
+/// 早安参谋用哪个 Bot。12/03 起只看绑定: 没绑 = 小鲶自己做 (原来没绑也会默认找 catfish-advisor, 靠总开关挡着)。
+fn advisor_status(snapshot: &ExpertBotsSnapshot) -> ExpertBotsStatus {
+    let bound = snapshot
         .scenarios
         .iter()
         .find(|item| item.id == "briefing.advisor")
-        .and_then(|item| item.profile_id.clone())
-        .unwrap_or_else(|| DEFAULT_ADVISOR_PROFILE.to_string());
+        .and_then(|item| item.profile_id.clone());
+    let Some(advisor_id) = bound else {
+        return ExpertBotsStatus {
+            ready: false,
+            advisor_profile: String::new(),
+            reason: "早安工作参谋没绑定专家 Bot，由小鲶自己处理".to_string(),
+        };
+    };
     let advisor = snapshot.bots.iter().find(|item| item.id == advisor_id);
-    Ok(ExpertBotsStatus {
-        enabled: snapshot.enabled,
+    ExpertBotsStatus {
         ready: advisor.is_some_and(|item| item.ready),
-        advisor_profile: advisor_id,
         reason: advisor
             .map(|item| item.reason.clone())
-            .unwrap_or_else(|| "早安尚未绑定专家 Bot".to_string()),
-    })
-}
-
-#[tauri::command]
-pub async fn expert_bots_set_enabled(enabled: bool) -> Result<ExpertBotsStatus, String> {
-    tokio::task::spawn_blocking(move || {
-        with_config_transaction(|_, home, old_cfg| {
-            let mut cfg = old_cfg.clone();
-            let needs_default_advisor = cfg.registrations.is_empty()
-                || cfg.bindings.get("briefing.advisor").is_some_and(|id| id == DEFAULT_ADVISOR_PROFILE);
-            if enabled && needs_default_advisor {
-                ensure_default_advisor(home, &mut cfg)?;
-            }
-            cfg.enabled = enabled;
-            Ok((cfg, ()))
-        })?;
-        let cfg = load_config(&companion_yaml_path()?)?;
-        let snapshot = build_snapshot(&get_home()?, &cfg)?;
-        let advisor_id = cfg
-            .bindings
-            .get("briefing.advisor")
-            .cloned()
-            .unwrap_or_else(|| DEFAULT_ADVISOR_PROFILE.to_string());
-        let advisor = snapshot.bots.iter().find(|item| item.id == advisor_id);
-        Ok(ExpertBotsStatus {
-            enabled: cfg.enabled,
-            ready: advisor.is_some_and(|item| item.ready),
-            advisor_profile: advisor_id,
-            reason: advisor
-                .map(|item| item.reason.clone())
-                .unwrap_or_else(|| "早安尚未绑定专家 Bot".to_string()),
-        })
-    })
-    .await
-    .map_err(|e| format!("配置专家 Bot 异常: {e}"))?
+            .unwrap_or_else(|| "专家 Bot 未注册".to_string()),
+        advisor_profile: advisor_id,
+    }
 }
 
 #[tauri::command]
@@ -453,9 +427,13 @@ pub async fn expert_bot_bind(
         if !is_supported_scenario(&scenario) {
             return Err(format!("不支持的场景: {scenario}"));
         }
-        with_config_transaction(|_, _, old_cfg| {
+        with_config_transaction(|_, home, old_cfg| {
             let mut cfg = old_cfg.clone();
             if let Some(id) = profile_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+                // 内置的早安工作参谋: 选它时还没建就现建 (原来只有点总开关「开启」才建)。
+                if id == DEFAULT_ADVISOR_PROFILE && scenario == "briefing.advisor" {
+                    ensure_default_advisor(home, &mut cfg)?;
+                }
                 if !cfg.registrations.contains_key(id) {
                     return Err(format!("场景只能绑定已注册的专家 Bot: {id}"));
                 }
@@ -496,7 +474,6 @@ pub async fn expert_bot_route(
         let cfg = load_config(&companion_yaml_path()?)?;
         let Some(profile_id) = cfg.bindings.get(&scenario).cloned() else {
             return Ok(ExpertBotRoute {
-                enabled: false,
                 ready: false,
                 profile_id: None,
                 model: picker_model,
@@ -512,7 +489,6 @@ pub async fn expert_bot_route(
             .map(|item| item.model_policy.resolve_model(&picker_model))
             .unwrap_or_else(|| picker_model.clone());
         Ok(ExpertBotRoute {
-            enabled: cfg.enabled,
             ready,
             profile_id: Some(profile_id),
             model,
@@ -548,10 +524,7 @@ mod tests {
             "gateway:\n  multiplex_profiles: true\n  multiplex_profile_allowlist: [finance]\n",
         )
         .unwrap();
-        let mut cfg = ExpertBotsConfig {
-            enabled: true,
-            ..ExpertBotsConfig::default()
-        };
+        let mut cfg = ExpertBotsConfig::default();
         cfg.registrations.insert("finance".into(), BotRegistration::default());
         cfg.bindings.insert("email.draft".into(), "finance".into());
 
@@ -561,30 +534,41 @@ mod tests {
         assert!(!snapshot.bots[0].managed_by_companion);
     }
 
+    /// 12/03: 没有总开关了。绑了场景的、工作台能直接找的 (chat) 都就绪; 两样都不是的说清楚「还没绑定场景」。
     #[test]
-    fn chat_expert_is_ready_while_scenario_switch_is_off() {
+    fn readiness_follows_bindings_and_chat_without_master_switch() {
         let dir = tempdir().unwrap();
-        for id in ["advisor", "qualify"] {
+        for id in ["advisor", "qualify", "idle"] {
             let profile = dir.path().join("profiles").join(id);
             std::fs::create_dir_all(&profile).unwrap();
             std::fs::write(profile.join(".env"), "API_SERVER_KEY=0123456789abcdef\n").unwrap();
         }
         std::fs::write(
             dir.path().join("config.yaml"),
-            "gateway:\n  multiplex_profiles: true\n  multiplex_profile_allowlist: [advisor, qualify]\n",
+            "gateway:\n  multiplex_profiles: true\n  multiplex_profile_allowlist: [advisor, qualify, idle]\n",
         )
         .unwrap();
         let mut cfg = ExpertBotsConfig::default();
-        assert!(!cfg.enabled);
         cfg.registrations.insert("advisor".into(), BotRegistration::default());
         cfg.registrations.insert("qualify".into(), BotRegistration { chat: true, ..BotRegistration::default() });
+        cfg.registrations.insert("idle".into(), BotRegistration::default());
         cfg.bindings.insert("briefing.advisor".into(), "advisor".into());
 
         let snapshot = build_snapshot(dir.path(), &cfg).unwrap();
         let bot = |id: &str| snapshot.bots.iter().find(|b| b.id == id).unwrap().clone();
-        assert!(!bot("advisor").ready);
-        assert!(bot("advisor").reason.contains("场景总开关未开启"));
+        assert!(bot("advisor").ready, "{}", bot("advisor").reason);
         assert!(bot("qualify").ready, "{}", bot("qualify").reason);
+        assert!(!bot("idle").ready);
+        assert!(bot("idle").reason.contains("还没绑定场景"));
+        let status = advisor_status(&snapshot);
+        assert!(status.ready && status.advisor_profile == "advisor");
+
+        // 早安不绑: 不再默认去找 catfish-advisor / 别的 Bot
+        cfg.bindings.clear();
+        let status = advisor_status(&build_snapshot(dir.path(), &cfg).unwrap());
+        assert!(!status.ready);
+        assert!(status.advisor_profile.is_empty());
+        assert!(status.reason.contains("由小鲶自己处理"));
     }
 
     #[test]

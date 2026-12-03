@@ -484,7 +484,6 @@ pub(crate) fn handler(
             // Hermes Profile 专家 Bot：管理、场景绑定与请求路由
             crate::commands::expert_bots::expert_bots_status,
             crate::commands::expert_bots::expert_bots_list,
-            crate::commands::expert_bots::expert_bots_set_enabled,
             crate::commands::expert_bots::expert_bot_create,
             crate::commands::expert_bots::expert_bot_update,
             crate::commands::expert_bots::expert_bot_register_existing,

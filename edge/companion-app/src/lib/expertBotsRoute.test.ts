@@ -13,7 +13,6 @@ describe("expert bot scenario routing", () => {
 
   it("uses bound profile and resolved fixed model", async () => {
     routeMock.mockResolvedValue({
-      enabled: true,
       ready: true,
       profileId: "finance-reviewer",
       model: "catfish-private-main",
@@ -36,7 +35,6 @@ describe("expert bot scenario routing", () => {
 
   it("fails open to default profile and picker model", async () => {
     routeMock.mockResolvedValue({
-      enabled: true,
       ready: false,
       profileId: "broken",
       model: "fixed",
