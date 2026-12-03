@@ -28,6 +28,15 @@ sys.path.insert(0, str(PLUGIN_DIR))
 import memory_enforce  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _isolated_hermes_home(tmp_path: Path, monkeypatch):
+    """12/03: 不隔离时读的是本机真的 ~/.hermes/memories/MEMORY.md —— 本机记忆写到 78% 就先被「快满了」拦下,
+    test_hook_blocks_business_fact_and_points_to_wiki 在开发机上红、在 CI 上绿。"""
+    home = tmp_path / ".hermes-test"
+    home.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(home))
+
+
 @pytest.fixture
 def tmp_catfish(tmp_path: Path, monkeypatch):
     """临时 ~/.catfish/. env CATFISH_HOME 重定向."""
@@ -344,3 +353,22 @@ def test_classifier_accepts_wiki_route(monkeypatch):
     result, error = memory_enforce._classify_memory_route_diag("证书编号 X", "m")
     assert error == "" or result is not None, error
     assert result and result["route"] == "wiki"
+
+
+def test_字面反斜杠n_当换行_标题正文分开(tmp_catfish, monkeypatch):
+    """12/03: 模型把换行写成字面 `\\n`, 8 条日志的标题和正文挤成一行。整条没有真换行时把它当换行。"""
+    monkeypatch.setattr(memory_enforce, "_classify_memory_route", lambda *a: pytest.fail("不该调模型"))
+    memory_enforce.memory_enforce_hook(
+        tool_name="memory",
+        args={"action": "add", "target": "memory", "kind": "journal",
+              "content": "周报三期行下周计划只留现场审核\\n2026-12-03 员工定：三期行 D 列只写现场审核。"},
+    )
+    text = (tmp_catfish / "employee_journal.md").read_text(encoding="utf-8")
+    assert "journal | 周报三期行下周计划只留现场审核\n" in text
+    assert "\\n" not in text
+    assert "\n2026-12-03 员工定：三期行 D 列只写现场审核。" in text
+
+
+def test_本来就多行的内容里的字面反斜杠n_原样保留():
+    content = '改了正则\nre.split("\\n", s) 才对'
+    assert memory_enforce._unescape_newlines(content) == content

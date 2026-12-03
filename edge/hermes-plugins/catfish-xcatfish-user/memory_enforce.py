@@ -409,7 +409,16 @@ def _budget():
 # 现在判成 journal (或调用时自己带 kind='journal') 的, 由这里追加进日志, 回一句「已记下」; 模型不用、也不许碰那个文件
 # (journal_guard.py 拦改写)。
 
+def _unescape_newlines(content: str) -> str:
+    """12/03 有模型把换行写成字面的 `\\n` (整条只有一行), 标题和正文挤成一行进了日志。
+    只在一个真换行都没有时才把字面 `\\n` 当换行 —— 本来就多行的内容 (比如贴了代码) 原样不动。"""
+    if "\n" not in content and "\\n" in content:
+        return content.replace("\\r\\n", "\n").replace("\\n", "\n")
+    return content
+
+
 def _journal_entry(content: str, kind: str = "journal") -> str:
+    content = _unescape_newlines(content)
     lines = [ln for ln in content.strip().splitlines() if ln.strip()]
     title = (lines[0] if lines else "").lstrip("#- ").strip()[:60] or "记录"
     body = "\n".join(lines[1:]).strip() if len(lines) > 1 and len(lines[0]) <= 60 else content.strip()
