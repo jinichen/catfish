@@ -18,9 +18,11 @@ import plugin_idle_compact as p61
 def _reset():
     p61._inflight.clear()
     p61._last_done.clear()
+    p61._done_events.clear()
     yield
     p61._inflight.clear()
     p61._last_done.clear()
+    p61._done_events.clear()
 
 
 def test_门槛_超80K才压_压过再长30K才再压():
@@ -243,3 +245,102 @@ def test_P61c_patch_换掉context_compressor里的引用和指引(monkeypatch):
     assert cc.typed_summary_messages() == [{"role": "user", "content": "u"},
                                            {"role": "assistant", "content": "[Tool calls: t({})]\n\n[TOOL RESULT]: r"}]
     assert cc.TYPED_TURNS_POINTER == p61.FLAT_TYPED_TURNS_POINTER and "Do not call any tool" in cc.TYPED_TURNS_POINTER
+
+
+
+# ── 12/04: 后台压缩期间员工发来下一句, 等压完再开跑 (不然按压缩前的历史跑, 撑爆上下文) ──
+
+def test_后台压缩期间来的一轮_等压完再开始():
+    async def main():
+        assert p61.should_compact("s1", 95_000)
+        order = []
+
+        async def finish_later():
+            await asyncio.sleep(0.05)
+            order.append("压完")
+            p61._finish("s1", 95_000, compressed=True)
+
+        asyncio.get_running_loop().create_task(finish_later())
+        await p61.wait_before_turn("s1")
+        order.append("开跑")
+        return order
+
+    assert asyncio.run(main()) == ["压完", "开跑"]
+    assert "s1" not in p61._done_events
+
+
+def test_没在压的会话不等():
+    async def main():
+        t0 = asyncio.get_running_loop().time()
+        await p61.wait_before_turn("s1")
+        await p61.wait_before_turn(None)
+        return asyncio.get_running_loop().time() - t0
+
+    assert asyncio.run(main()) < 0.05
+
+
+def test_压太久_到点就按压缩前的历史开跑(monkeypatch):
+    monkeypatch.setattr(p61, "TURN_HOLD_SECONDS", 0.1)
+
+    async def main():
+        assert p61.should_compact("s1", 95_000)
+        t0 = asyncio.get_running_loop().time()
+        await p61.wait_before_turn("s1")
+        return asyncio.get_running_loop().time() - t0
+
+    assert 0.09 <= asyncio.run(main()) < 1.0
+
+
+def test_员工中途_stop_或_new_就不等了():
+    async def main():
+        assert p61.should_compact("s1", 95_000)
+        t0 = asyncio.get_running_loop().time()
+        await p61.wait_before_turn("s1", still_current=lambda: False)
+        return asyncio.get_running_loop().time() - t0
+
+    assert asyncio.run(main()) < 0.05
+
+
+def test_开跑前钩子_按会话键找到会话再等_然后照常交给hermes():
+    calls = []
+
+    class _Runner:
+        session_store = types.SimpleNamespace(
+            lookup_by_session_key=lambda key: types.SimpleNamespace(session_id={"k1": "s1"}.get(key)))
+
+        def _is_session_run_current(self, key, generation):
+            calls.append(("current?", key, generation))
+            return True
+
+    async def orig(self, event, source, session_key, is_internal, run_generation):
+        calls.append(("hermes", session_key, is_internal, run_generation))
+        return False, None
+
+    hook = p61.wrap_before_turn(orig)
+
+    async def main():
+        assert p61.should_compact("s1", 95_000)
+
+        async def finish_later():
+            await asyncio.sleep(1.2)  # 跨过一次 1s 的轮询, 走到 still_current
+            calls.append(("压完",))
+            p61._finish("s1", 95_000, compressed=True)
+
+        asyncio.get_running_loop().create_task(finish_later())
+        return await hook(_Runner(), "ev", "src", "k1", False, 7)
+
+    assert asyncio.run(main()) == (False, None)
+    assert calls[-2:] == [("压完",), ("hermes", "k1", False, 7)]
+    assert ("current?", "k1", 7) in calls
+    assert getattr(hook, "_catfish_p61", False)
+
+
+def test_开跑前钩子_没有在压的会话_不查存储直接交给hermes():
+    class _Runner:
+        session_store = None  # 一碰就 AttributeError
+
+    async def orig(self, *args):
+        return "hermes", args
+
+    hook = p61.wrap_before_turn(orig)
+    assert asyncio.run(hook(_Runner(), "ev", "src", "k1", False, 7)) == ("hermes", ("ev", "src", "k1", False, 7))
