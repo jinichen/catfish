@@ -570,3 +570,18 @@ def test_IMAP_取最新一批前先按UID排序():
     assert newest_uids(uids, 2) == [b"999", b"1000"]
     assert newest_uids(uids, 10) == [b"7", b"12", b"900", b"999", b"1000"]
     assert newest_uids(uids, 0) == []
+
+
+def test_draft_sender_address_is_read_into_a_variable_before_use():
+    # 12/04 真机: 直接 `item 1 of (email addresses of acc)` 在 Mail 里报 -1700 被 try 吞掉,
+    # 发件人留在默认账号, 指定 iCloud 的草稿落到了 Google。
+    script = drafts._AS_CREATE_DRAFT
+    assert "item 1 of (email addresses of acc)" not in script
+    assert "set accAddrs to email addresses of acc" in script
+    assert "set sender of newMsg to ((item 1 of accAddrs) as string)" in script
+
+
+def test_drafts_boxes_are_snapshotted_before_the_compose_window_exists():
+    # 12/04 真机: ExampleGroup 一设发件人 Mail 就自动存草稿, 快照拍晚了认不出新稿, 回占位号 outgoing-N。
+    script = drafts._AS_CREATE_DRAFT
+    assert script.index("set end of beforeAll to ids") < script.index("make new outgoing message")

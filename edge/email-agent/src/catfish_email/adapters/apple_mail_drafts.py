@@ -155,6 +155,22 @@ tell application "Mail"
     set bodyText to (read fileRef as «class utf8»)
     close access fileRef
 
+    -- 11/11: Mail files a saved draft by its own rules, not always in the Drafts box of the account
+    -- we asked for (11/11 test: asked for Google, landed in ExampleGroup; looking only in Google's
+    -- box found nothing, we returned a placeholder id, and Companion's jump opened nothing).
+    -- So snapshot every account's Drafts box first and look for the new copy in all of them.
+    set accts to every account
+    set beforeAll to {}
+    repeat with a in accts
+        set ids to missing value
+        try
+            set ids to id of every message of (my resolveInbox(a, "Drafts"))
+        end try
+        set end of beforeAll to ids
+    end repeat
+    -- 12/04: 快照要在建撰写窗口之前拍 —— 有的账号 (真机 ExampleGroup) 一设发件人 Mail 就自动存进草稿箱,
+    -- 存完之后才拍的话新草稿已经在快照里, 永远认不出, 只能回占位号 outgoing-N。
+
     -- 11/4: 转发保留原排版 —— 正文是整份 HTML 时走邮件 App 的 html content (真机: HTML / 表格 / data: 图 / 附件都在)
     if {USE_HTML} then
         set newMsg to make new outgoing message with properties {visible:false, subject:subj, html content:bodyText}
@@ -166,8 +182,11 @@ tell application "Mail"
     set acc to missing value
     if accName is not "" then
         set acc to first account whose name of it is accName
+        -- 12/04: 要先把地址列表取到变量里再转成文本; 直接对账号取第一个地址会报 -1700,
+        -- 被 try 吞掉, 发件人留在 Mail 默认账号, 草稿也就落到那个账号 (要 iCloud 落到了 Google)
         try
-            set sender of newMsg to (item 1 of (email addresses of acc))
+            set accAddrs to email addresses of acc
+            set sender of newMsg to ((item 1 of accAddrs) as string)
         end try
     else
         try
@@ -229,19 +248,6 @@ tell application "Mail"
         -- DO NOT send (red line): the draft only goes into the Drafts mailbox
     end tell
 
-    -- 11/11: Mail files a saved draft by its own rules, not always in the Drafts box of the account
-    -- we asked for (11/11 test: asked for Google, landed in ExampleGroup; looking only in Google's
-    -- box found nothing, we returned a placeholder id, and Companion's jump opened nothing).
-    -- So snapshot every account's Drafts box first and look for the new copy in all of them.
-    set accts to every account
-    set beforeAll to {}
-    repeat with a in accts
-        set ids to missing value
-        try
-            set ids to id of every message of (my resolveInbox(a, "Drafts"))
-        end try
-        set end of beforeAll to ids
-    end repeat
     set mbx to my resolveInbox(acc, "Drafts")
     save newMsg in mbx
     set outId to (id of newMsg) as string
