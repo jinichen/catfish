@@ -19,6 +19,12 @@ from email.message import EmailMessage
 
 MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024
 
+# 12/04 林舟: 转发 GB2312 邮件, 对方收到整封乱码 (连附言也乱)。原 HTML 头里的
+# <meta ... charset=GB2312> 被原样带进草稿; 我们交给邮件 App 的是已经解好的文字 (按 UTF-8 传),
+# 邮件 App 看到这句就把整份 HTML 当 GB2312 重新解, 再按 UTF-8 发出去。原文已经解成文字了,
+# 原来的编码声明只会误导, 统一换成 UTF-8。
+_CHARSET_META = re.compile(r"<meta\b[^>]*\bcharset\s*=[^>]*>", re.IGNORECASE)
+
 
 def _header(msg: EmailMessage, name: str) -> str:
     value = msg.get(name)
@@ -43,7 +49,7 @@ def parse_forward(raw: bytes, note: str) -> tuple[str, list[tuple[str, bytes]]]:
 
     html_part = _body_part(msg, "html")
     if html_part is not None:
-        original = html_part.get_content()
+        original = _CHARSET_META.sub('<meta charset="utf-8">', html_part.get_content())
     else:
         text_part = _body_part(msg, "plain")
         text = text_part.get_content() if text_part is not None else ""

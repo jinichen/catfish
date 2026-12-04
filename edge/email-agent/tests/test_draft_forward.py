@@ -139,6 +139,25 @@ def test_parse_forward_of_plain_text_mail_keeps_line_breaks():
     assert "white-space:pre-wrap" in html_out and "&lt;不是标签&gt;" in html_out and files == []
 
 
+def test_parse_forward_of_gb2312_mail_drops_old_charset_declaration():
+    """12/04: 原 HTML 写着 charset=GB2312, 原样带进草稿后邮件 App 把整份 (含附言) 当 GB2312 重解 → 乱码。"""
+    m = EmailMessage()
+    m["From"] = "林舟 <linzhou@example-corp.cn>"
+    m["Subject"] = "请确认合同"
+    m.set_content("请确认合同", charset="gb2312")
+    m.add_alternative(
+        '<html><head><meta http-equiv="content-type" content="text/html; charset=GB2312">'
+        '<meta charset="gbk"></head><body><p>请确认合同，并填写乙方信息</p></body></html>',
+        subtype="html", charset="gb2312")
+    raw = m.as_bytes()
+    assert "请确认合同".encode("gb2312") in raw or b"base64" in raw.lower() or b"quoted-printable" in raw.lower()
+    html_out, _ = parse_forward(raw, "填写你的信息，发给我")
+    assert "gb2312" not in html_out.lower() and "gbk" not in html_out.lower()
+    assert html_out.count('<meta charset="utf-8">') == 2
+    assert "请确认合同，并填写乙方信息" in html_out and "填写你的信息，发给我" in html_out
+    assert html_out.index("<head>") < html_out.index("填写你的信息")  # 附言在 body 里, head 原样保留
+
+
 class _HtmlSource(_Source):
     name = "apple_mail"
 
