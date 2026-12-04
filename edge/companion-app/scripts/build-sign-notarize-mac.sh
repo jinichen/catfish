@@ -606,8 +606,9 @@ notarize_or_die() {
     else
       echo "   等公证结果时连接断了, 按提交 ID $sub_id 接着查 (最多 25 分钟) ——"
       for i in $(seq 1 50); do
+        # 12/04: 查的那一下也会断 (TLS -1200); set -e + pipefail 下不兜住整个脚本当场退出, 白打一轮包
         status=$(xcrun notarytool info "$sub_id" --keychain-profile "$NOTARY_PROFILE" 2>/dev/null \
-          | awk -F': ' '/^ *status:/{print $2; exit}')
+          | awk -F': ' '/^ *status:/{print $2; exit}') || status=""
         case "$status" in
           Accepted|Invalid|Rejected) break ;;
         esac
