@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "catfish-companion-app"
-version = "1.2.313"
+version = "1.2.314"
 dependencies = [
  "age",
  "anyhow",

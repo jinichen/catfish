@@ -39,9 +39,14 @@ GROWTH_FLOOR_TOKENS = 30000
 #: 后台压缩最长等多久 (超过 hermes 的 commit fence 会放弃提交)
 TOTAL_CEILING_SECONDS = 600
 
+#: 员工在后台压缩期间发来的下一句, 最多等这么久再开跑 (12/04 起, 见 wait_before_turn)。
+#: 要低于 Companion 对内网模型的流空闲上限 180s (等的时候 hermes 照发 SSE keepalive, 这里再留余量)。
+TURN_HOLD_SECONDS = float(os.environ.get("CATFISH_IDLE_COMPACT_TURN_HOLD", "150"))
+
 _lock = threading.Lock()
 _inflight: set[str] = set()
 _last_done: dict[str, int] = {}  # session_id → 上次空闲压缩时的 token 数
+_done_events: dict[str, asyncio.Event] = {}  # 正在空闲压缩的会话 → 压完 (不管成没成) 时 set
 
 
 def _runtime():
@@ -62,6 +67,7 @@ def should_compact(session_id: Optional[str], tokens: int) -> bool:
         if tokens < _last_done.get(session_id, 0) + GROWTH_FLOOR_TOKENS:
             return False
         _inflight.add(session_id)
+        _done_events[session_id] = asyncio.Event()
         return True
 
 
@@ -70,6 +76,37 @@ def _finish(session_id: str, tokens: int, compressed: bool) -> None:
         _inflight.discard(session_id)
         if compressed:
             _last_done[session_id] = tokens
+        event = _done_events.pop(session_id, None)
+    if event is not None:
+        event.set()
+
+
+async def wait_before_turn(session_id: Optional[str], still_current: Callable[[], bool] = lambda: True) -> None:
+    """这个会话正在空闲压缩, 就等它压完 (最多 TURN_HOLD_SECONDS) 再让这一轮开跑。
+
+    12/04 林舟截图「这次对话太长了…Hermes couldn't shrink it」: 上一轮答完 (95K) 空闲压缩开始, 摘要模型跑了
+    67s; 20s 后员工发了下一句。hermes 只替正在提交的压缩把新一轮扣 10s
+    (``compression.hygiene_max_turn_hold_seconds``, 也管它自己的会话卫生压缩, 不去动), 之后按压缩前的 73 条开跑;
+    这一轮自己的压缩抢不到锁让开, 读了一份 3.7 万字的技能撑到 128K; 后台压完 (73→36 条) 之后它手里那份成了旧快照
+    (snapshot_stale), 压不了, 直接报上下文超长。等后台压完再开跑, 这一轮从压缩后的版本 (36 条) 接着往下。
+    员工中途 /stop 或 /new (still_current 变 False) 就不等了。"""
+    event = _done_events.get(session_id) if session_id else None
+    if event is None or event.is_set():
+        return
+    started = time.monotonic()
+    logger.info("P61 会话 %s 正在后台压缩, 这一轮等它压完再开始 (最多 %.0fs)", session_id, TURN_HOLD_SECONDS)
+    while not event.is_set():
+        left = TURN_HOLD_SECONDS - (time.monotonic() - started)
+        if left <= 0:
+            logger.warning("P61 会话 %s 后台压缩 %.0fs 还没完, 这一轮按压缩前的历史开始", session_id, TURN_HOLD_SECONDS)
+            return
+        if not still_current():
+            return
+        try:
+            await asyncio.wait_for(event.wait(), min(1.0, left))
+        except asyncio.TimeoutError:
+            pass
+    logger.info("P61 会话 %s 后台压缩完了 (等了 %.0fs), 这一轮从压缩后的版本开始", session_id, time.monotonic() - started)
 
 
 def lock_holder(store: Any, session_id: str) -> Optional[str]:
@@ -273,6 +310,30 @@ def wrap_gateway_handle_message(orig):
     return _handle_message
 
 
+# ── 新一轮开跑前: 等这个会话的后台压缩 (两个入口都经过网关的 _hm_before_turn) ─────────────
+
+def wrap_before_turn(orig):
+    async def _hm_before_turn(self, event, source, session_key, *args, **kwargs):
+        if _done_events:
+            try:
+                entry = await asyncio.to_thread(self.session_store.lookup_by_session_key, session_key)
+                session_id = getattr(entry, "session_id", None)
+                generation = kwargs.get("run_generation", args[1] if len(args) > 1 else None)
+
+                def still_current() -> bool:
+                    if generation is None:
+                        return True
+                    return bool(self._is_session_run_current(session_key, generation))
+
+                await wait_before_turn(session_id, still_current)
+            except Exception:  # noqa: BLE001 —— 等不成就照旧 (hermes 自己扣 10s 那套还在)
+                logger.warning("P61 开跑前等后台压缩出错, 这一轮照常开始", exc_info=True)
+        return await orig(self, event, source, session_key, *args, **kwargs)
+
+    _hm_before_turn._catfish_p61 = True  # type: ignore[attr-defined]
+    return _hm_before_turn
+
+
 def _patch_p61_idle_background_compaction() -> None:
     from gateway.platforms.api_server import APIServerAdapter  # noqa: PLC0415
     from gateway.run import GatewayRunner  # noqa: PLC0415
@@ -286,6 +347,11 @@ def _patch_p61_idle_background_compaction() -> None:
         APIServerAdapter._run_agent = wrap_api_run_agent(orig_api)
     if not getattr(orig_gw, "_catfish_p61", False):
         GatewayRunner._handle_message = wrap_gateway_handle_message(orig_gw)
+    orig_hold = getattr(GatewayRunner, "_hm_before_turn", None)
+    if orig_hold is None:
+        logger.warning("P61: GatewayRunner._hm_before_turn 不在 (hermes 改了?), 后台压缩期间来的消息不会等它压完")
+    elif not getattr(orig_hold, "_catfish_p61", False):
+        GatewayRunner._hm_before_turn = wrap_before_turn(orig_hold)
     logger.info("P61 空闲后台压缩 patched (超过 %d tokens 在回复后压, 再长 %d 才再压)",
                 IDLE_TRIGGER_TOKENS, GROWTH_FLOOR_TOKENS)
 
