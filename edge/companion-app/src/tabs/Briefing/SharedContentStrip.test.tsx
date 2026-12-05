@@ -8,6 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 
 import { installMemoryLocalStorage } from "../../lib/__fixtures__/memoryLocalStorage";
 import SharedContentStrip from "./SharedContentStrip";
+import { __resetSharedCheckForTest } from "../../lib/sharedCheckStore";
 import { useUIStore } from "../../store/ui";
 
 const SKILL_UPD = { kind: "skill", key: "department/site-login", title: "site-login", status: "approved", namespace: "department",
@@ -27,7 +28,7 @@ function route(last: unknown, run: unknown = last, tool: unknown = { ok: true, r
 
 installMemoryLocalStorage();
 
-beforeEach(() => { invoke.mockReset(); localStorage.clear(); });
+beforeEach(() => { invoke.mockReset(); localStorage.clear(); __resetSharedCheckForTest(); });
 afterEach(cleanup);
 
 describe("SharedContentStrip", () => {

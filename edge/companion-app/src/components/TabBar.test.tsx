@@ -10,6 +10,8 @@ vi.mock("../lib/colleagueRoomsStore", () => ({ pendingReviseCount: () => 0, pend
 vi.mock("../lib/workflowStore", () => ({ useWorkflowPending: () => [] }));
 vi.mock("../lib/taskDoneStore", () => ({ markSeen: vi.fn(), unseenCount: () => 0, useTaskDone: () => ({}) }));
 vi.mock("../lib/runtime", () => ({ isTauriRuntime: () => false }));
+const sharedDot = vi.hoisted(() => ({ on: false }));
+vi.mock("../lib/sharedCheckStore", () => ({ useSharedCheckDot: () => sharedDot.on }));
 
 import TabBar from "./TabBar";
 import { useUIStore } from "../store/ui";
@@ -21,7 +23,8 @@ beforeEach(() => {
     configurable: true,
     value: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) },
   });
-  useUIStore.setState({ railCollapsed: false });
+  useUIStore.setState({ railCollapsed: false, activeTab: "chat" });
+  sharedDot.on = false;
 });
 afterEach(cleanup);
 
@@ -47,5 +50,18 @@ describe("TabBar", () => {
     act(() => { fireEvent.click(screen.getByRole("button", { name: "展开侧栏" })); });
     expect(nav.getAttribute("data-collapsed")).toBeNull();
     expect(stored.get("catfish:railCollapsed")).toBe("0");
+  });
+
+  it("12/05: 装的共享内容有更新 → 「早安」上点个小圆点; 人就在早安页时不点", () => {
+    const { rerender } = render(<TabBar />);
+    const briefing = () => screen.getByRole("button", { name: /早安/ });
+    expect(briefing().querySelector(".app-rail__dot")).toBeNull();
+
+    sharedDot.on = true;
+    rerender(<TabBar />);
+    expect(briefing().querySelector(".app-rail__dot")?.getAttribute("aria-label")).toBe("装的技能 / 专家 / 知识页有更新");
+
+    act(() => { useUIStore.setState({ activeTab: "briefing" }); });
+    expect(briefing().querySelector(".app-rail__dot")).toBeNull();
   });
 });
