@@ -18,7 +18,14 @@ import os as _os_egress
 # test_egress_log.py 里显式打开
 _os_egress.environ.setdefault("CATFISH_EGRESS_LOG", "0")
 import sys
+import warnings
 from pathlib import Path
+
+# hermes maxsplit 弃用提示 (原因见下面 pytest_configure)。下面 _hermes_agent_available() 导入 hermes 时
+# 就会触发, 那时 pytest_configure 还没跑, 所以导入前先压一次; pytest_configure 那条管测试运行期间。
+_MAXSPLIT_MSG = "'maxsplit' is passed as positional argument"
+_MAXSPLIT_MODULE = "hermes_cli.plugins_manifest"
+warnings.filterwarnings("ignore", message=_MAXSPLIT_MSG, category=DeprecationWarning, module=_MAXSPLIT_MODULE)
 
 _plugin_dir = str(Path(__file__).parent.parent.resolve())
 if _plugin_dir not in sys.path:
@@ -48,6 +55,14 @@ def _hermes_agent_available() -> bool:
         # 探测函数的失败方向只该有一个: 拿不准就返 False (跳过), 绝不把调用方
         # 带崩。
         return False
+
+
+def pytest_configure(config):
+    # 12/06: hermes 上游 hermes_cli/plugins_manifest.py 的 `re.split(..., 1)` 把 maxsplit 按位置传,
+    # Python 3.13+ 会提示弃用。代码在 hermes 安装包里, 本机改了也会被下次升级覆盖, 员工机也不会跟着变;
+    # 运行时 DeprecationWarning 默认不显示, 员工看不到。所以只在测试里按「消息 + 模块」精确压掉这一条,
+    # 别的弃用提示照常显示。hermes 改成 maxsplit=1 以后这行可以删。
+    config.addinivalue_line("filterwarnings", f"ignore:{_MAXSPLIT_MSG}:DeprecationWarning:{_MAXSPLIT_MODULE}")
 
 
 # CI 没装 hermes-agent → 跳 test_patches_present.py (它必须 hermes module)

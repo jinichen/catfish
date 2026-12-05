@@ -14,7 +14,36 @@ import time
 
 import pytest
 
-hermes_state = pytest.importorskip("hermes_state")
+try:  # 0.23.3+: 会话库走 persistence_assembly
+    from persistence_assembly import open_persistence, profile_scope
+except ImportError:  # 0.23.2: 只有 hermes_state.SessionDB
+    open_persistence = None
+    hermes_state = pytest.importorskip("hermes_state")
+
+
+class _Store:
+    """新版会话库的薄包装, 给下面的测试同一套 create_session / append_message 写法。
+
+    12/06: 原来一律用 ``hermes_state.SessionDB``, 新版里它是兼容外壳, 每次都报
+    「SessionDB is deprecated and is removed in v0.27.0」。直接用新接口: 警告没了, v0.27
+    删掉 SessionDB 后这几条测试也不会跟着坏。写消息走 ``store.messages.append``, 正是 P40
+    在新版上挂补丁的地方 (SQLiteMessageRepository.append)。"""
+
+    def __init__(self, persistence):
+        self._p = persistence
+        self._store = persistence
+
+    def create_session(self, session_id, source):
+        from persistence.conversation.sessions import NewSession
+        return self._p.sessions.create(NewSession(session_id=session_id, source=source))
+
+    def append_message(self, session_id, role, content, timestamp=None):
+        from persistence.conversation.messages import NewMessage
+        return self._p.messages.append(
+            session_id, NewMessage.from_live({"role": role, "content": content, "timestamp": timestamp}))
+
+    def close(self):
+        self._p.close()
 
 
 @pytest.fixture()
@@ -22,7 +51,10 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hh"))
     monkeypatch.setenv("HERMES_STATE_DB_GUARD_BYPASS", "1")
     (tmp_path / "hh").mkdir()
-    d = hermes_state.SessionDB(db_path=tmp_path / "state.db")
+    if open_persistence is not None:
+        d = _Store(open_persistence(profile_scope(home=tmp_path), eager=True))
+    else:
+        d = hermes_state.SessionDB(db_path=tmp_path / "state.db")
     yield d, tmp_path / "state.db"
     d.close()
 

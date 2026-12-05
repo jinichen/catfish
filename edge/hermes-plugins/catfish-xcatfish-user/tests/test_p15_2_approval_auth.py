@@ -45,6 +45,7 @@ import os
 import re
 import sys
 import types
+import warnings
 from pathlib import Path
 
 import pytest
@@ -125,7 +126,12 @@ def _post(mw, path: str, *, headers=None, adapter=..., body: str = '{"choice": "
         app = web.Application(middlewares=[mw])
         app.router.add_route("*", "/{tail:.*}", _tail)
         if adapter is not ...:
-            app["api_server_adapter"] = adapter
+            # 12/06: 照 hermes 的样子用字符串键 (api_server.py:3935 `self._app["api_server_adapter"] = self`),
+            # 插件就是按这个键读的。aiohttp 会提示改用 web.AppKey —— 那是 hermes 上游的事, 这里换成
+            # AppKey 反而测不到真实情况, 所以只在这一行把这条提示压掉。
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", web.NotAppKeyWarning)
+                app["api_server_adapter"] = adapter
         client = TestClient(TestServer(app))
         await client.start_server()
         try:

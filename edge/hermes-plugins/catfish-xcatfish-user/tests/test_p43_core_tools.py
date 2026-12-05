@@ -77,11 +77,13 @@ def test_prefix_matches_hermes_convention_if_hermes_present():
     hermes 没装就跳过 —— 这条是"能验就验", 不是硬依赖。
     """
     tools_dir = Path.home() / ".hermes/hermes-agent/tools"
-    if not (tools_dir / "mcp_tool.py").exists():
+    # 12/06: 原来判断的是 tools/mcp_tool.py 在不在。v0.22 拆成 mcp_tool_*.py, 后来前缀又搬进
+    # tools/mcp/schema.py —— 老文件没了, 这条就一直「本机没有 hermes 源码」静默跳过, 从没真比对过。
+    # 现在只在 tools/ 整个不存在时跳过; 有 hermes 却找不到前缀, 就该红。
+    if not tools_dir.is_dir():
         pytest.skip("本机没有 hermes-agent 源码")
-    # v0.22 把 mcp_tool.py 拆成了 mcp_tool_*.py (前缀在 mcp_tool_schema.py), 一起读
-    src = "\n".join(f.read_text(encoding="utf-8", errors="replace")
-                    for f in sorted(tools_dir.glob("mcp_tool*.py")))
+    files = sorted(tools_dir.glob("mcp_tool*.py")) + sorted((tools_dir / "mcp").glob("*.py"))
+    src = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in files)
     m = re.search(r'MCP_TOOL_NAME_PREFIX\s*=\s*"([^"]+)"', src)
     assert m, "hermes 里找不到 MCP_TOOL_NAME_PREFIX —— 上游可能改了命名机制"
     assert pct._MCP_PREFIX.startswith(m.group(1)), (
