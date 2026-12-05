@@ -10,57 +10,33 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { config } from "../../lib/env";
 import { toolBridgeCallTool } from "../../lib/tauri";
-import { sharedCheckLast, sharedCheckRun, type SharedCheckResult, type SharedItem } from "../../lib/tauri_shared";
+import { ackShared, fingerprint, reloadShared, setSharedResult, useSharedCheck } from "../../lib/sharedCheckStore";
+import { sharedCheckRun, type SharedItem } from "../../lib/tauri_shared";
 import { useUIStore } from "../../store/ui";
 import { toolResultError } from "../Dashboard/wikiHubStatus";
 
-const ACK_KEY = "catfish.sharedCheck.ack";
 const KIND: Record<SharedItem["kind"], string> = { skill: "技能", expert: "专家", wiki: "知识页" };
-
-function fingerprint(r: SharedCheckResult): string {
-  const part = (xs: SharedItem[] | undefined, tag: string) =>
-    (xs ?? []).map((x) => `${tag}:${x.kind}:${x.key}:${x.status}:${x.latest_version ?? ""}`);
-  return [...part(r.updates, "u"), ...part(r.withdrawn, "w"), ...part(r.hidden, "h")].sort().join("|");
-}
-
-function readAck(): string {
-  try {
-    return localStorage.getItem(ACK_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeAck(v: string) {
-  try {
-    localStorage.setItem(ACK_KEY, v);
-  } catch {
-    /* 存不了就只收起这一次 */
-  }
-}
 
 function who(by: string | null | undefined): string {
   return by ? ` (${by})` : "";
 }
 
 export default function SharedContentStrip() {
-  const [res, setRes] = useState<SharedCheckResult | null>(null);
+  // 12/05: 结果和「知道了」放进 sharedCheckStore, 左侧导航「早安」的小红点跟这条用同一份
+  const { result: res, ack } = useSharedCheck();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [ack, setAck] = useState(readAck);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
 
   useEffect(() => {
-    let alive = true;
-    sharedCheckLast().then((r) => { if (alive) setRes(r); }).catch(() => undefined);
-    return () => { alive = false; };
+    void reloadShared();
   }, []);
 
   const recheck = useCallback(async () => {
     setBusy("check");
     try {
-      setRes(await sharedCheckRun());
+      setSharedResult(await sharedCheckRun());
     } catch (e) {
       setMsg(`没查成: ${String(e)}`);
     } finally {
@@ -86,7 +62,7 @@ export default function SharedContentStrip() {
         return;
       }
       setMsg(`${it.title} 已更新`);
-      setRes(await sharedCheckRun());
+      setSharedResult(await sharedCheckRun());
     } catch (e) {
       setMsg(`${it.title} 没更新成: ${String(e)}`);
     } finally {
@@ -113,7 +89,7 @@ export default function SharedContentStrip() {
         <button type="button" className="chat-composer__secondary-button" onClick={() => void recheck()} disabled={busy !== null}>
           {busy === "check" ? "查询中…" : "现在查"}
         </button>
-        <button type="button" className="chat-composer__secondary-button" onClick={() => { writeAck(fp); setAck(fp); }}>知道了</button>
+        <button type="button" className="chat-composer__secondary-button" onClick={() => ackShared(fp)}>知道了</button>
       </div>
       {open && (
         <ul className="shared-strip__list">
