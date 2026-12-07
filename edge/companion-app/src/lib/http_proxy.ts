@@ -194,6 +194,15 @@ export async function httpProxy(url: string, init?: RequestInit): Promise<Respon
   return new Response(resp.body, respInit);
 }
 
+/** 调一次 Tauri unlisten, 同步抛的和 async reject 的都接住 (见 httpProxyStream 的 cleanup)。 */
+function safeUnlisten(f: UnlistenFn): void {
+  try {
+    void Promise.resolve(f() as unknown).catch(() => {});
+  } catch {
+    /* 已经注销过 */
+  }
+}
+
 /** SSE 流式 fetch. 用于 /v1/chat/completions. 返 Response, body 是 ReadableStream. */
 export async function httpProxyStream(url: string, init?: RequestInit): Promise<Response> {
   const requestId = crypto.randomUUID();
@@ -203,10 +212,15 @@ export async function httpProxyStream(url: string, init?: RequestInit): Promise<
   let unlistenDone: UnlistenFn | undefined;
   let unlistenError: UnlistenFn | undefined;
 
+  // 12/07 林舟截图「后台操作没成功 … evaluating 'listeners[eventId].handlerId'」:
+  // cleanup 会被调好几次 —— done/error 事件里调一次, 读完后 chat.ts abort → cancel()
+  // 再调一次。Tauri 的 unlisten **不能重复调**: 第二次在它注入的 unregisterListener 里
+  // 取 listeners[eventId].handlerId 直接抛, 又是 async 里抛的, 变成没人接的 rejection,
+  // 右下角就弹错。所以每个 unlisten 只调一次: 调之前先把引用清掉, 返回的 promise 也接住。
   const cleanup = () => {
-    unlistenChunk?.();
-    unlistenDone?.();
-    unlistenError?.();
+    const fns = [unlistenChunk, unlistenDone, unlistenError];
+    unlistenChunk = unlistenDone = unlistenError = undefined;
+    for (const f of fns) if (f) safeUnlisten(f);
   };
 
   // 先 setup listener, 后 invoke — 防漏 chunk.
@@ -217,7 +231,7 @@ export async function httpProxyStream(url: string, init?: RequestInit): Promise<
     listen<string>(`http_proxy_error_${requestId}`, () => {}),
   ]);
   // 立即 unregister 占位 — 真 handler 在 ReadableStream start 里 register.
-  listenersReady.then((fns) => fns.forEach((f) => f()));
+  listenersReady.then((fns) => fns.forEach(safeUnlisten), () => {});
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
