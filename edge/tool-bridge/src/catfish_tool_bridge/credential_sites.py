@@ -152,6 +152,31 @@ def ref_for_url(url: str) -> str | None:
     return str(hits[0]["reference"]).strip()
 
 
+def _entry_for_url(url: str) -> dict[str, Any] | None:
+    """当前页命中的那条凭据 (多条取 createdAt 最新, 跟 ref_for_url 同一个规则)。"""
+    host = host_of(url)
+    if not host:
+        return None
+    hits = [e for e in _load() if host in sites_of(e)]
+    if not hits:
+        return None
+    hits.sort(key=lambda e: str(e.get("createdAt") or e.get("created_at") or ""), reverse=True)
+    return hits[0]
+
+
+def username_for_url(url: str) -> tuple[bool, str]:
+    """当前页存的登录用户名 (12/07)。返 (这个站点有没有凭据, 用户名)。
+
+    用户名**不是机密** —— 它本来就以明文填进登录框、出现在对话里, 跟密码不同,
+    所以直接存在索引里 (Companion 「登录密码」里填), 这里直接读出来用。
+    分成两个值是因为"站点都没存过"和"存了密码没填用户名"要给员工不同的话。
+    """
+    e = _entry_for_url(url)
+    if e is None:
+        return False, ""
+    return True, str(e.get("username") or "").strip()
+
+
 def known_sites() -> list[str]:
     """本机存过密码的所有 hostname —— 给"这个站点没存过"的提示用。"""
     out: list[str] = []

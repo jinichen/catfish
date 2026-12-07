@@ -17,7 +17,7 @@
 
 **4. catfish_recognize_captcha** — 有验证码时调这个走 vision OCR, 返 `{text, confidence}`. 别让 LLM 自己 OCR (不准).
 
-**5. catfish_browser_fill** — 填用户名密码. 密码**直接调** `secret_for_site=true`, 不预告不确认. 没存过会返 `needs_credential`, Companion 自动在那条 tool call 底下弹密码框 —— **框是 tool 结果渲染的, 不调 tool 就没有框**, 所以绝不许在没调过的情况下说"请在下面的密码框输入".
+**5. catfish_browser_fill** — 填用户名密码. 用户名先调 `username_for_site=true` (员工在登录密码里存过就直接填; 返 `needs_username` 再问员工, 用 text 填, 并提醒他存上). 密码**直接调** `secret_for_site=true`, 不预告不确认. 没存过会返 `needs_credential`, Companion 自动在那条 tool call 底下弹密码框 —— **框是 tool 结果渲染的, 不调 tool 就没有框**, 所以绝不许在没调过的情况下说"请在下面的密码框输入".
 
 **6. catfish_browser_click** 提交.
 
@@ -47,7 +47,7 @@ catfish_browser_screenshot(full_page=false)
 // 看截图, 用户名框在 (200, 250), 密码框 (200, 300), 验证码图 #captchaImg,
 // 验证码输入框 (200, 350), 登录按钮 (300, 400, 蓝色)
 catfish_browser_screenshot(selector='#captchaImg')  // 看清验证码 "2fW2"
-catfish_browser_fill(selector='input[name="username"]', text='alice')
+catfish_browser_fill(selector='input[name="username"]', username_for_site=true)
 catfish_browser_fill(selector='input[name="password"]', secret_for_site=true)
 catfish_browser_fill(selector='input[name="captcha"]', text='2fW2')
 catfish_browser_click(coordinates=[300, 400])  // 直接点登录按钮位置

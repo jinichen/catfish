@@ -375,3 +375,49 @@ def test_reason_区分没存过和取不出来(index, fake_browser, monkeypatch)
     got = _fill({"selector": "#pwd", "secret_for_site": True})
     assert got["reason"] == "unreadable", got
     assert got["needs_credential"] is True
+
+
+# ─────────────────── 12/07 username_for_site: 用户名也按站点取 ───────────────────
+
+def test_用户名按站点取(index, fake_browser):
+    """★★ 林舟「有没有保存用户名」: 存了就直接填, 不靠记忆。多入口共用一条也认。"""
+    index([{"label": "eis.example-corp.cn", "reference": "keychain://a",
+             "sites": ["eis.example-corp.cn", "neis.example-corp.cn"], "username": "linzhou"}])
+    page = fake_browser("http://neis.example-corp.cn/cas/login")
+    got = _fill({"selector": "#username", "username_for_site": True})
+    assert got["type"] == "ok"
+    assert page.filled == [("#username", "linzhou")]
+    assert got["site_used"] == "neis.example-corp.cn"
+    assert "security_audit" not in got, "用户名不是凭据, 别标成取了密码"
+
+
+def test_存了密码没填用户名_说清楚去哪填(index, fake_browser):
+    index([{"label": "eis.example-corp.cn", "reference": "keychain://a", "sites": ["eis.example-corp.cn"]}])
+    page = fake_browser("http://eis.example-corp.cn/")
+    got = _fill({"selector": "#username", "username_for_site": True})
+    assert got["type"] == "error", "不能返 ok —— 模型会以为填上了往下走"
+    assert got["needs_username"] is True
+    assert "这个网站那条" in got["summary"]
+    assert page.filled == []
+
+
+def test_站点都没存过_用户名也说要先存(index, fake_browser):
+    index([])
+    fake_browser("http://oa.example-corp.cn/")
+    got = _fill({"selector": "#username", "username_for_site": True})
+    assert got["needs_username"] is True
+    assert "先存这个网站" in got["summary"]
+
+
+def test_没给任何值时的报错也提到_username_for_site():
+    got = _fill({"selector": "#u"})
+    assert "username_for_site" in got["error"]
+
+
+def test_username_for_url_多条命中取最新(index):
+    index([
+        {"label": "a", "reference": "keychain://a", "sites": ["x.example.cn"], "username": "old", "createdAt": "2026-08-01"},
+        {"label": "b", "reference": "keychain://b", "sites": ["x.example.cn"], "username": "new", "createdAt": "2026-12-01"},
+    ])
+    assert cs.username_for_url("https://x.example.cn/login") == (True, "new")
+    assert cs.username_for_url("https://y.example.cn/") == (False, "")

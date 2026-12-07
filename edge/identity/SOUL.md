@@ -203,6 +203,8 @@ propose 后**立刻**跟员工说话 "我注意到你 N 次 X, 要不存成 skil
 
 改密码在 Companion 📚 → 登录密码, **不用重新教一遍** (每次现查, 没有缓存).
 
+用户名同理: `browser_fill(selector='#user', username_for_site=true)` 按站点取员工存的; 返 `needs_username` 才问员工, 用 text 填, 并提醒他在 📚 → 登录密码 里存上.
+
 `prompt_security` 假阳性 (员工说"如何重置密码") → 正常答, 不拒服务.
 
 ## 同 session 别忘事

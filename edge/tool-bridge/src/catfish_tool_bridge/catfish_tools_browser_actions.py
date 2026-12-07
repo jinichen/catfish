@@ -354,6 +354,9 @@ def _browser_fill_impl(args: Dict[str, Any]) -> Dict[str, Any]:
     # 两个都给时以 secret_ref 优先 —— 显式写死的意图更强, 而且冻结的老 skill
     # 全走那条, 不能被这条抢掉。
     secret_for_site = bool(args.get("secret_for_site"))
+    # 12/07: 用户名也按站点取 —— 员工在 Companion 「登录密码」里给这条填过用户名,
+    # 就不用靠记忆或者猜 (林舟问「有没有保存用户名」)。用户名不是机密, 不走凭据库。
+    username_for_site = bool(args.get("username_for_site")) and not secret_for_site and not secret_ref
 
     if not selector:
         return {"type": "error", "error": "selector 必填"}
@@ -361,10 +364,13 @@ def _browser_fill_impl(args: Dict[str, Any]) -> Dict[str, Any]:
     # 三选一. 都没给 → error。
     # secret_for_site 要等拿到 page 才知道站点, 所以它在这儿是"合法的空手" ——
     # 真正的取值在下面 _connect_playwright_browser 之后。
-    if not secret_for_site and not secret_ref and (text is None or text == ""):
+    if not secret_for_site and not secret_ref and not username_for_site and (text is None or text == ""):
         return {
             "type": "error",
-            "error": "必须给 'text' / 'secret_ref' / 'secret_for_site' 之一. 密码场景用 secret_for_site",
+            "error": (
+                "必须给 'text' / 'secret_ref' / 'secret_for_site' / 'username_for_site' 之一. "
+                "密码场景用 secret_for_site, 用户名用 username_for_site"
+            ),
         }
 
     timeout_ms = int(float(args.get("timeout_seconds") or 10.0) * 1000)
@@ -381,7 +387,9 @@ def _browser_fill_impl(args: Dict[str, Any]) -> Dict[str, Any]:
     # 解析 secret_ref (如果有), 拿到真实密码值
     actual_text: str
     used_secret_ref = False
-    if secret_for_site and not secret_ref:
+    if username_for_site:
+        actual_text = ""  # 同 secret_for_site: 站点要等 page 才知道
+    elif secret_for_site and not secret_ref:
         # 站点要等 page 才知道 —— 真正的解析挪到下面拿到 page 之后。
         # 这里只占位, 别让后面的 text 校验把它当成"没给值"。
         actual_text = ""
@@ -424,7 +432,29 @@ def _browser_fill_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                 return {"type": "error", "error": str(e)}
 
             used_site_ref = ""
-            if secret_for_site and not secret_ref:
+            used_site_username = ""
+            if username_for_site:
+                from . import credential_sites  # noqa: PLC0415
+                page_url = page.url or ""
+                site = credential_sites.host_of(page_url)
+                has_entry, username = credential_sites.username_for_url(page_url)
+                if not username:
+                    # 跟 needs_credential 一样用 type=error: 别让模型以为填上了往下走。
+                    where = "「登录密码」里这个网站那条" if has_entry else "「登录密码」里先存这个网站"
+                    return {
+                        "type": "error",
+                        "error": f"{site or page_url} 没存登录用户名",
+                        "needs_username": True,
+                        "site": site,
+                        "selector": selector,
+                        "summary": (
+                            f"⚠ {site or '当前页'} 没存用户名. 问员工用户名后用 text 填, "
+                            f"并提醒他以后在 📚 → {where}填上用户名, 下次就不用问了."
+                        ),
+                    }
+                actual_text = username
+                used_site_username = site
+            elif secret_for_site and not secret_ref:
                 # ★ 只有到这儿才知道站点 —— 所以这段必须在 page 之后, 不能跟上面
                 #   那段 secret_ref 解析并在一起。
                 from . import credential_sites  # noqa: PLC0415
@@ -482,7 +512,10 @@ def _browser_fill_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                 # 标 audit:
                 #   - 用了 secret_ref → "credential_via_secret_ref" (好的实践)
                 #   - 直接 text + 是密码字段 → "credential_field_filled" (不好的实践, 提醒)
-                if used_site_ref:
+                if used_site_username:
+                    result["site_used"] = used_site_username
+                    result["summary"] += f" (按站点 {used_site_username} 取的已存用户名)"
+                elif used_site_ref:
                     # ⚠ 这里**故意不回 ref**。回了模型就学会下次直接传
                     #   secret_ref='keychain://…', 那就退回老路 —— 一个人工搬运的
                     #   字符串, 会被 _infer_params 焊进冻结的 script.py, 改密码就失联。

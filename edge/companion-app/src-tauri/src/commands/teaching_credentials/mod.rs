@@ -123,6 +123,8 @@ pub fn teaching_credential_save(
     label: String,
     password: String,
     sites: Option<Vec<String>>,
+    // 12/07: 顺手带上用户名。None / 空 = 这次没提, 存过的原样留着 (跟 sites 一个语义)。
+    username: Option<String>,
 ) -> Result<String, String> {
     // 归一化一次, 后面 service / 索引都用它 —— 8/17 之前索引存的是**原样**,
     // 于是"名字本身是引用串"那条会一直留在列表里, 点一下又填回输入框, 再存
@@ -194,6 +196,7 @@ pub fn teaching_credential_save(
             reference: reference.clone(),
             created_at: chrono::Utc::now().to_rfc3339(),
             sites,
+            username: normalize_username(username.as_deref().unwrap_or(""))?,
         },
     )) {
         log::warn!("凭据已存入系统凭据库, 但标签索引没写成: {e}");
@@ -227,6 +230,35 @@ pub fn teaching_credential_add_site(label: String, site: String) -> Result<Vec<S
     let out = items[idx].sites.clone();
     write_index(&items)?;
     Ok(out)
+}
+
+/// 用户名: 去掉首尾空白; 不许换行 (要原样填进登录框, 换行会被当成回车提交)。
+/// 长度给个宽上限, 防手误粘进一大段。
+fn normalize_username(raw: &str) -> Result<String, String> {
+    let u = raw.trim();
+    if u.contains(['\n', '\r']) {
+        return Err("用户名里不能有换行".to_string());
+    }
+    if u.chars().count() > 128 {
+        return Err("用户名太长了 (超过 128 个字)".to_string());
+    }
+    Ok(u.to_string())
+}
+
+/// 改一条凭据的登录用户名 (12/07)。空串 = 清掉。
+///
+/// **不碰密码** —— 用户名不是机密, 只进索引文件, 不进系统凭据库。
+#[tauri::command]
+pub fn teaching_credential_set_username(label: String, username: String) -> Result<(), String> {
+    let name = normalize_label(&label)?;
+    let username = normalize_username(&username)?;
+    let mut items = read_index();
+    let idx = items
+        .iter()
+        .position(|i| i.label == name)
+        .ok_or_else(|| format!("没有名为「{name}」的凭据 —— 先存一条再填用户名"))?;
+    items[idx].username = username;
+    write_index(&items)
 }
 
 /// 列出本机记过的标签。**不校验凭据库里是否还在** —— 见文件头。

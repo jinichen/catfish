@@ -217,13 +217,15 @@ def _emit_step(
         #
         # 顺序跟运行时一致: secret_ref 优先 (_browser_fill_impl 也是这么判的),
         # 免得凝固出来的行为跟教学时不一样。
-        if args.get("secret_for_site"):
-            return [
-                f'        last_step = "fill_secret_for_site:{selector}"',
-                f'        _r = _call("catfish_browser_fill", {{"selector": {_quote_str(selector)}, "secret_for_site": True}})',
-                '        if not _r.get("ok"):',
-                '            raise _SkillStepFailure("fill_secret_for_site", _r.get("error", "fill 失败"))',
-            ], prev_captcha_result
+        # 12/07: 用户名 (username_for_site) 同理 —— 什么都不焊, 运行时按当前页现查。
+        for flag in ("secret_for_site", "username_for_site"):
+            if args.get(flag):
+                return [
+                    f'        last_step = "fill_{flag}:{selector}"',
+                    f'        _r = _call("catfish_browser_fill", {{"selector": {_quote_str(selector)}, "{flag}": True}})',
+                    '        if not _r.get("ok"):',
+                    f'            raise _SkillStepFailure("fill_{flag}", _r.get("error", "fill 失败"))',
+                ], prev_captcha_result
         # 明文密码 — 拒绝
         if _looks_like_password(args):
             return [
@@ -411,6 +413,10 @@ def _infer_params(trace: list[dict]) -> list[tuple[str, str, str]]:
             # 这个分支只是把它从下面的 username 启发里摘出去 —— 密码框的 fill
             # 不该被当成"第一个非密码 fill"去当 username 用。
             pass
+        elif args.get("username_for_site"):
+            # 12/07: 用户名也按站点现查 —— 不产生 username 参数, 理由同上。
+            # 标成已有, 免得后面别的明文 fill 被当成用户名抽成参数。
+            has_username = True
         elif not has_username:
             sel = (args.get("selector") or "").lower()
             text = args.get("text", "")

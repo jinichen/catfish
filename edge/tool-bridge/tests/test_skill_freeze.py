@@ -542,3 +542,16 @@ def test_只有嵌套skill的教学_出工作流草稿():
     skill_freeze.teach_end({})
     r = skill_freeze.freeze_skill({"name": "only-nested", "namespace": "personal"})
     assert r.get("kind") == "workflow" and r.get("draft") == "only-nested"
+
+
+# ─── 12/07: username_for_site —— 跟 secret_for_site 一样什么都不焊 ──────────
+
+def test_username_for_site_不焊用户名也不造参数():
+    """★★ 学会的登录技能里, 用户名那一步要按当天页面现查, 不能焊成当天的值。"""
+    r, src = _freeze_one_fill("site-user", {"selector": "#user", "username_for_site": True})
+    names = [p["name"] for p in r["params"]]
+    assert "username" not in names, f"不该造 username 参数: {r['params']}"
+    fill_lines = [ln for ln in src.splitlines() if '_call("catfish_browser_fill"' in ln]
+    assert len(fill_lines) == 1, fill_lines
+    assert '"username_for_site": True' in fill_lines[0], fill_lines[0]
+    assert "example-corp" not in fill_lines[0]

@@ -50,6 +50,7 @@ function sendToChat(text: string) {
 
 export default function InlineCredentialPrompt({ req }: { req: CredentialRequest }) {
   const [password, setPassword] = useState("");
+  const [username, setUsername] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -74,6 +75,7 @@ export default function InlineCredentialPrompt({ req }: { req: CredentialRequest
   const finish = (msg: string) => {
     setDone(msg);
     setPassword("");
+    setUsername("");
     sendToChat(retryPrompt(req.site));
   };
 
@@ -83,7 +85,8 @@ export default function InlineCredentialPrompt({ req }: { req: CredentialRequest
     try {
       // label 用 hostname 本身。让员工另起一个名字，就又多了一个只有他知道
       // 的映射 —— 8/17 那串套娃引用正是从"名字"这个自由字段长出来的。
-      await saveTeachingCredential(req.site, password, [req.site]);
+      // 用户名选填; 空就不传, 存过的原样留着。
+      await saveTeachingCredential(req.site, password, [req.site], username.trim() || undefined);
       finish(`已保存 ${req.site} 的密码`);
     } catch (e) {
       setError(String(e));
@@ -176,6 +179,15 @@ export default function InlineCredentialPrompt({ req }: { req: CredentialRequest
       )}
       {req.pageTitle && <div style={hintStyle}>当前页：{req.pageTitle}</div>}
 
+      {/* 12/07: 顺手存上用户名, 小鲶下次登录按站点取, 不用再问 (选填)。 */}
+      <input
+        value={username}
+        onChange={(e) => setUsername(e.target.value)}
+        placeholder={`${req.site} 的用户名（选填）`}
+        aria-label="登录用户名"
+        autoComplete="off"
+        style={inputStyle}
+      />
       <div style={rowStyle}>
         <input
           type="password"

@@ -182,10 +182,9 @@ BROWSER_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "catfish_browser_fill",
         "description": (
-            "往输入框 (input / textarea / contenteditable) 填文字, 自动清空原值, 无需先 click。"
-            "text 是明文, 只填用户名 / 邮箱 / 普通内容。填密码一律 secret_for_site=true, "
-            "密码不进对话; 返回 needs_credential 表示该站还没存密码, 请员工存一次后重调。"
-            "绝不把密码写进 text。"
+            "往输入框填文字 (自动清空原值)。text 只放明文; 用户名 username_for_site=true, "
+            "密码一律 secret_for_site=true, 都按当前站点取本机存的。"
+            "返回 needs_credential / needs_username → 请员工在「登录密码」存好后重调。"
         ),
         "input_schema": {
             "type": "object",
@@ -200,11 +199,15 @@ BROWSER_TOOLS: List[Dict[str, Any]] = [
                 },
                 "secret_for_site": {
                     "type": "boolean",
-                    "description": "填密码用: 按当前站点取本机存的密码",
+                    "description": "按当前站点取本机存的密码",
+                },
+                "username_for_site": {
+                    "type": "boolean",
+                    "description": "按当前站点取本机存的用户名",
                 },
                 "secret_ref": {
                     "type": "string",
-                    "description": "旧写法 (keychain://… / env://…), 仅已冻结 skill 用",
+                    "description": "旧写法, 仅已冻结 skill 用",
                 },
                 "timeout_seconds": {
                     "type": "number",

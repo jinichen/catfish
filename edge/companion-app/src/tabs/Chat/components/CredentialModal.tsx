@@ -36,6 +36,7 @@ import {
   deleteTeachingCredential,
   listTeachingCredentials,
   saveTeachingCredential,
+  setTeachingCredentialUsername,
   type TeachingCredential,
 } from "../../../lib/tauri";
 
@@ -46,6 +47,9 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
   /** 正在改哪条的密码 (label)。空 = 没在改。 */
   const [editing, setEditing] = useState("");
   const [password, setPassword] = useState("");
+  /** 正在改哪条的用户名 (label)。 */
+  const [editingUser, setEditingUser] = useState("");
+  const [username, setUsername] = useState("");
   /** 正在给哪条加入口 (label)。 */
   const [addingTo, setAddingTo] = useState("");
   const [newSite, setNewSite] = useState("");
@@ -53,6 +57,7 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
   /** 新增一条 */
   const [newHost, setNewHost] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [newUsername, setNewUsername] = useState("");
   /** 搜索 —— 存多了 (12/07 林舟问「密码很多呢」) 才出现, 见 SEARCH_FROM。 */
   const [query, setQuery] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -82,8 +87,10 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
       await fn();
       await refresh();
       setEditing("");
+      setEditingUser("");
       setAddingTo("");
       setPassword("");
+      setUsername("");
       setNewSite("");
     } catch (e) {
       // 失败**不收起** —— 错误信息 (例如"neis.example-corp.cn 已经归「EIS」管了")
@@ -99,7 +106,7 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
   // 挂到 document.body 上, 跟外面那层的样式彻底脱钩。
   const q = query.trim().toLowerCase();
   const shown = q
-    ? saved.filter((c) => [c.label, ...(c.sites ?? [])].some((t) => t.toLowerCase().includes(q)))
+    ? saved.filter((c) => [c.label, c.username ?? "", ...(c.sites ?? [])].some((t) => t.toLowerCase().includes(q)))
     : saved;
 
   return createPortal(
@@ -140,11 +147,19 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
               <div style={cardHeadStyle}>
                 <span style={labelStyle} title={c.reference}>{c.label}</span>
                 <button type="button" style={miniBtnStyle} disabled={busy}
-                  onClick={() => { setEditing(editing === c.label ? "" : c.label); setAddingTo(""); }}>
+                  onClick={() => {
+                    setEditingUser(editingUser === c.label ? "" : c.label);
+                    setUsername(c.username ?? "");
+                    setEditing(""); setAddingTo("");
+                  }}>
+                  用户名
+                </button>
+                <button type="button" style={miniBtnStyle} disabled={busy}
+                  onClick={() => { setEditing(editing === c.label ? "" : c.label); setAddingTo(""); setEditingUser(""); }}>
                   改密码
                 </button>
                 <button type="button" style={miniBtnStyle} disabled={busy}
-                  onClick={() => { setAddingTo(addingTo === c.label ? "" : c.label); setEditing(""); }}>
+                  onClick={() => { setAddingTo(addingTo === c.label ? "" : c.label); setEditing(""); setEditingUser(""); }}>
                   加入口
                 </button>
                 <button type="button" style={miniBtnStyle}
@@ -164,6 +179,12 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
                   <button type="button" style={miniBtnStyle}
                     onClick={() => setPendingDelete(c.label)}>删除</button>
                 )}
+              </div>
+
+              {/* 12/07: 用户名不是机密, 直接显示。小鲶登录时按站点取它。 */}
+              <div style={{ ...hintStyle, fontSize: 12 }}>
+                {c.username ? <>用户名：<span style={{ color: "var(--catfish-text)" }}>{c.username}</span></>
+                  : "没存用户名 —— 点「用户名」填上, 小鲶登录时就不用问你"}
               </div>
 
               {/* 这条管哪些网站 —— 教学时按这个匹配当前页。 */}
@@ -196,6 +217,24 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
                 </div>
               )}
 
+              {editingUser === c.label && (
+                <div style={rowStyle}>
+                  <input value={username} autoFocus placeholder="登录用户名 / 工号 / 邮箱（清空 = 删掉）"
+                    aria-label="登录用户名" autoComplete="off"
+                    onChange={(e) => setUsername(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !busy) {
+                        void run(async () => { await setTeachingCredentialUsername(c.label, username); });
+                      }
+                    }}
+                    style={inputStyle} />
+                  <button type="button" disabled={busy || username.trim() === (c.username ?? "")} style={primaryBtnStyle}
+                    onClick={() => void run(async () => { await setTeachingCredentialUsername(c.label, username); })}>
+                    保存
+                  </button>
+                </div>
+              )}
+
               {addingTo === c.label && (
                 <div style={rowStyle}>
                   <input value={newSite} autoFocus placeholder="例：oa.example.com"
@@ -224,6 +263,8 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
             <input value={newHost} placeholder="网站，例：oa.example.com"
               onChange={(e) => setNewHost(e.target.value)} style={inputStyle} />
+            <input value={newUsername} placeholder="用户名（选填）" autoComplete="off" aria-label="新增的登录用户名"
+              onChange={(e) => setNewUsername(e.target.value)} style={inputStyle} />
             <input type="password" value={newPassword} placeholder="密码" autoComplete="off"
               onChange={(e) => setNewPassword(e.target.value)} style={inputStyle} />
             <button type="button" disabled={busy || !newHost.trim() || !newPassword}
@@ -231,9 +272,10 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
               onClick={() => void run(async () => {
                 const host = newHost.trim();
                 // label 用 hostname 本身，跟教学时就地存的那条保持一致。
-                await saveTeachingCredential(host, newPassword, [host]);
+                await saveTeachingCredential(host, newPassword, [host], newUsername);
                 setNewHost("");
                 setNewPassword("");
+                setNewUsername("");
               })}>
               保存到系统凭据库
             </button>

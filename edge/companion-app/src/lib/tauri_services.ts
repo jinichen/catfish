@@ -76,7 +76,13 @@ export const saveTeachingCredential = (
   label: string,
   password: string,
   sites?: string[],
-) => rawInvoke<string>("teaching_credential_save", { label, password, sites });
+  /** 不传 / 空 = 这次没提, 存过的用户名原样留着。 */
+  username?: string,
+) => rawInvoke<string>("teaching_credential_save", { label, password, sites, username });
+
+/** 改一条凭据的登录用户名 (12/07)。空串 = 清掉。用户名不是机密, 只进索引文件。 */
+export const setTeachingCredentialUsername = (label: string, username: string) =>
+  rawInvoke<void>("teaching_credential_set_username", { label, username });
 
 /** 给已有凭据再挂一个网站 —— 多入口共用一个密码走这条，不用重输密码。
  *
@@ -101,6 +107,8 @@ export interface TeachingCredential {
    *  老数据里没这个字段（Rust 侧 `skip_serializing_if`，空的就不写进文件），
    *  所以这里是可选的。空 = 不参与按站点查找。 */
   sites?: string[];
+  /** 登录用户名 (12/07)。小鲶登录时按站点取 (username_for_site)。没存 = 缺省。 */
+  username?: string;
 }
 
 export const listTeachingCredentials = () =>
