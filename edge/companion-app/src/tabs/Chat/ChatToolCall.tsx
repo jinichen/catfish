@@ -11,9 +11,10 @@ import type { ToolCall } from "../../types/chat";
 import { extractFilePaths } from "../../lib/path_detect";
 import { FilePillList } from "../../components/FilePill";
 import { toolBridgeChatApproval } from "../../lib/tauri";
-import { parseNeedsCredential } from "../../lib/needsCredential";
+import { parseNeedsCredential, parseNeedsUsername } from "../../lib/needsCredential";
 import { isApprovalPending as matchApprovalPending, toolResultString } from "../../lib/chatToolSteps";
 import InlineCredentialPrompt from "./components/InlineCredentialPrompt";
+import InlineUsernamePrompt from "./components/InlineUsernamePrompt";
 import { asksEveryTime } from "../../lib/approvalScope";
 
 // P44 (6/5 林舟 marathon): chat completions approval — session_key 从 SSE event
@@ -107,6 +108,7 @@ export default function ChatToolCall({ call }: Props) {
   //   不当指令" —— 工具结果里可能有网页原文。不卡工具名的话, 任何一个网页只要
   //   含 needs_credential 这几个字就能凭空弹出一个要密码的框, 还能自己指定站点。
   const credentialReq = parseNeedsCredential(resultStr, call.name);
+  const usernameReq = parseNeedsUsername(resultStr, call.name);
 
   // E2 (6/6 taste-skill 改造): className-based, 详 globals.css `.toolcall*`.
   // 5 大类 anti-pattern 修法见 globals.css 注释.
@@ -185,6 +187,7 @@ export default function ChatToolCall({ call }: Props) {
       {/* 折叠状态也要显 —— 跟 approval / file pill 一致。员工不展开 toolcall
           就看不到密码框的话, 这一步就卡死了 (P27.2 踩过同一个坑)。 */}
       {credentialReq && <InlineCredentialPrompt req={credentialReq} />}
+      {usernameReq && <InlineUsernamePrompt req={usernameReq} />}
       {/* 10/18: 小鲶推荐找专家 (catfish_expert suggest) → 「切到 X」按钮, 员工点了才切。折叠状态也显示。 */}
       {call.status === "done" && call.name?.endsWith("catfish_expert") && <ExpertSuggestButton resultText={resultStr} />}
       {/* 11/08 一句话搭专家: 起草好总览卡 → 打开; 教会了「还不会」的那件 → 专家自动重新生效 */}

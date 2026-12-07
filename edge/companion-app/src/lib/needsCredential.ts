@@ -124,6 +124,49 @@ export function parseNeedsCredential(
   result: unknown,
   toolName: string,
 ): CredentialRequest | null {
+  const o = _peelFlagged(result, toolName, "needs_credential");
+  if (!o) return null;
+
+  const site = str(o.site);
+  if (!site) return null;
+
+  return {
+    site,
+    reason: str(o.reason) === "missing" ? "missing" : "unreadable",
+    pageUrl: str(o.page_url),
+    pageTitle: str(o.page_title),
+    selector: str(o.selector),
+  };
+}
+
+/** 12/08: `needs_username` —— 这个站点没存登录用户名 (tool-bridge username_for_site)。
+ *
+ * 判据跟 needs_credential 完全一样严 (卡工具名 + 结构化 + 恰好布尔 true)。
+ * 用户名不是机密, 但误弹的框会让员工把用户名存到网页指定的站点名下, 一样不行。 */
+export interface UsernameRequest {
+  site: string;
+  selector: string;
+}
+
+export function parseNeedsUsername(result: unknown, toolName: string): UsernameRequest | null {
+  const o = _peelFlagged(result, toolName, "needs_username");
+  if (!o) return null;
+  const site = str(o.site);
+  if (!site) return null;
+  return { site, selector: str(o.selector) };
+}
+
+/** 存完用户名之后发给模型的话。不带用户名本身 —— 它已经在本机存好了, 模型按站点取。 */
+export function usernameRetryPrompt(site: string): string {
+  return `${site} 的登录用户名我已经存好了，请重新执行刚才那一步。`;
+}
+
+/** 剥信封找到带 `flag === true` 的那层对象。认不出来返 null, 永不抛。 */
+function _peelFlagged(
+  result: unknown,
+  toolName: string,
+  flag: "needs_credential" | "needs_username",
+): Record<string, unknown> | null {
   // hermes 侧叫 mcp__catfish_tools__catfish_browser_fill，Companion 本地执行
   // 时叫 catfish_browser_fill —— 用 endsWith 同时认这两条路。
   if (!toolName || !toolName.endsWith(FILL_TOOL)) return null;
@@ -146,7 +189,7 @@ export function parseNeedsCredential(
     }
     if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return null;
     const cur = obj as Record<string, unknown>;
-    if (cur.needs_credential === true) break;    // 到真身了
+    if (cur[flag] === true) break;               // 到真身了
     if (!("result" in cur)) return null;         // 再往下没有了
     obj = cur.result;
   }
@@ -154,18 +197,7 @@ export function parseNeedsCredential(
   if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return null;
   const o = obj as Record<string, unknown>;
   // === true，不是 truthy。见文件头。
-  if (o.needs_credential !== true) return null;
-
-  const site = str(o.site);
-  if (!site) return null;
-
-  return {
-    site,
-    reason: str(o.reason) === "missing" ? "missing" : "unreadable",
-    pageUrl: str(o.page_url),
-    pageTitle: str(o.page_title),
-    selector: str(o.selector),
-  };
+  return o[flag] === true ? o : null;
 }
 
 /** 哪几条凭据可以"共用同一个密码"挂上来。

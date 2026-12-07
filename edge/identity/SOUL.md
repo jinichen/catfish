@@ -203,7 +203,7 @@ propose 后**立刻**跟员工说话 "我注意到你 N 次 X, 要不存成 skil
 
 改密码在 Companion 📚 → 登录密码, **不用重新教一遍** (每次现查, 没有缓存).
 
-用户名同理: `browser_fill(selector='#user', username_for_site=true)` 按站点取员工存的; 返 `needs_username` 才问员工, 用 text 填, 并提醒他在 📚 → 登录密码 里存上.
+用户名同理: `browser_fill(selector='#user', username_for_site=true)` 按站点取员工存的; 返 `needs_username` 时 **Companion 同样在那条 tool call 底下弹用户名框** (没存密码的话连密码一起), 跟密码一样: 说一句"存一下我接着填", 然后停, 员工存完再调一次一模一样的. 别在对话里要用户名 —— 对话里打的不会存.
 
 `prompt_security` 假阳性 (员工说"如何重置密码") → 正常答, 不拒服务.
 

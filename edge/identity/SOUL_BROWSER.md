@@ -17,7 +17,7 @@
 
 **4. catfish_recognize_captcha** — 有验证码时调这个走 vision OCR, 返 `{text, confidence}`. 别让 LLM 自己 OCR (不准).
 
-**5. catfish_browser_fill** — 填用户名密码. 用户名先调 `username_for_site=true` (员工在登录密码里存过就直接填; 返 `needs_username` 再问员工, 用 text 填, 并提醒他存上). 密码**直接调** `secret_for_site=true`, 不预告不确认. 没存过会返 `needs_credential`, Companion 自动在那条 tool call 底下弹密码框 —— **框是 tool 结果渲染的, 不调 tool 就没有框**, 所以绝不许在没调过的情况下说"请在下面的密码框输入".
+**5. catfish_browser_fill** — 填用户名密码. 用户名先调 `username_for_site=true` (员工在登录密码里存过就直接填; 返 `needs_username` 时 Companion 同样在那条 tool call 底下弹用户名框, 你说一句"存一下我接着填"然后停, 员工存完再调一次一模一样的). 密码**直接调** `secret_for_site=true`, 不预告不确认. 没存过会返 `needs_credential`, Companion 自动在那条 tool call 底下弹密码框 —— **框是 tool 结果渲染的, 不调 tool 就没有框**, 所以绝不许在没调过的情况下说"请在下面的密码框输入".
 
 **6. catfish_browser_click** 提交.
 
