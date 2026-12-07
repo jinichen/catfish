@@ -28,7 +28,7 @@
  * UI 从不回显密码，索引文件里也只有标签 / 引用 / 站点。
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -53,6 +53,13 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
   /** 新增一条 */
   const [newHost, setNewHost] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  /** 搜索 —— 存多了 (12/07 林舟问「密码很多呢」) 才出现, 见 SEARCH_FROM。 */
+  const [query, setQuery] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // 换了搜索词回到列表顶上 —— 不然停在刚才翻到的位置, 前几条结果被挡在上面看不见。
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [query]);
 
   const refresh = useCallback(async () => {
     try {
@@ -90,18 +97,32 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
   // 12/07 林舟截图: 这个框挂在输入框里面, position:fixed 被输入框那层截住 ——
   // 居中到了输入框而不是窗口, 下半截 (输密码那行) 掉出窗口底下, 点不到也输不了。
   // 挂到 document.body 上, 跟外面那层的样式彻底脱钩。
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? saved.filter((c) => [c.label, ...(c.sites ?? [])].some((t) => t.toLowerCase().includes(q)))
+    : saved;
+
   return createPortal(
     <div style={backdropStyle} role="dialog" aria-modal="true" aria-label="登录密码">
       <div style={modalStyle}>
-        <div style={headerStyle}>
-          <strong>登录密码</strong>
-          <button type="button" onClick={onClose} style={btnStyle}>关闭</button>
+        {/* 头部不跟着滚: 存了几十条往下翻的时候,「关闭」和搜索框一直在。 */}
+        <div style={fixedTopStyle}>
+          <div style={headerStyle}>
+            <strong>登录密码</strong>
+            <button type="button" onClick={onClose} style={btnStyle}>关闭</button>
+          </div>
+          <p style={hintStyle}>
+            密码只保存在本机系统凭据库，不会写入聊天、配置文件或终端。
+            <br />
+            改完密码<strong>不用重新教一遍</strong> —— 教学时是按网站现查的。
+          </p>
+          {saved.length > SEARCH_FROM && (
+            <input type="search" value={query} placeholder={`搜网站（共 ${saved.length} 条）`}
+              aria-label="搜网站" onChange={(e) => setQuery(e.target.value)} style={inputStyle} />
+          )}
         </div>
-        <p style={hintStyle}>
-          密码只保存在本机系统凭据库，不会写入聊天、配置文件或终端。
-          <br />
-          改完密码<strong>不用重新教一遍</strong> —— 教学时是按网站现查的。
-        </p>
+
+        <div ref={scrollRef} style={scrollStyle}>
 
         {saved.length === 0 && (
           <p style={hintStyle}>
@@ -111,7 +132,10 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
         )}
 
         <div style={listStyle}>
-          {saved.map((c) => (
+          {q && shown.length === 0 && (
+            <p style={hintStyle}>没有匹配「{query.trim()}」的网站。</p>
+          )}
+          {shown.map((c) => (
             <div key={c.label} style={cardStyle}>
               <div style={cardHeadStyle}>
                 <span style={labelStyle} title={c.reference}>{c.label}</span>
@@ -217,6 +241,7 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
         </details>
 
         {error && <div style={errStyle}>{error}</div>}
+        </div>
       </div>
     </div>,
     document.body,
@@ -224,7 +249,12 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
 }
 
 const backdropStyle: CSSProperties = { position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", background: "rgba(0,0,0,.28)" };
-const modalStyle: CSSProperties = { width: "min(480px, calc(100vw - 32px))", maxHeight: "min(640px, calc(100vh - 64px))", overflowY: "auto", display: "flex", flexDirection: "column", gap: 12, padding: 20, borderRadius: 12, background: "var(--catfish-bg)", boxShadow: "0 12px 40px rgba(0,0,0,.25)" };
+/** 超过这么多条才出搜索框 —— 少的时候一眼看完, 多一个框反而碍事。 */
+export const SEARCH_FROM = 8;
+
+const modalStyle: CSSProperties = { width: "min(480px, calc(100vw - 32px))", maxHeight: "min(640px, calc(100vh - 64px))", overflow: "hidden", display: "flex", flexDirection: "column", gap: 12, padding: 20, borderRadius: 12, background: "var(--catfish-bg)", boxShadow: "0 12px 40px rgba(0,0,0,.25)" };
+const fixedTopStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 12, flexShrink: 0 };
+const scrollStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflowY: "auto" };
 const headerStyle: CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center" };
 const hintStyle: CSSProperties = { margin: 0, color: "var(--catfish-text-muted)", fontSize: 12, lineHeight: 1.5 };
 const listStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 8 };
