@@ -30,6 +30,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import {
   addTeachingCredentialSite,
   deleteTeachingCredential,
@@ -86,7 +87,10 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
     }
   };
 
-  return (
+  // 12/07 林舟截图: 这个框挂在输入框里面, position:fixed 被输入框那层截住 ——
+  // 居中到了输入框而不是窗口, 下半截 (输密码那行) 掉出窗口底下, 点不到也输不了。
+  // 挂到 document.body 上, 跟外面那层的样式彻底脱钩。
+  return createPortal(
     <div style={backdropStyle} role="dialog" aria-modal="true" aria-label="登录密码">
       <div style={modalStyle}>
         <div style={headerStyle}>
@@ -214,7 +218,8 @@ export default function CredentialModal({ onClose }: { onClose: () => void }) {
 
         {error && <div style={errStyle}>{error}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

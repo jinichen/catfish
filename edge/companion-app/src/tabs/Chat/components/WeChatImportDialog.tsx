@@ -10,6 +10,7 @@
  */
 import { useState } from "react";
 import type { CSSProperties } from "react";
+import { createPortal } from "react-dom";
 
 import {
   choiceProblem,
@@ -50,7 +51,10 @@ export default function WeChatImportDialog({
     ? SELF_UNSET
     : choice.selfName === "" ? SELF_NONE : choice.selfName;
 
-  return (
+  // 12/07 林舟截图: 这个框挂在输入框里面, position:fixed 被输入框那层截住 ——
+  // 居中到了输入框而不是窗口, 下半截 (输密码那行) 掉出窗口底下, 点不到也输不了。
+  // 挂到 document.body 上, 跟外面那层的样式彻底脱钩。
+  return createPortal(
     <div style={backdropStyle} role="dialog" aria-modal="true" aria-label="导入微信聊天记录">
       <div style={modalStyle}>
         <strong>导入微信聊天记录</strong>
@@ -166,7 +170,8 @@ export default function WeChatImportDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
