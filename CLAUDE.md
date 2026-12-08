@@ -35,7 +35,7 @@
 - 依赖目录 (`.venv/`, `node_modules/`, `target/`)
 - 第三方上游 patch / build artifacts (`.companion-state/` 等)
 - **vendored 第三方代码** (8/15 加): 任何**祖先目录里有 LICENSE 文件**的源文件
-  (仓根那份 Apache 2.0 不算)。
+  (仓根那份是我们自己的 BSL 1.1, 不算)。
 
   理由: 那些目录整个是抄进来的, 不是我们写的。就地拆有两个问题 —— 下次同步
   上游改动被冲掉; 改完跟上游 diff 不上, 想跟进对方的 bugfix 只能手动挑。

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Catfish LLM Gateway — company LLM routing with SSO auth"
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
+license = { text = "BUSL-1.1" }
 authors = [{ name = "Catfish Platform Team" }]
 
 dependencies = [

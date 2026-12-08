@@ -426,7 +426,7 @@ monkey-patching 是 Python 文化 30 年通用模式, AOP 是 Gregor Kiczales 19
 | E | **AGPL v3** | ✓ | 强 copyleft, 防 SaaS 白嫖. 但企业客户 (国企尤其) 怕 AGPL |
 
 **推荐**:
-- catfish 主代码 **Apache 2.0** (兼顾社区友好 + patent grant)
+- catfish 主代码 **Apache 2.0** (兼顾社区友好 + patent grant) —— 2026-12-08 已改为 BSL 1.1, 见 STRATEGY.md
 - 商业 license 单独条款 (大于 50 员工 / 大于 1000 RMB MRR 时需 license)
 - 跟 MongoDB / Cockroach / Elastic 类公司学 dual licensing 商业条款
 
@@ -449,7 +449,7 @@ monkey-patching 是 Python 文化 30 年通用模式, AOP 是 Gregor Kiczales 19
 ## 3. RecMode 录屏 → LLM propose skill → freeze 流水线 (如不 file)
 [具体描述 + 代码 link]
 
-这些技术方案以 Apache 2.0 license 公开, 任何人可以自由使用 / 改进 / 商用,
+这些技术方案随鲶鱼源码公开 (BSL 1.1, 到期转 Apache 2.0),
 作者保留就具体改进后续 file patent 的权利, 但本文档涉及的具体方案构成
 prior art, 排除他人就同一方案的 novelty 主张.
 

@@ -188,7 +188,7 @@ fi
 # 为什么这个判据够窄:
 #   · 得真的有一个 LICENSE 文件躺在那 —— 光把目录名改成 "vendor/" 骗不到豁免
 #     (跟上面 schema 那条"不能光看文件名"是同一个考虑)
-#   · 仓根那份是我们自己的 Apache 2.0, 显式排掉
+#   · 仓根那份是我们自己的 BSL 1.1, 显式排掉
 #   · 实测全仓只有两处嵌套 LICENSE: huashu-design (MIT, alchaincyf) 和
 #     guizang-ppt-magazine (submodule)。都是第三方, 没有误伤
 #

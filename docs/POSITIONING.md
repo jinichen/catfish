@@ -152,7 +152,7 @@
 | **老板** | "员工每个月花 100 块, 省 5 小时邮件 + 浏览器操作 + 1 次糟糕的沟通教训" |
 | **投资人** | "中国版 Glean × Microsoft Copilot, 边缘主权架构, 100-500 人企业 niche, 已有 P0 全链路打通" |
 | **员工** | "电脑里有个 AI 同事, 帮你处理邮件 + 内网系统, 还能演练你下次跟老板怎么谈" |
-| **CTO** | "Apache 2.0 开源核心 + 闭源 Companion 商业版; 边缘跑 hermes-agent + tool-bridge, 中央只 gateway/quota; 数据零上传, 对话端到端在员工本机" |
+| **CTO** | "源码公开核心 (BSL 1.1, 4 年后转 Apache 2.0) + 闭源 Companion 商业版; 边缘跑 hermes-agent + tool-bridge, 中央只 gateway/quota; 数据零上传, 对话端到端在员工本机" |
 | **HR** | "员工沟通能力训练工具 + 公司知识沉淀工具 + 入职 onboarding 加速" (后两者是 P1.5 / P2 故事) |
 
 ---
@@ -188,7 +188,7 @@ ChatGPT 看不到员工本地的 Foxmail / Outlook / 内网系统. 员工要复�
 
 **"开源还是闭源?"**
 **核心开源, 应用闭源**:
-- 开源 (Apache 2.0): hermes-agent fork, gateway, tool-bridge, identity/SOUL, browser-agent skill, email-agent
+- 源码公开 (2026-12-08 起 BSL 1.1, 原 Apache 2.0): hermes-agent fork, gateway, tool-bridge, identity/SOUL, browser-agent skill, email-agent
 - 闭源 (商业): Companion App, 中央管理界面, MCP registry, Skills Hub, telemetry
 
 详见 `docs/STRATEGY.md` Open Core 章.

@@ -8,7 +8,7 @@
 
 ## 一句话定调
 
-**Open Core 模式** —— 基础设施层开源（Apache 2.0）建立行业事实标准 + 招人 + 信任；商业差异化层闭源支撑 SaaS / 私有部署收入。
+**Open Core 模式** —— 基础设施层源码公开（2026-12-08 起 BSL 1.1，原为 Apache 2.0）建立行业事实标准 + 招人 + 信任；商业差异化层闭源支撑 SaaS / 私有部署收入。
 
 ---
 
@@ -67,9 +67,17 @@
 
 ## License 决策
 
-**Apache 2.0**（catfish 根 LICENSE 已加）。
+> **2026-12-08 改了**：从 1.3.4 起，仓根 LICENSE 换成 **Business Source License 1.1**（BUSL-1.1）。
+> 自己内部用、本单位私有部署都行；不许对外商用（托管收费、当软件卖、替别人部署实施收费），要另签商业授权；
+> 每个版本满 4 年（最晚 2030-12-08）自动转 Apache 2.0。1.3.3 及以前仍是 Apache 2.0。第三方目录见仓根 NOTICE.md。
+>
+> 为什么改：Apache 2.0 下任何集成商都能拿整套代码去卖私有部署 / 托管服务，跟我们自己的收入来源正面冲突；
+> 仓库是公开的，代码一直是一个人写的（可以自由改许可），改的时候 0 fork，损失最小。
+> 下面是 4 月当时的考虑，留着备查。
 
-**为什么 Apache 2.0 而不是 MIT**：
+~~**Apache 2.0**（catfish 根 LICENSE 已加）。~~
+
+**（4 月）为什么 Apache 2.0 而不是 MIT**：
 - 多了 **patent grant**：贡献者不能事后用专利反咬商业用户
 - 适合 B2B：企业法务团队对 Apache 2.0 接受度高于 GPL，等同 MIT
 - 兼容上游：hermes-agent 是 MIT，Apache 2.0 与 MIT 兼容（单向）
@@ -96,7 +104,7 @@
 **目标**：代码继续滚出来，但写得**未来能切独立 repo**。
 
 具体动作:
-- [x] 加 Apache 2.0 LICENSE（已完成 2026-04-25）
+- [x] 加 Apache 2.0 LICENSE（已完成 2026-04-25；2026-12-08 起换成 BSL 1.1，见上）
 - [ ] 每个**计划开源**的组件下加自己的 README、CHANGELOG（不依赖 monorepo）
 - [ ] 关键 hard-code 全部环境变量化（特别是内网 IP `10.10.40.102` / 飞书 endpoint / 公司 SSO url）
 - [ ] `central/llm-gateway` 的 `.env.example` 文档化每个 env var
@@ -207,7 +215,7 @@ Week 8   ━━ 整体测试 + Phase 2 公告准备
 3. **开源层不写"鲶鱼公司专属"逻辑**（pure infrastructure，company-agnostic）
 4. **新组件默认开源**，除非 review 后认定有商业差异化价值
 5. **永远不在公开仓库提交**：内网 IP / 公司域名 / 客户名 / 真实 token
-6. **License 头**：每个 .py / .rs / .ts 文件未来开源前要加 SPDX header `// SPDX-License-Identifier: Apache-2.0`
+6. **License 头**：每个 .py / .rs / .ts 文件未来开源前要加 SPDX header `// SPDX-License-Identifier: BUSL-1.1`（2026-12-08 起）
 
 ---
 
@@ -232,7 +240,7 @@ A: 社区是杠杆不是商业模式。Linux 这种基础设施可以纯开源�
 A: 会。但 catfish 的真护城河不在代码，在 (a) 客户数据 (b) SaaS 多租户运营 know-how (c) 服务响应速度。代码反推得出，运营反推不了。
 
 **Q: hermes-fork 的 license 状态？**
-A: hermes 上游是 MIT，我们改了它（通过 apply_brand_patch.py）。catfish-fork 的 patches 是我们写的、不是 hermes 源码，所以可以 Apache 2.0 重新许可。但 README 必须 attribution Nous Research。开源前需要法务 review。
+A: hermes 上游是 MIT，我们改了它（通过 apply_brand_patch.py）。catfish-fork 的 patches 是我们写的、不是 hermes 源码，所以可以按我们自己的许可证（2026-12-08 起 BSL 1.1）发布。但 README 必须 attribution Nous Research。开源前需要法务 review。
 
 **Q: 中国国内这种 LLM agent 项目开源会不会有合规风险？**
 A: 当前监管对 to-B 工具类比较友好（不像 to-C 内容生成）。开源代码本身不需备案；如果 catfish-cloud 在国内运营，需要算法备案 + ICP/EDI。Phase 2 公告前法务咨询一次。
