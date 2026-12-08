@@ -369,6 +369,10 @@ for ARCH in $ARCHES; do
     rm -rf "$STAGE/delivery/catfish-poc/docs"
     find "$STAGE/delivery/catfish-poc" -name "*.md" -delete
     find "$STAGE" -name ".DS_Store" -delete 2>/dev/null || true
+    # 12/08: 许可证随包走 (1.3.4 起 BSL 1.1)。POC 包会发给还没签合同的客户, 包里得看得到
+    # 「可以内部用、不许拿去对外商用」的条款。NOTICE 存成 .txt —— 上面的规矩是 .md 一律不进包。
+    cp "$REPO/LICENSE" "$STAGE/delivery/catfish-poc/LICENSE"
+    cp "$REPO/NOTICE.md" "$STAGE/delivery/catfish-poc/NOTICE.txt"
 
     {
         echo "arch=$ARCH"
@@ -427,6 +431,8 @@ for ARCH in $ARCHES; do
                 "delivery/catfish-poc/renew-cert.ps1" \
                 "delivery/catfish-poc/tools/build_component_manifest.py" \
                 "delivery/catfish-poc/docker-compose.yml" \
+                "delivery/catfish-poc/LICENSE" \
+                "delivery/catfish-poc/NOTICE.txt" \
                 "delivery/catfish-poc/docker-compose.https.yml" \
                 "delivery/catfish-poc/docker-compose.http-redirect.yml" \
                 "delivery/catfish-poc/llm-gateway/config/models.yaml" \
