@@ -71,7 +71,7 @@ try {
             if ($hit -and $script:lingering.ContainsKey([int]$hit.ProcessId)) {
                 if ($script:lingering[[int]$hit.ProcessId] -le 0) {
                     $script:processes = @($script:processes | Where-Object ProcessId -ne $hit.ProcessId)
-                    return $null
+                    return   # like real Get-CimInstance: no output, not $null
                 }
                 $script:lingering[[int]$hit.ProcessId]--
             }

@@ -120,7 +120,7 @@ function Invoke-CatfishMaintenance([string]$Mode, [string]$InstallDir, [int]$Exc
         $alive = @($alive | Where-Object {
             $p = $_
             Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ProcessId)" |
-                Where-Object { $_.CreationDate -eq $p.CreationDate }
+                Where-Object { $_ -and $_.CreationDate -eq $p.CreationDate }
         })
         if ($alive.Count) {
             # Re-send: a kill swallowed by security software is retried, not waited on forever.
