@@ -40,7 +40,7 @@ import yaml
 # P3.5.93 (6/23 林舟): yaml 写回保 comments.
 #
 # 老逻辑 update_department_quota 用 yaml.safe_dump → 5/2 ship 起 6 周来吹掉了
-# yaml 顶部 6 行 BL-FIX38 / BL-CHENHONGBO-DEV-QUOTA 历史注释 (林舟每次走
+# yaml 顶部 6 行 BL-FIX38 / BL-LINZHOU-DEV-QUOTA 历史注释 (林舟每次走
 # manager UI 改部门 quota 都丢一些, 直到一行不剩).
 #
 # ruamel.yaml round_trip 模式可保 comments + 字段顺序. 仅 _quotas_yaml_*

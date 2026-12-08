@@ -648,7 +648,7 @@ _YAML_WITH_COMMENTS = """defaults:
       tokens_per_day: 5000000
 overrides:
   users:
-    # 5/24 BL-CHENHONGBO-DEV-QUOTA: 林舟 sysadmin 主开发 临时 100M
+    # 5/24 BL-LINZHOU-DEV-QUOTA: 林舟 sysadmin 主开发 临时 100M
     alice@example-corp.cn:
       tokens_per_minute: 30000000
       tokens_per_day: 300000000
@@ -668,7 +668,7 @@ def test_p3_5_93_ruamel_preserves_comments_on_write(tmp_path: Path) -> None:
     # 4 行历史 BL-* 注释全保留
     assert "BL-FIX38 (5/10)" in result
     assert "5/9 前所有 chat" in result
-    assert "BL-CHENHONGBO-DEV-QUOTA" in result
+    assert "BL-LINZHOU-DEV-QUOTA" in result
     # 新写的部门 override 也在
     assert "研发部" in result
     assert "100000000" in result

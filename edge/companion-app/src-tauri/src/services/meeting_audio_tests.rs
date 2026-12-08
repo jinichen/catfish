@@ -22,7 +22,7 @@ fn peak_level_is_normalized() {
 
 #[test]
 fn device_pick_is_exact_and_never_silently_substitutes() {
-    let names = vec!["“Chenhb”的麦克风".to_string(), "MacBook Air麦克风".to_string()];
+    let names = vec!["“Linzhou”的麦克风".to_string(), "MacBook Air麦克风".to_string()];
     assert_eq!(pick_device_index(&names, Some("MacBook Air麦克风"), Some(0)).unwrap(), 1);
     // 没指定 → 系统默认, 不是序号 0
     assert_eq!(pick_device_index(&names, None, Some(1)).unwrap(), 1);

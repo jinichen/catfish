@@ -33,7 +33,7 @@ dependencies = [
     "mcp>=1.26.0,<3",
     "pyyaml>=6.0.2",
     # P3.5.93 (6/23 林舟): quota.yaml 编辑 UI 写回需保留 yaml comments.
-    # pyyaml.safe_dump 会吹掉所有 comments (BL-FIX38 / BL-CHENHONGBO-DEV-QUOTA 等
+    # pyyaml.safe_dump 会吹掉所有 comments (BL-FIX38 / BL-LINZHOU-DEV-QUOTA 等
     # 历史注释 6 周来每改一次部门 quota 就消失一些). ruamel.yaml round_trip
     # 模式保 comments. 仅 quota.py 用, 其他配置仍走 pyyaml (不必要改动).
     "ruamel.yaml>=0.18.6",
