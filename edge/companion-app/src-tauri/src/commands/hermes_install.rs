@@ -32,7 +32,7 @@ use super::hermes_install_state::{record_failure, BootstrapPaths};
 use super::hermes_install_state::write_completion_marker;
 #[cfg(not(target_os = "windows"))]
 use super::hermes_install_state::remove_any;
-#[cfg(any(not(target_os = "windows"), test))]
+#[cfg(any(test, all(not(target_os = "windows"), debug_assertions)))]
 use crate::services::catfish_paths::hermes_venv_python;
 // 9/23: 附加组件改按安装指纹判断后, 非测试代码不再直接探可执行文件
 #[cfg(test)]
@@ -527,6 +527,12 @@ pub fn spawn_hermes_bootstrap(app: tauri::AppHandle, resource_dir: PathBuf) {
             // 加载不了新环境的网关。每次启动按当前 hermes 重写, 有改动才重启网关。
             #[cfg(all(windows, not(debug_assertions)))]
             super::hermes_gateway_launcher::reconcile_windows_launcher();
+            // 12/09: hermes 自己登记的 Python / 依赖环境是老版本留下的 → 挪开登记, 重启时 hermes 按现状
+            // 重写 launchd 启动项, 网关回到安装包的 venv (见 hermes_store_guard)。Windows 在上面那步里做。
+            #[cfg(all(target_os = "macos", not(debug_assertions)))]
+            if super::hermes_store_guard::set_aside_uncommitted_store_python("打开 Companion 时") {
+                super::hermes_plugin::restart_hermes_gateway();
+            }
         })
     {
         log::warn!("创建 Hermes bootstrap 后台线程失败: {error}");

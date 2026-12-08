@@ -19,7 +19,17 @@
 //! 所以挪开不会误伤能用的环境。登记文件改名为 `facts.json.uncommitted-<时间>` (不删, 改回原名即可撤销),
 //! hermes 就退回调用它的 venv Python, 跟 10/26 之前一样。之后真正跑完的 `pm repair` / 升级会重新写登记。
 //!
-//! 只读 hermes 的程序状态文件, 不碰用户数据。
+//! 12/09 加第二种: **登记的环境过期了**。鲶鱼装的 hermes (安装戳 `source: catfish`) 上, 有人在命令行
+//! 跑过 hermes 自己的命令 (林舟 Mac 10/21 `hermes plugins enable`), hermes 就登记了自管 Python + 按
+//! 当时 uv.lock 建的依赖环境, 网关从此一直用这套。Companion 后来把 hermes 升到新版本, 登记的环境
+//! 还是老依赖 —— hermes 1.0 起每次 `hermes gateway restart` 打
+//! `install out of sync (… venv: out of sync with uv.lock) — this unknown-managed install must rebuild the artifact`,
+//! 而且网关真的是「新代码 + 老依赖」在跑。hermes 自己的 `drift()` 报 `venv` 不同步时, 把两份登记
+//! (`tools/facts.json` 和 `installs/<key>/facts.json`) 都改名为 `facts.json.stale-<时间>`, 网关回到安装包
+//! 带的、按当前 uv.lock 离线装好的 `hermes-agent/venv`; 重启时 hermes 按现状重写 launchd / 自启脚本。
+//! 不是鲶鱼装的 hermes (没有这个戳) 不碰。
+//!
+//! 只读 / 改名 hermes 的程序状态文件, 不删, 不碰用户数据。
 
 use serde::Deserialize;
 
@@ -47,6 +57,22 @@ try:
             dest = facts.with_name("facts.json.uncommitted-" + time.strftime("%Y%m%d-%H%M%S"))
             facts.rename(dest)
             out["set_aside"] = str(dest)
+    if out["set_aside"] is None:
+        from hermes_cli.steward import read_install_stamp
+        from pm.environments import install_state_dir
+        from pm.install import drift
+        if read_install_stamp(root).get("source") == "catfish" and "venv" in drift():
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            moved = []
+            for facts in (install_state_dir(root) / "facts.json", store_root(root) / "facts.json"):
+                if facts.is_file():
+                    dest = facts.with_name("facts.json.stale-" + stamp)
+                    facts.rename(dest)
+                    moved.append(str(dest))
+            if moved:
+                out["store_python"] = str(store_py) if store_py is not None else None
+                out["reason"] = "hermes 登记的依赖环境跟当前版本的 uv.lock 不同步"
+                out["set_aside"] = " + ".join(moved)
 except Exception as e:
     out["error"] = f"{type(e).__name__}: {e}"
 print("CATFISH_STORE_GUARD " + json.dumps(out, ensure_ascii=False))
@@ -106,6 +132,15 @@ pub(crate) fn set_aside_uncommitted_store_python(when: &str) -> bool {
 
 fn log_report(when: &str, r: &GuardReport) -> bool {
     match (&r.store_python, &r.set_aside, &r.error) {
+        (_, Some(dest), _) if r.reason.as_deref().is_some_and(|x| x.contains("不同步")) => {
+            log::warn!(
+                "[hermes-store] {when}: hermes 登记的自管 Python {} / 依赖环境是老版本留下的 ({}), 网关在用老依赖跑新代码; \
+                 已把登记改名 ({dest}), 网关回到 hermes-agent/venv。要撤销: 把文件改回 facts.json",
+                r.store_python.as_deref().unwrap_or("-"),
+                r.reason.as_deref().unwrap_or("?")
+            );
+            true
+        }
         (Some(py), Some(dest), _) => {
             log::warn!(
                 "[hermes-store] {when}: hermes 登记的 Python {py} 没有建好依赖环境 ({}), 用它起网关必然退出; \
@@ -149,6 +184,17 @@ mod tests {
         let r = parse_report("CATFISH_STORE_GUARD {\"store_python\": null, \"set_aside\": null, \"reason\": null, \"error\": null}").unwrap();
         assert!(!log_report("测试", &r));
         assert!(parse_report("Traceback (most recent call last)").is_none());
+    }
+
+    #[test]
+    fn 登记的环境过期_挪开两份登记算挪开() {
+        let r = parse_report(
+            "CATFISH_STORE_GUARD {\"store_python\": \"/h/tools/python-3.14.7/bin/python3\", \
+             \"set_aside\": \"/h/installs/k/facts.json.stale-20261209-060000 + /h/tools/facts.json.stale-20261209-060000\", \
+             \"reason\": \"hermes 登记的依赖环境跟当前版本的 uv.lock 不同步\", \"error\": null}",
+        )
+        .unwrap();
+        assert!(log_report("测试", &r));
     }
 
     #[test]
