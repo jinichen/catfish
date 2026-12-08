@@ -62,11 +62,20 @@ _needs_hermes = pytest.mark.skipif(
     reason=f"没有 hermes 树可对照 ({_HERMES_ROOT}) —— CI/沙箱里跳过",
 )
 
+# 第 1 节验的是「这台开发机装成什么样」, 要一个真装过的 hermes home (有 config.yaml)。
+# 12/08: 升级试验台把 HERMES_ROOT 指向一棵光秃秃的上游源码 (只为第 2 节对照上游行为),
+# 它的上一级不是 hermes home, 软链当然不在 —— 红的是观察环境, 不是安装。这种时候跳过第 1 节。
+_needs_installed_home = pytest.mark.skipif(
+    not (_HERMES_HOME / "config.yaml").exists(),
+    reason=f"{_HERMES_HOME} 不是装过的 hermes home (HERMES_ROOT 指向单独的源码树) —— 只对照上游行为, 不验本机安装位置",
+)
+
 
 # ─────────────────────────────────────────────────────────────────────
 # 1. 我们这侧: 软链的位置
 # ─────────────────────────────────────────────────────────────────────
 @_needs_hermes
+@_needs_installed_home
 def test_树外装了就不许有树内副本挡着():
     """`~/.hermes/plugins/<catfish 插件>` 在 (开发机: 指向仓库的软链) 时, `hermes-agent/plugins/memory/` 底下不许有同名副本。
 
@@ -93,6 +102,7 @@ def test_树外装了就不许有树内副本挡着():
 
 
 @_needs_hermes
+@_needs_installed_home
 def test_树外那条链在且指得对():
     """`~/.hermes/plugins/catfish-memory` 必须存在, 且指向本仓库这份源码。
 
