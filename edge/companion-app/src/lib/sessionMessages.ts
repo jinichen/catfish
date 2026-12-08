@@ -62,6 +62,28 @@ function safeParseArgs(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+/** hermes 的「按需加载工具」(tool_search): 没直接挂给模型的工具, 模型是用
+ *  `tool_call` 包一层去调的 —— 库里 assistant 那条记的名字是 `tool_call`,
+ *  参数是 `{"calls": [{"name": "mcp__catfish_tools__catfish_browser_fill", "arguments": {…}}]}`,
+ *  而结果那行记的是真名。界面上所有按工具名认的东西 (存密码 / 填用户名 / 真人验证卡片、
+ *  自动切到浏览器页 …) 都认不出 `tool_call`, 12/09 实测登录 1688 时存密码的卡片没出来。
+ *
+ *  只有一条里层调用时换回真名和真参数 (hermes 自己执行时也是这么剥的, 见上游
+ *  agent/tool_dispatch_helpers._peel_bridge_call)。一次带几条的只在连接器批量里出现
+ *  (鲶鱼关了连接器), 认不出就原样留着。
+ */
+export function unwrapBridgeCall(
+  name: string,
+  args: Record<string, unknown>,
+): { name: string; args: Record<string, unknown> } {
+  if (name !== "tool_call") return { name, args };
+  const calls = args.calls;
+  if (!Array.isArray(calls) || calls.length !== 1) return { name, args };
+  const inner = calls[0] as { name?: unknown; arguments?: unknown } | null;
+  if (!inner || typeof inner.name !== "string" || !inner.name) return { name, args };
+  return { name: inner.name, args: safeParseArgs(inner.arguments) };
+}
+
 /** SessionMessage (DB 行) -> ChatMessage (UI 运行时) 单条映射.
  *
  *  - tool_calls JSON 反序列化成 ToolCall[], status 一律 "done" (历史已完成)
@@ -75,12 +97,13 @@ export function dbMessageToChat(m: SessionMessage): ChatMessage {
     try {
       const parsed = JSON.parse(m.toolCalls);
       if (Array.isArray(parsed)) {
-        toolCalls = parsed.map((tc, i) => ({
-          id: String(tc.id ?? `historical-${m.id}-${i}`),
-          name: String(tc.function?.name ?? tc.name ?? "(unknown)"),
-          args: safeParseArgs(tc.function?.arguments ?? tc.arguments),
-          status: "done" as const,
-        }));
+        toolCalls = parsed.map((tc, i) => {
+          const { name, args } = unwrapBridgeCall(
+            String(tc.function?.name ?? tc.name ?? "(unknown)"),
+            safeParseArgs(tc.function?.arguments ?? tc.arguments),
+          );
+          return { id: String(tc.id ?? `historical-${m.id}-${i}`), name, args, status: "done" as const };
+        });
       }
     } catch {
       // 解析坏了不致命, 历史记录里有畸形 tool_calls 就忽略
