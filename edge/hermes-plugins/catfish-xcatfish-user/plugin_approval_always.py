@@ -165,6 +165,34 @@ def wrap_human_decision(orig):
     return patched
 
 
+# hermes 1.0 起 tools/mcp/policy.py 在 import 时 `from approval.gate import is_approved`,
+# 只改 tools.approval 上的属性它看不到. 先确保它已加载, 再把所有还拿着原函数的模块一并换掉.
+_P59_HOLDER_MODULES = ("tools.mcp.policy",)
+
+
+def _rebind_holders(attr: str, orig: Any, wrapped: Any) -> None:
+    import importlib
+    import sys
+    for name in _P59_HOLDER_MODULES:
+        try:
+            importlib.import_module(name)
+        except Exception:  # noqa: BLE001 — 老版本没有这个模块
+            pass
+    for name, mod in list(sys.modules.items()):
+        if mod is None or "catfish" in name:
+            continue
+        try:
+            held = vars(mod).get(attr)
+        except Exception:  # noqa: BLE001
+            continue
+        if held is orig:
+            try:
+                setattr(mod, attr, wrapped)
+                logger.info("P59: %s.%s 也换成始终允许版本", name, attr)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("P59: %s.%s 换不掉 (%s)", name, attr, e)
+
+
 def _patch_p59_always_means_always() -> None:
     try:
         import tools.approval as _approval
@@ -180,5 +208,7 @@ def _patch_p59_always_means_always() -> None:
             logger.warning("P59: tools.approval.%s 不在 (hermes 改了?), skip 这一处", attr)
             continue
         if not getattr(orig, "_catfish_p59", False):
-            setattr(_approval, attr, wrap(orig))
+            wrapped = wrap(orig)
+            setattr(_approval, attr, wrapped)
+            _rebind_holders(attr, orig, wrapped)
     logger.info("P59 始终允许对 execute_code 生效 (删除等破坏性操作每次问 / 定时任务不执行) patched")

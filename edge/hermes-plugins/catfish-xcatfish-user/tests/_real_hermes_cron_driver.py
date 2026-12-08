@@ -162,8 +162,12 @@ def check_p26() -> None:
     for name, params in (("pause_job", ["job_id", "reason"]), ("resume_job", ["job_id"]),
                          ("remove_job", ["job_id"])):
         fn = getattr(jobs, name, None)
-        actual = list(inspect.signature(fn).parameters) if fn else None
-        report(f"P26 cron.jobs.{name} 签名不变", actual == params, f"实际: {actual}")
+        sig = inspect.signature(fn).parameters if fn else {}
+        actual = list(sig) if fn else None
+        # 前几个位置参数不能变; hermes 后加的参数只要有默认值 (插件不传也能调) 就算兼容
+        extra_ok = all(sig[k].default is not inspect.Parameter.empty for k in list(sig)[len(params):])
+        report(f"P26 cron.jobs.{name} 签名兼容", bool(fn) and actual[:len(params)] == params and extra_ok,
+               f"实际: {actual}")
 
     job = jobs.create_job("catfish 自检", "0 9 * * 1", name="catfish-p26-selfcheck")
     me = types.SimpleNamespace(_check_auth=lambda request: None)

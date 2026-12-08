@@ -261,3 +261,25 @@ def test_destructive_is_caught_without_hermes(label, monkeypatch):
 def test_everyday_not_destructive_without_hermes(label, monkeypatch):
     monkeypatch.setattr(dc, "_hermes_detect", lambda: None)
     assert dc.find_destructive(textwrap.dedent(EVERYDAY[label])) == [], label
+
+
+def test_rebind_holders_swaps_modules_that_imported_the_original(monkeypatch):
+    """hermes 1.0: tools/mcp/policy.py 在 import 时 from approval.gate import is_approved."""
+    import sys
+    import types
+
+    def orig():
+        return "orig"
+
+    def wrapped():
+        return "wrapped"
+
+    holder = types.ModuleType("fake_hermes_holder")
+    holder.is_approved = orig
+    other = types.ModuleType("fake_hermes_other")
+    other.is_approved = lambda: "unrelated"
+    monkeypatch.setitem(sys.modules, "fake_hermes_holder", holder)
+    monkeypatch.setitem(sys.modules, "fake_hermes_other", other)
+    p59._rebind_holders("is_approved", orig, wrapped)
+    assert holder.is_approved is wrapped
+    assert other.is_approved() == "unrelated"

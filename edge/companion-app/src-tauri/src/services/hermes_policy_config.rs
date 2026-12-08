@@ -20,6 +20,7 @@
 //! | `delegation.gateway_mode` (v0.23) | auto | **inline** | 11/11: 小鲶派帮手 (delegate_task) 时, auto 对 API 会话 (Companion) 走后台: 本轮立刻结束只回「已派出」, 结果写进会话不叫醒模型 —— 员工再说一句才看得到; 帮手要删文件的审批请求也发不到员工 (待审批列表里没有), 干等到超时。inline = 帮手并行干完、本轮汇总回答, 审批照常弹 (临时网关实测) |
 //! | `delegation.subagent_auto_approve` | false | **false** | 帮手碰到要审批的命令不许自动放行 (写明, 防有人改开) |
 //! | `delegation.max_concurrent_children` | 10 | 3 (没配才补) | 同时最多几个帮手。10 个会一下打 10 路请求给中央模型, 费用和排队都扛不住 |
+//! | `delegation.max_iterations` | v1.0 起不设 = **不限** (老默认 250) | 90 (没配或还是老默认 250 才补) | 12/08 hermes v1.0: 一个帮手最多连调多少次工具。不限会让卡住的帮手一直烧中央模型; 跟 `agent.max_turns` 同一个数 |
 //! | `image_gen.provider` / `video_gen.provider` (v0.23) | 未设 (FAL, 要员工自己的海外 key) | **catfish** | 11/17: 小鲶出图 / 出视频走鲶鱼中央 (插件 media_gen.py 注册的供应商), 模型和单价是中央「模型」页的配置 |
 //! | `platform_toolsets.<api_server/weixin/cli/cron>` 加 `video_gen` (v0.23) | 视频工具集默认关 | 加 (没配的写成「平台默认 + video_gen」) | 11/17: 不然 video_generate 不出现; 实测这样写只多出 video_gen, 别的工具集一个不少 |
 //! | `plugins.load_timeout_seconds` | 10 秒 | 90 (没配才补) | 11/02: 8G 内存的 Windows 上小鲶插件装载要十几秒, 超时后它启动时注册的 memory 工具被 hermes 忽略 —— 重启后第一个对话的「记住」写进了 hermes 自带的记忆 |
@@ -99,6 +100,9 @@ fn ensure_platform_toolset(root: &mut Mapping, platform: &str, composite: &str, 
 pub const DELEGATION_GATEWAY_MODE: &str = "inline";
 /// 同时最多几个帮手。
 pub const DELEGATION_MAX_CHILDREN: u64 = 3;
+/// 帮手单个最多连调工具次数; hermes 老默认 250 视同没配 (v1.0 迁移会删掉它变成不限)。
+pub const DELEGATION_MAX_ITERATIONS: u64 = MAX_TURNS;
+const HERMES_OLD_DELEGATION_MAX_ITERATIONS: u64 = 250;
 
 fn yaml_path() -> Result<PathBuf> {
     if let Ok(home) = std::env::var("HERMES_HOME") {
@@ -267,6 +271,17 @@ fn ensure_with_home(path: &Path, version_home: &Path) -> Result<Vec<String>> {
     if set_if_missing(map, &["delegation", "max_concurrent_children"], YamlValue::from(DELEGATION_MAX_CHILDREN)) {
         changed.push("delegation.max_concurrent_children".into());
     }
+    let old_default = YamlValue::from(HERMES_OLD_DELEGATION_MAX_ITERATIONS);
+    let is_old_default = map
+        .get("delegation")
+        .and_then(|d| d.get("max_iterations"))
+        .is_some_and(|v| v == &old_default);
+    let iter_value = YamlValue::from(DELEGATION_MAX_ITERATIONS);
+    if (is_old_default && set_if_different(map, &["delegation", "max_iterations"], iter_value.clone()))
+        || set_if_missing(map, &["delegation", "max_iterations"], iter_value)
+    {
+        changed.push("delegation.max_iterations".into());
+    }
 
     if changed.is_empty() {
         return Ok(changed);
@@ -332,6 +347,25 @@ mod tests {
         assert_eq!(r["delegation"]["gateway_mode"].as_str(), Some("inline"));
         assert_eq!(r["sessions"]["auto_prune"].as_bool(), Some(false));
         assert_eq!(r["model"]["provider"].as_str(), Some("custom"), "profile 自己的模型配置不动");
+    }
+
+    #[test]
+    fn delegation_max_iterations_capped_but_operator_value_kept() {
+        let tmp = TempDir::new().unwrap();
+        // 没配 (hermes v1.0 = 不限) → 90
+        let p1 = cfg(&tmp, "model:\n  provider: custom\n");
+        assert!(ensure_at(&p1).unwrap().contains(&"delegation.max_iterations".to_string()));
+        assert_eq!(root(&p1)["delegation"]["max_iterations"].as_u64(), Some(90));
+        // 第二次启动不再改
+        assert!(!ensure_at(&p1).unwrap().contains(&"delegation.max_iterations".to_string()));
+        // hermes 老默认 250 视同没配 → 90 (不然 v1.0 迁移把它删掉变不限)
+        let p2 = cfg(&tmp, "delegation:\n  max_iterations: 250\n");
+        assert!(ensure_at(&p2).unwrap().contains(&"delegation.max_iterations".to_string()));
+        assert_eq!(root(&p2)["delegation"]["max_iterations"].as_u64(), Some(90));
+        // 运维自己调过的数不动
+        let p3 = cfg(&tmp, "delegation:\n  max_iterations: 40\n");
+        assert!(!ensure_at(&p3).unwrap().contains(&"delegation.max_iterations".to_string()));
+        assert_eq!(root(&p3)["delegation"]["max_iterations"].as_u64(), Some(40));
     }
 
     #[test]
