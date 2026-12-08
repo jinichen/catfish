@@ -54,6 +54,43 @@ try {
     Assert-True (@(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'CatfishMaintenance') -Recurse -Filter '*.xml').Count -eq 1) 'Task backup missing'
     Invoke-CatfishMaintenance 'install' $appDir 0 $startup
     Assert-True ($script:removed -eq 1) 'Migration is not idempotent'
+
+    # 12/08 MSI 1722: Stop-Process returns before the process is gone. A process that
+    # is still listed for a few polls after the kill must be waited for, not failed on.
+    $script:sleeps = 0
+    function Start-Sleep($Milliseconds) { $script:sleeps++ }
+    $appExe = Join-Path $appDir 'catfish-companion-app.exe'
+    $script:lingering = @{}
+    function Stop-Process($Id, [switch]$Force) {
+        $script:stopped += $Id
+        if (-not $script:lingering.ContainsKey([int]$Id)) { $script:lingering[[int]$Id] = 3 }
+    }
+    function Get-CimInstance($ClassName, $Filter) {
+        if ($Filter) {
+            $hit = $script:processes | Where-Object { "ProcessId=$($_.ProcessId)" -eq $Filter }
+            if ($hit -and $script:lingering.ContainsKey([int]$hit.ProcessId)) {
+                if ($script:lingering[[int]$hit.ProcessId] -le 0) {
+                    $script:processes = @($script:processes | Where-Object ProcessId -ne $hit.ProcessId)
+                    return $null
+                }
+                $script:lingering[[int]$hit.ProcessId]--
+            }
+            return $hit
+        }
+        return $script:processes
+    }
+    $script:processes = @([pscustomobject]@{ProcessId=902001; ParentProcessId=0; Name='catfish-companion-app.exe'; ExecutablePath=$appExe; CommandLine='app'; CreationDate=[datetime]'2026-01-03'; Owner=$script:sid})
+    $script:stopped = @()
+    Invoke-CatfishMaintenance 'uninstall' $appDir 0 $startup
+    Assert-True ($script:processes.Count -eq 0) 'Slow-exiting process not waited for'
+    Assert-True ($script:sleeps -gt 0) 'Did not wait between polls'
+
+    # A process that never exits still fails the MSI, with its name in the message.
+    $script:lingering = @{ 902002 = 100000 }
+    $script:processes = @([pscustomobject]@{ProcessId=902002; ParentProcessId=0; Name='catfish-companion-app.exe'; ExecutablePath=$appExe; CommandLine='app'; CreationDate=[datetime]'2026-01-04'; Owner=$script:sid})
+    $threw = $null
+    try { Invoke-CatfishMaintenance 'uninstall' $appDir 0 $startup } catch { $threw = "$_" }
+    Assert-True ($threw -match 'PID=902002' -and $threw -match 'catfish-companion-app\.exe') "Stuck process not reported: $threw"
     Write-Output 'Windows maintenance regression passed (no real processes/tasks touched)'
 } finally {
     $env:LOCALAPPDATA = $savedLocal; $env:APPDATA = $savedRoaming

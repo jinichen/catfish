@@ -103,18 +103,36 @@ function Invoke-CatfishMaintenance([string]$Mode, [string]$InstallDir, [int]$Exc
         Write-Output 'Removed verified legacy task: CatfishSearchWatcher (XML backed up)'
     }
     # Stop app/watchdog first, then its workers; revalidate creation time against PID reuse.
+    # Stop-Process returns before Windows finishes tearing the process down (12/08: a
+    # large hermes python, hooked by 360, was still listed right after the kill, so the
+    # MSI failed with 1722). Kill all first, then wait for every one to actually exit.
+    $stopping = @()
     foreach ($process in @($owned.Values | Sort-Object CreationDate)) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)"
         if ($current -and $current.CreationDate -eq $process.CreationDate -and
             (Test-ExactPath $current.ExecutablePath $process.ExecutablePath)) {
             Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
-            if (Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" |
-                Where-Object { $_.CreationDate -eq $process.CreationDate }) {
-                throw "Could not stop owned process PID=$($process.ProcessId)"
-            }
-            Write-Output "Stopped owned process: $($process.Name) PID=$($process.ProcessId)"
+            $stopping += $process
         }
     }
+    $alive = $stopping
+    for ($poll = 0; $alive.Count -and $poll -lt 80; $poll++) {   # 80 x 250 ms = 20 s
+        $alive = @($alive | Where-Object {
+            $p = $_
+            Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ProcessId)" |
+                Where-Object { $_.CreationDate -eq $p.CreationDate }
+        })
+        if ($alive.Count) {
+            # Re-send: a kill swallowed by security software is retried, not waited on forever.
+            foreach ($p in $alive) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    if ($alive.Count) {
+        $names = ($alive | ForEach-Object { "$($_.Name) PID=$($_.ProcessId) $($_.ExecutablePath)" }) -join '; '
+        throw "Could not stop owned process after 20 s (close Catfish Companion from the tray, or allow it in security software, then retry): $names"
+    }
+    foreach ($process in $stopping) { Write-Output "Stopped owned process: $($process.Name) PID=$($process.ProcessId)" }
     # Only our exact legacy startup wrapper; never delete arbitrary shortcuts or data.
     $legacyFiles = @($wrapper, (Join-Path $StartupDir 'catfish-search-watcher.bat'))
     foreach ($file in $legacyFiles) {
