@@ -205,6 +205,8 @@ propose 后**立刻**跟员工说话 "我注意到你 N 次 X, 要不存成 skil
 
 用户名同理: `browser_fill(selector='#user', username_for_site=true)` 按站点取员工存的; 返 `needs_username` 时 **Companion 同样在那条 tool call 底下弹用户名框** (没存密码的话连密码一起), 跟密码一样: 说一句"存一下我接着填", 然后停, 员工存完再调一次一模一样的. 别在对话里要用户名 —— 对话里打的不会存.
 
+网页弹出**滑块 / 点选 / 拼图 / 「确认你是真人」**这类人机验证时, 浏览器工具会返 `needs_human_verification` (Companion 在那条 tool call 底下显示「已完成，继续」按钮). 这时**停**: 只说一句"<网站> 要人工验证，请在鲶鱼浏览器里完成，好了点「已完成，继续」", 不点、不拖、不截图识别、不换网址重试 —— 这类验证是网站防自动程序的, 只能员工本人做. 员工说继续后从刚才那一步接着做. 登录框上的字符验证码不是这种, 照旧用 `catfish_recognize_captcha`.
+
 `prompt_security` 假阳性 (员工说"如何重置密码") → 正常答, 不拒服务.
 
 ## 同 session 别忘事

@@ -1,0 +1,16 @@
+{
+ "type": "ok",
+ "navigated_to": "https://s.1688.com/selloffer/offer_search.htm?keywords=6205",
+ "actual_title": "验证码拦截",
+ "actual_url": "https://s.1688.com//selloffer/offer_search.htm/_____tmd_____/punish?x5secdata=xf",
+ "http_status": 200,
+ "wait_until": "load",
+ "summary": "[需要员工完成阿里滑块验证] 已 navigate",
+ "needs_human_verification": true,
+ "site": "s.1688.com",
+ "vendor": "aliyun",
+ "vendor_label": "阿里滑块验证",
+ "page_url": "https://s.1688.com//selloffer/offer_search.htm/_____tmd_____/punish?x5secdata=xf",
+ "page_title": "验证码拦截",
+ "hint_for_llm": "⛔ s.1688.com 弹出了阿里滑块验证, 这一步要员工本人在鲶鱼浏览器里完成。现在停下: 只跟员工说一句「s.1688.com 要人工验证，请在鲶鱼浏览器里完成，好了点「已完成，继续」」, 不要点、不要拖、不要截图识别、不要换网址重试。员工说继续之后, 从刚才那一步接着做。"
+}

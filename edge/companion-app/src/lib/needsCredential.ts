@@ -161,15 +161,44 @@ export function usernameRetryPrompt(site: string): string {
   return `${site} 的登录用户名我已经存好了，请重新执行刚才那一步。`;
 }
 
+/** 12/08: `needs_human_verification` —— 网页弹了滑块 / 点选 / 拼图等人机验证
+ * (tool-bridge browser_challenge)。这类验证只能员工本人做: 卡片底下给一个
+ * 「已完成，继续」按钮, 点了让小鲶从刚才那一步接着做。
+ *
+ * 判据跟上面两个一样严 (卡工具名 + 结构化 + 恰好布尔 true): 网页原文在 snapshot
+ * 的 elements 里, 是嵌套的字符串, 走不到顶层, 伪造不出这个标记。 */
+export interface HumanVerifyRequest {
+  site: string;
+  vendorLabel: string;
+  pageUrl: string;
+}
+
+/** 只有这几个浏览器工具会在结果上挂 needs_human_verification。 */
+const HUMAN_VERIFY_TOOLS = ["catfish_browser_goto", "catfish_browser_snapshot", "catfish_browser_click"];
+
+export function parseNeedsHumanVerification(result: unknown, toolName: string): HumanVerifyRequest | null {
+  const o = _peelFlagged(result, toolName, "needs_human_verification", HUMAN_VERIFY_TOOLS);
+  if (!o) return null;
+  const site = str(o.site);
+  if (!site) return null;
+  return { site, vendorLabel: str(o.vendor_label) || "人机验证", pageUrl: str(o.page_url) };
+}
+
+/** 员工点「已完成，继续」后发给模型的话。 */
+export function humanVerifyContinuePrompt(site: string): string {
+  return `${site} 的验证我已经在浏览器里完成了，请从刚才那一步接着做。`;
+}
+
 /** 剥信封找到带 `flag === true` 的那层对象。认不出来返 null, 永不抛。 */
 function _peelFlagged(
   result: unknown,
   toolName: string,
-  flag: "needs_credential" | "needs_username",
+  flag: "needs_credential" | "needs_username" | "needs_human_verification",
+  tools: string[] = [FILL_TOOL],
 ): Record<string, unknown> | null {
   // hermes 侧叫 mcp__catfish_tools__catfish_browser_fill，Companion 本地执行
   // 时叫 catfish_browser_fill —— 用 endsWith 同时认这两条路。
-  if (!toolName || !toolName.endsWith(FILL_TOOL)) return null;
+  if (!toolName || !tools.some((t) => toolName.endsWith(t))) return null;
 
   let obj: unknown = result;
   if (typeof result === "string") {

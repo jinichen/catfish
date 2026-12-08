@@ -16,6 +16,7 @@
   **路径 C — 自估坐标 (兜底, 不准但快)**: LLM 看截图自己估"按钮在 (450, 380)", 直传 coordinates 点. 122b 视觉估坐标偏 50-100 像素常见, 不优先用.
 
 **4. catfish_recognize_captcha** — 有验证码时调这个走 vision OCR, 返 `{text, confidence}`. 别让 LLM 自己 OCR (不准).
+   只管登录框上的**字符**验证码. 滑块 / 点选 / 拼图 / 整页人机拦截不归它 —— 工具结果带 `needs_human_verification` 时停下, 请员工在鲶鱼浏览器里完成后点「已完成，继续」, 不点不拖不重试.
 
 **5. catfish_browser_fill** — 填用户名密码. 用户名先调 `username_for_site=true` (员工在登录密码里存过就直接填; 返 `needs_username` 时 Companion 同样在那条 tool call 底下弹用户名框, 你说一句"存一下我接着填"然后停, 员工存完再调一次一模一样的). 密码**直接调** `secret_for_site=true`, 不预告不确认. 没存过会返 `needs_credential`, Companion 自动在那条 tool call 底下弹密码框 —— **框是 tool 结果渲染的, 不调 tool 就没有框**, 所以绝不许在没调过的情况下说"请在下面的密码框输入".
 

@@ -173,6 +173,22 @@ def _import_playwright():
         ) from e
 
 
+def _with_challenge(result: Dict[str, Any], page: Any) -> Dict[str, Any]:
+    """12/08: 页面弹了滑块 / 点选等人机验证 → 结果带 needs_human_verification (见 browser_challenge)。
+    只在成功的结果上看 —— 出错的结果本来就要模型处理, 不叠加。"""
+    if not isinstance(result, dict) or result.get("type") != "ok":
+        return result
+    from . import browser_challenge  # noqa: PLC0415
+    hit = browser_challenge.detect(page)
+    if hit:
+        # 把这个标签页切到前面, 员工一眼看得到要拖的东西 (CDP Page.bringToFront)。失败不要紧。
+        try:
+            page.bring_to_front()
+        except Exception:  # noqa: BLE001
+            pass
+    return browser_challenge.annotate(result, hit)
+
+
 def browser_goto(args: Dict[str, Any]) -> Dict[str, Any]:
     """硬 timeout 兜底 wrapper, 调 _impl. 防 Playwright 卡死锁住整个 daemon."""
     return _run_with_hard_timeout(_browser_goto_impl, args)
@@ -272,7 +288,7 @@ def _browser_goto_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                         f"重试成功: DOM 已就绪, 页面可以正常操作, 但部分资源可能还没到位."
                     )
                     fb["summary"] = "[load 超时 → domcontentloaded 降级] " + fb["summary"]
-                    return fb
+                    return _with_challenge(fb, page)
                 # 降级也失败 → 保留原始 error, 补一句说明避免 LLM 以为没试过
                 result["error"] = (
                     f"{result['error']}\n"
@@ -295,14 +311,14 @@ def _browser_goto_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                         f"以后**直接用 http://**, 不要补 https://."
                     )
                     fb_result["summary"] = "[https→http fallback] " + fb_result["summary"]
-                    return fb_result
+                    return _with_challenge(fb_result, page)
                 # fallback 也失败 → 增强原始 error 给员工更多线索
                 result["error"] = (
                     f"{result['error']}\n"
                     f"注: 已自动尝试 http fallback ({fallback_url}) 也失败 "
                     f"({fb_result.get('error', '')[:80]}). 可能员工不在公司内网, 或服务器临时挂了."
                 )
-            return result
+            return _with_challenge(result, page)
             # 不关 browser (员工日常 Chrome) / 不关 page (后续 tool 复用)
     except Exception as e:
         return {"type": "error", "error": f"playwright goto 异常: {type(e).__name__}: {e}"}
@@ -446,7 +462,7 @@ def _browser_snapshot_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                 )
             if a11y_error and snapshot_method == "dom_evaluate":
                 result["accessibility_fallback_reason"] = a11y_error
-            return result
+            return _with_challenge(result, page)
     except Exception as e:
         return {"type": "error", "error": f"playwright snapshot 异常: {type(e).__name__}: {e}"}
 

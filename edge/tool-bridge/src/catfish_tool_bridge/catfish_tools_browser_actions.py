@@ -170,7 +170,7 @@ def _browser_click_impl(args: Dict[str, Any]) -> Dict[str, Any]:
     """
     # 延迟 import —— 见文件头。打桩打的是 catfish_tools_browser 那份,
     # 顶层 import 会建新绑定, 打不到。
-    from .catfish_tools_browser import _connect_playwright_browser, _import_playwright  # noqa: PLC0415
+    from .catfish_tools_browser import _connect_playwright_browser, _import_playwright, _with_challenge  # noqa: PLC0415
 
     selector = (args.get("selector") or "").strip()
     coordinates = args.get("coordinates")
@@ -225,20 +225,20 @@ def _browser_click_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                 if selector:
                     page.click(selector, timeout=timeout_ms)
                     page.wait_for_load_state("domcontentloaded", timeout=5000)
-                    return {
+                    return _with_challenge({
                         "type": "ok",
                         "mode": "selector",
                         "selector": selector,
                         "current_url": page.url,
                         "current_title": page.title(),
                         "summary": f"✓ 点击 '{selector}' 成功. 当前页面: {page.title()}",
-                    }
+                    }, page)
                 else:
                     # coordinates 模式: page.mouse.click(x, y)
                     cx, cy = coord_xy
                     page.mouse.click(cx, cy)
                     page.wait_for_load_state("domcontentloaded", timeout=5000)
-                    return {
+                    return _with_challenge({
                         "type": "ok",
                         "mode": "coordinates",
                         "coordinates": [cx, cy],
@@ -249,7 +249,7 @@ def _browser_click_impl(args: Dict[str, Any]) -> Dict[str, Any]:
                             "注: 坐标点击没 auto-waiting, 如果页面没反应可能是点空了 — "
                             "重新截图确认位置."
                         ),
-                    }
+                    }, page)
             except Exception as e:
                 err_str = str(e)
                 if "Timeout" in err_str or "timeout" in err_str:
