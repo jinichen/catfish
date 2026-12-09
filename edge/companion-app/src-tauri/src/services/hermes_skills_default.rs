@@ -43,6 +43,9 @@ pub const DEFAULT_OFF: &[&str] = &[
     // 11/06 hermes v0.23 把这三个合并成 microsoft-office; 升级的机器上老副本不会自动删 (上游发布说明),
     // 留着技能清单里新旧两套重复 (多占提示、模型选哪个都有)
     "docx", "powerpoint", "xlsx",
+    // 12/09 旧版 hermes 自带、新版已不带 (挪去可选技能或停止维护), 升级不会删的老副本:
+    // 要连 Box / Airtable / Notion 账号的三个, 和偏开发设计的三个 —— 办公用不上, 白占提示
+    "box", "airtable", "notion", "design-md", "llm-wiki", "hermes-agent-skill-authoring",
 ];
 
 pub const MARKER: &str = ".catfish-skills-default-off.json";

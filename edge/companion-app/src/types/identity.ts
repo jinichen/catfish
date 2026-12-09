@@ -26,6 +26,11 @@ export interface SkillEntry {
   /** 10/19: 给人看的中文名 / 一句话说明 (Rust skill_names.rs, 跟 tool-bridge 同一套规则) */
   title: string;
   summary: string;
+  /** 12/09: 从哪来 —— team / department / installed / bundled / bundled_old / hub / learned / other
+   *  (Rust commands/skills_origin.rs; 只有全部技能列表填) */
+  origin?: string;
+  /** 12/09: 没被停用 (hermes config.yaml skills.disabled) */
+  enabled?: boolean;
 }
 
 export interface SkillNamespace {

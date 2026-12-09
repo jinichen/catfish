@@ -47,6 +47,16 @@ pub struct SkillEntry {
     /// 10/19: 给人看的中文名 / 一句话说明 (规则见 skill_names.rs, 跟 tool-bridge 同一套)
     pub title: String,
     pub summary: String,
+    /// 12/09: 从哪来的 (team / department / installed / bundled / bundled_old / hub / learned / other),
+    /// 只有「全部技能」列表 (list_installed_skills) 填, 规则见 skills_origin.rs。别处是空串。
+    pub origin: String,
+    /// 12/09: 没在 hermes config.yaml skills.disabled 里 (只有 list_installed_skills 填, 别处恒 true)
+    pub enabled: bool,
+    /// frontmatter 的 author / 有没有 platforms —— 只给 skills_origin 判来源用, 不发给前端
+    #[serde(skip)]
+    pub author: String,
+    #[serde(skip)]
+    pub has_platforms: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,6 +107,10 @@ fn parse_skill_md_with_protected(manifest_path: &Path, is_protected: bool) -> Op
             is_protected,
             title,
             summary,
+            origin: String::new(),
+            enabled: true,
+            author: String::new(),
+            has_platforms: false,
         });
     }
     // 找 frontmatter 边界：---\n....---\n
@@ -131,6 +145,8 @@ fn parse_skill_md_with_protected(manifest_path: &Path, is_protected: bool) -> Op
     let fm_desc = value.get("description").and_then(|v| v.as_str());
     let title = super::skill_names::title_from(fm_title, fm_desc, body, &dir_name);
     let summary = super::skill_names::summary_from(fm_desc, body);
+    let author = value.get("author").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let has_platforms = value.get("platforms").is_some();
     Some(SkillEntry {
         name,
         description,
@@ -139,6 +155,10 @@ fn parse_skill_md_with_protected(manifest_path: &Path, is_protected: bool) -> Op
         is_protected,
         title,
         summary,
+        origin: String::new(),
+        enabled: true,
+        author,
+        has_platforms,
     })
 }
 
@@ -323,7 +343,7 @@ fn scan_skills_root_filtered_full(
 pub(crate) const UNCATEGORIZED: &str = "未分类";
 
 /// 兼容老 caller — 等价 scan_skills_root_filtered(root, ns_prefix, None).
-fn scan_skills_root(root: &Path, ns_prefix: &str) -> Vec<SkillNamespace> {
+pub(super) fn scan_skills_root(root: &Path, ns_prefix: &str) -> Vec<SkillNamespace> {
     scan_skills_root_filtered(root, ns_prefix, None)
 }
 
@@ -448,6 +468,12 @@ pub(crate) fn list_installed_skills_blocking() -> Result<Vec<SkillNamespace>, St
         local_installed.retain(|ns| is_installed_namespace(&ns.namespace));
         local_installed.sort_by(|a, b| a.namespace.cmp(&b.namespace));
         result.extend(local_installed);
+    }
+
+    // 12/09: 标上每个技能从哪来、开着没 (「高级」页按来源分组、每行一个开关)
+    if let Some(home) = home_dir() {
+        let idx = super::skills_origin::OriginIndex::load(&crate::services::catfish_paths::hermes_home_for(&home));
+        super::skills_origin::annotate(&mut result, &idx);
     }
 
     Ok(result)

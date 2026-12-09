@@ -14,12 +14,15 @@
  *   - `+ 接入 MCP` 按钮 → modal 输 name/command/args → addMcpServer (改 config.yaml) → reload
  *   - 每个 unprotected 行右侧 hover 显 "卸载" link → inline 二次 confirm → 移 trash + 5s undo
  *   - 加 .install-dialog* / .undo-toast* CSS class 群 (globals.css)
+ *
+ * 12/09: 技能列表 (分组 / 开关 / 卸载) 挪到 SkillsOverview, 这张卡只剩工具服务 (MCP) 和手动安装。
+ * 技能数据由「高级」页 (SkillsAdvancedCard) 读一次传进来, 两张卡共用 —— 装完 zip 那边立刻能看到。
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { promptDialog } from "../../components/dialogs";
-import { useInstalledSkillsAndMcp } from "../../hooks/useIdentity";
-import type { McpServerEntry, SkillEntry, SkillNamespace } from "../../types/identity";
+import type { useInstalledSkillsAndMcp } from "../../hooks/useIdentity";
+import type { McpServerEntry } from "../../types/identity";
 // 8/15: 本文件原来 971 行, 过了 CLAUDE.md §1 的 800 红线。下面两块是从这里
 // 搬出去的**同一批组件**:
 //   · Parts    纯展示零件 (倒计时 / 统计 / 分组 / 行), 无 store 无 Tauri 调用
@@ -28,7 +31,6 @@ import type { McpServerEntry, SkillEntry, SkillNamespace } from "../../types/ide
 //              "到底发生了什么"要只有一个地方能看全。
 import {
   McpRow,
-  NamespaceRow,
   Section,
   Stat,
   SubGroup,
@@ -46,8 +48,6 @@ import {
   mcpOauthLogin,
   removeMcpServer,
   restoreMcpServer,
-  restoreSkill,
-  uninstallSkill,
   type InstallResult,
   type RemovedMcp,
 } from "../../lib/tauri";
@@ -69,22 +69,21 @@ type Modal =
   | { kind: "install-skill-result"; result: InstallResult }
   | { kind: "add-mcp" }
   | { kind: "add-mcp-running" }
-  | { kind: "uninstall-confirm"; entry: SkillEntry; ns: string }
   | { kind: "remove-mcp-confirm"; mcp: McpServerEntry };
 
 interface UndoState {
   trashPath: string;
   originalPath: string;
   label: string;          // skill name 或 mcp name
-  kind: "skill" | "mcp-removed";
+  kind: "mcp-removed";
   // mcp 删了不走 trash (改 yaml 没法 atomic undo), 这里 originalPath 留空, 走"提示式" undo (再 add 回去, 需员工填)
   /** MCP 卸载时拿走的配置 + 密钥 (撤销时原样放回) */
   mcpRemoved?: RemovedMcp;
   expiresAt: number;
 }
 
-export default function SkillsMcpCard() {
-  const { skills, mcps, error, reload } = useInstalledSkillsAndMcp();
+export default function SkillsMcpCard({ data }: { data: ReturnType<typeof useInstalledSkillsAndMcp> }) {
+  const { mcps, error, reload } = data;
   const [modal, setModal] = useState<Modal>({ kind: "none" });
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
@@ -140,27 +139,6 @@ export default function SkillsMcpCard() {
 
   const dismissInstallZip = () => setInstallZip({ phase: "idle" });
 
-  // E7.P1: 按 isProtected 拆 2 段 — 团队审定 vs 我装的.
-  const { protectedNs, openNs } = useMemo(() => {
-    if (!skills) return { protectedNs: [], openNs: [] };
-    const protectedAcc: SkillNamespace[] = [];
-    const openAcc: SkillNamespace[] = [];
-    for (const ns of skills) {
-      const prot = ns.skills.filter((s) => s.isProtected);
-      const open = ns.skills.filter((s) => !s.isProtected);
-      if (prot.length > 0) {
-        protectedAcc.push({ namespace: ns.namespace, skills: prot });
-      }
-      if (open.length > 0) {
-        openAcc.push({ namespace: ns.namespace, skills: open });
-      }
-    }
-    return { protectedNs: protectedAcc, openNs: openAcc };
-  }, [skills]);
-
-  const totalSkills =
-    skills?.reduce((sum, ns) => sum + ns.skills.length, 0) ?? 0;
-  const totalNamespaces = skills?.length ?? 0;
   const protectedMcps = mcps?.filter((m) => m.isProtected) ?? [];
   const openMcps = mcps?.filter((m) => !m.isProtected) ?? [];
 
@@ -176,34 +154,10 @@ export default function SkillsMcpCard() {
     return () => clearInterval(tick);
   }, [undo]);
 
-  const handleUninstall = async (entry: SkillEntry, ns: string) => {
-    setActionErr(null);
-    try {
-      const r = await uninstallSkill(entry.path);
-      setUndo({
-        trashPath: r.trashPath,
-        originalPath: r.originalPath,
-        label: `${ns}/${entry.name}`,
-        kind: "skill",
-        expiresAt: Date.now() + 5000,
-      });
-      reload();
-    } catch (e) {
-      setActionErr(String(e));
-    }
-    setModal({ kind: "none" });
-  };
 
   const handleRestore = async () => {
     if (!undo) return;
-    if (undo.kind === "skill") {
-      try {
-        await restoreSkill(undo.trashPath, undo.originalPath);
-        reload();
-      } catch (e) {
-        setActionErr(`还原失败: ${e}`);
-      }
-    } else if (undo.kind === "mcp-removed" && undo.mcpRemoved) {
+    if (undo.mcpRemoved) {
       try {
         await restoreMcpServer(undo.mcpRemoved);
         reload();
@@ -261,7 +215,7 @@ export default function SkillsMcpCard() {
             style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 15, fontWeight: 600 }}
             title="装好可直接用的 skill — 团队审定 / 内置 / marketplaces 装的 / 装的 zip + URL / 部门 publish. 鲶鱼对话时自动可调."
           >
-            全部技能和工具服务
+            工具服务 (MCP) 和手动安装
           </h3>
         </div>
         <div className="dashboard-skills__top-actions">
@@ -396,13 +350,9 @@ export default function SkillsMcpCard() {
       )}
       {actionOk && !actionErr && <div className="dashboard-skills__ok">✓ {actionOk}</div>}
 
-      {!error && (skills || mcps) && (
+      {!error && mcps && (
         <>
           <div className="dashboard-skills__stats">
-            <Stat
-              label="技能"
-              value={`${totalSkills} 个 / ${totalNamespaces} 类`}
-            />
             <Stat label="工具服务 (MCP)" value={`${mcps?.length ?? 0} 个`} />
           </div>
 
@@ -442,54 +392,10 @@ export default function SkillsMcpCard() {
             </Section>
           )}
 
-          {(protectedNs.length > 0 || openNs.length > 0) && (
-            <Section title="全部技能 (按分类, 含 hermes 自带的)">
-              {protectedNs.length > 0 && (
-                <SubGroup
-                  label={`团队审定 · ${protectedNs.reduce(
-                    (s, n) => s + n.skills.length,
-                    0,
-                  )} 个`}
-                  locked
-                >
-                  <ul className="dashboard-skills__ns-grid">
-                    {protectedNs.map((ns) => (
-                      <NamespaceRow key={ns.namespace} ns={ns} locked />
-                    ))}
-                  </ul>
-                </SubGroup>
-              )}
-              {openNs.length > 0 && (
-                <SubGroup
-                  label={`我装的 · ${openNs.reduce(
-                    (s, n) => s + n.skills.length,
-                    0,
-                  )} 个`}
-                >
-                  <ul className="dashboard-skills__ns-grid">
-                    {openNs.map((ns) => (
-                      <NamespaceRow
-                        key={ns.namespace}
-                        ns={ns}
-                        locked={false}
-                        onUninstall={(entry) =>
-                          setModal({
-                            kind: "uninstall-confirm",
-                            entry,
-                            ns: ns.namespace,
-                          })
-                        }
-                      />
-                    ))}
-                  </ul>
-                </SubGroup>
-              )}
-            </Section>
-          )}
         </>
       )}
 
-      {!error && !skills && !mcps && (
+      {!error && !mcps && (
         <div className="dashboard-skills__hint">加载中…</div>
       )}
 
@@ -593,30 +499,6 @@ export default function SkillsMcpCard() {
           </div>
         </Dialog>
       )}
-      {modal.kind === "uninstall-confirm" && (
-        <Dialog
-          title={`卸载 ${modal.ns}/${modal.entry.name} ?`}
-          onClose={() => setModal({ kind: "none" })}
-        >
-          <div className="install-dialog__hint">
-            skill 会移到 <code>~/.catfish/.trash/skills/</code>, 5 秒内 toast 可点"撤销"恢复.
-          </div>
-          <div className="install-dialog__actions">
-            <button
-              className="approval-banner__btn-link"
-              onClick={() => setModal({ kind: "none" })}
-            >
-              取消
-            </button>
-            <button
-              className="approval-banner__btn-deny"
-              onClick={() => void handleUninstall(modal.entry, modal.ns)}
-            >
-              卸载
-            </button>
-          </div>
-        </Dialog>
-      )}
       {modal.kind === "remove-mcp-confirm" && (
         <Dialog
           title={`移除 MCP ${modal.mcp.name} ?`}
@@ -650,7 +532,7 @@ export default function SkillsMcpCard() {
         <div className="undo-toast">
           <span className="undo-toast__icon"><ArrowCounterClockwise size={16} aria-hidden="true" style={{ display: "block" }} /></span>
           <span>
-            {undo.kind === "skill" ? "已卸载" : "已移除 MCP"}{" "}
+            已移除 MCP{" "}
             <code>{undo.label}</code>
           </span>
           <button
