@@ -685,6 +685,7 @@ export default function EmailTab() {
             initialBody=""
             inReplyToMsgId={null}
             account={defaultAccount}
+            accounts={accounts}
             originalMessage={null}
             agentName={agentName}
             agentPersonality={agentPersonality}

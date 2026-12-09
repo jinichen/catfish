@@ -66,8 +66,9 @@ import { type Personality } from "../../../lib/agent";
 import { _mergeReplyDraftWithQuote } from "./helpers";
 import RecipientInput from "./RecipientInput";
 import ComposeAttachments, { type KeptAttachment } from "./ComposeAttachments";
+import FromAccountSelect, { pickFromAccount, rememberFromAccount, sendableAccounts } from "./FromAccountSelect";
 import { useAttachLimitMb } from "./AttachLimitSetting";
-import type { PickedAttachment } from "../../../lib/tauri";
+import type { EmailAccountItem, PickedAttachment } from "../../../lib/tauri";
 
 export interface ComposeOriginalMessage {
   id: string;
@@ -107,6 +108,8 @@ export interface ComposeCoreProps {
   initialAttachments?: PickedAttachment[];
   /** 走真账号. 回复场景传 msg.account, 新建场景 parent 决定 (default account) */
   account?: string;
+  /** 12/09: 本机所有邮箱账号 —— 写新邮件时给「发件人」下拉用 (回复 / 转发 / 改草稿不出) */
+  accounts?: EmailAccountItem[];
 
   /** 11/18 转发: 原邮件 id + 它的附件 (给员工看会带上哪些)。正文框里只写附言, 原文由后台接在后面 */
   forwardOf?: { id: string; attachments: Array<{ filename: string; size_bytes: number }> } | null;
@@ -139,6 +142,7 @@ export default function ComposeCore({
   existingAttachments = [],
   initialAttachments = [],
   account,
+  accounts,
   originalMessage = null,
   threadCandidates = [],
   agentName,
@@ -174,6 +178,10 @@ export default function ComposeCore({
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendResult, setSendResult] = useState<string | null>(null);
   const [sendConfirmPending, setSendConfirmPending] = useState(false);
+  // 12/09: 写新邮件可选发件人; 回复 / 转发 / 改草稿落回原邮件的账号, 不给选
+  const fromChoices = inReplyToMsgId || replacesDraftId || forwardOf ? [] : sendableAccounts(accounts);
+  const [fromPicked, setFromPicked] = useState<string | undefined>(undefined);
+  const sendAccount = fromChoices.length ? (fromPicked ?? pickFromAccount(fromChoices, account)) : account;
 
   // P3.5.57 Phase 2 (6/22 林舟): Compose 内"让小鲶帮我拟稿" 状态
   const [draftingLlm, setDraftingLlm] = useState(false);
@@ -209,6 +217,7 @@ export default function ComposeCore({
     setSendConfirmPending(false);
     setDraftLlmError(null);
     setDraftLlmDone(false);
+    setFromPicked(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
@@ -392,12 +401,13 @@ export default function ComposeCore({
         subject: composeSubject,
         body: composeBody,
         inReplyTo: inReplyToMsgId || undefined,
-        account: account,
+        account: sendAccount,
         replaces: replacesDraftId || undefined,
         ...attachmentArgs,
       });
       const parsed = JSON.parse(resultJson);
       const draftId = parsed?.draft_id ?? "ok";
+      if (fromChoices.length) rememberFromAccount(sendAccount);
       onSaveDraftSuccess?.(draftId);
       onClose(); // 保存成功关 panel
     } catch (e) {
@@ -429,7 +439,7 @@ export default function ComposeCore({
         subject: composeSubject,
         body: composeBody,
         inReplyTo: inReplyToMsgId || undefined,
-        account: account,
+        account: sendAccount,
         replaces: replacesDraftId || undefined,
         ...attachmentArgs,
       });
@@ -442,6 +452,7 @@ export default function ComposeCore({
       const sendJson = await emailSendMessage(draftId);
       console.log("[BL-EMAIL-COMPOSE-SEND] 发送成功", sendJson);
       setSendResult("✓ 已发送");
+      if (fromChoices.length) rememberFromAccount(sendAccount);
       onSendSuccess?.(draftId);
       // 2s 后关 panel (跟 DetailPane 老逻辑一致, 给员工看"✓ 已发送" 反馈)
       setTimeout(() => {
@@ -471,6 +482,9 @@ export default function ComposeCore({
         gap: 10,
       }}
     >
+      {fromChoices.length > 0 && (
+        <FromAccountSelect choices={fromChoices} value={sendAccount} onChange={setFromPicked} disabled={sending || drafting} />
+      )}
       {/* to */}
       <label style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
         <span style={{ width: 50, color: "var(--catfish-text-muted)", flex: "0 0 auto" }}>

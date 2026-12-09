@@ -33,6 +33,26 @@ from .adapters.base import (
 from .cli_output import _err
 
 
+def _adapter_for_account(adapters: list[EmailAdapter], account: str) -> EmailAdapter | None:
+    """12/09: 新写的邮件按员工选的发件账号落到**那个账号所在的来源**。
+
+    原来新邮件一律落「第一个能起草的来源」(Apple Mail), 员工的默认账号是 IMAP 直连的
+    QQ 邮箱时, Apple Mail 里根本没有这个账号, 起草直接失败 (林舟实撞)。
+    列账号失败的来源跳过, 都对不上就返回 None (交给后面的老规则)。
+    """
+    want = account.strip().lower()
+    for a in adapters:
+        if not getattr(a, "supports_drafts", False):
+            continue
+        try:
+            owned = a.list_accounts()
+        except (EmailAdapterError, OSError):
+            continue
+        if any(want in ((acc.address or "").lower(), (acc.name or "").lower()) for acc in owned):
+            return a
+    return None
+
+
 def _cmd_draft(adapters: list[EmailAdapter], args) -> int:
     """5/18 BL-COMPANION-EMAIL-TAB-STEP2: 起草到 Drafts, 不发送.
 
@@ -77,6 +97,8 @@ def _cmd_draft(adapters: list[EmailAdapter], args) -> int:
             ):
                 target = a
                 break
+    if target is None and args.account:
+        target = _adapter_for_account(adapters, args.account)
     if target is None:
         for a in adapters:
             if getattr(a, "supports_drafts", False):
@@ -168,7 +190,7 @@ def _cmd_draft(adapters: list[EmailAdapter], args) -> int:
         print(f"✓ 草稿已落 {target.name} Drafts (id={msg_id})")
         print(f"  收件人: {', '.join(to_list)}")
         print(f"  主题:   {args.subject}")
-        print(f"  → 打开 Mail.app Drafts 文件夹 review + 点发送")
+        print("  → 去鲶鱼「邮件 → 草稿箱」或邮件客户端里检查后发送")
     return 0
 
 

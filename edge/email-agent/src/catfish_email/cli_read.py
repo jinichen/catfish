@@ -122,6 +122,8 @@ def _cmd_accounts(adapters: list[EmailAdapter], args) -> int:
         for a in accs:
             d = asdict(a)
             d["client"] = adapter.name
+            # 12/09: 能不能从这个账号写新邮件 (写信页「发件人」只列能用的)
+            d["can_draft"] = bool(getattr(adapter, "supports_drafts", False))
             all_accs.append(d)
 
     for error in errors:

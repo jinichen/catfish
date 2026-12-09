@@ -38,6 +38,7 @@ export default function ComposeDialog({ title, subject, body, initialTo = "", at
   const personality = useAgentStore((s) => s.personality);
   const limitMb = useAttachLimitMb();
   const [account, setAccount] = useState<string | undefined>(undefined);
+  const [accounts, setAccounts] = useState<EmailAccountItem[]>([]);
   const [dropped, setDropped] = useState(false);
 
   useEffect(() => {
@@ -45,6 +46,7 @@ export default function ComposeDialog({ title, subject, body, initialTo = "", at
       try {
         const list = JSON.parse(j) as EmailAccountItem[];
         setAccount(list.find((a) => a.is_default)?.address || list[0]?.address);
+        setAccounts(list);
       } catch { /* 读不到账号就让 ComposeCore 用缺省 */ }
     }).catch(() => undefined);
   }, []);
@@ -102,6 +104,7 @@ export default function ComposeDialog({ title, subject, body, initialTo = "", at
               initialAttachments={files}
               inReplyToMsgId={null}
               account={account}
+              accounts={accounts}
               originalMessage={null}
               agentName={agentName}
               agentPersonality={personality}

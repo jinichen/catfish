@@ -219,4 +219,5 @@ export interface EmailAccountItem {
   address: string;
   is_default: boolean;
   client?: string;  // apple_mail / foxmail_mac, 老 CLI 输出可能没这字段
+  can_draft?: boolean;  // 12/09: 这个来源能不能写新邮件, 老 CLI 没这字段 (当能)
 }
