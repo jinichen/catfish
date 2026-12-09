@@ -62,6 +62,10 @@ def reviewed(path: Path) -> dict[str, str]:
 
 
 def main() -> int:
+    # Windows 打包机的控制台是 cp1252, 打 ✓ / 中文会 UnicodeEncodeError 直接把打包弄挂 (12/09 MSI 实录)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
