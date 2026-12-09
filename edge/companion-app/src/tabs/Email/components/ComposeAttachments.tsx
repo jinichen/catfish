@@ -101,6 +101,7 @@ export default function ComposeAttachments({
           type="button"
           onClick={() => void pick()}
           disabled={disabled}
+          title="选文件, 也可以直接把文件拖进写信区"
           style={{
             border: "1px solid var(--catfish-border)",
             background: "var(--catfish-bg)",
@@ -115,6 +116,7 @@ export default function ComposeAttachments({
         >
           <Ico as={Paperclip} />添加附件
         </button>
+        {!added.length && !kept.length && <span style={{ fontSize: 12, color: "var(--catfish-text-muted)" }}>或把文件拖进来</span>}
         {kept.map((a) =>
           chip(`kept:${a.filename}`, a.filename, a.size_bytes, "原有", () => onChangeKept(kept.filter((k) => k.filename !== a.filename))),
         )}

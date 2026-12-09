@@ -57,6 +57,7 @@ pub mod curator;
 pub mod dream; // P3.5.1 (6/15 林舟): Dream Engine — 员工主动触发 long-term 蒸馏, picker model
 pub mod email_search; // 11/19: 邮件页搜索框搜列表以外更早的信
 pub mod email_list_cache; // 10/31: 邮件列表落盘缓存, 重启后先显示上次的列表
+pub mod email_drop; // 12/09: 写邮件把文件拖进来当附件 (网页拖放没有本机路径, 这里落临时文件)
 pub mod email; // BL-COMPANION-EMAIL-DIGEST (5/18): 邮件简报卡的后端 shell-out
 pub mod email_last_draft; // 9/29: 最近存进草稿箱的那封 → 对话结束后跳到草稿箱
 pub mod endpoints;

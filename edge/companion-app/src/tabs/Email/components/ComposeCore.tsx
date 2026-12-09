@@ -65,7 +65,8 @@ import {
 import { type Personality } from "../../../lib/agent";
 import { _mergeReplyDraftWithQuote } from "./helpers";
 import RecipientInput from "./RecipientInput";
-import ComposeAttachments, { type KeptAttachment } from "./ComposeAttachments";
+import ComposeAttachments, { mergePicked, type KeptAttachment } from "./ComposeAttachments";
+import { useAttachmentDrop } from "./useAttachmentDrop";
 import FromAccountSelect, { pickFromAccount, rememberFromAccount, sendableAccounts } from "./FromAccountSelect";
 import { useAttachLimitMb } from "./AttachLimitSetting";
 import type { EmailAccountItem, PickedAttachment } from "../../../lib/tauri";
@@ -164,6 +165,8 @@ export default function ComposeCore({
   const [keptAttachments, setKeptAttachments] = useState<KeptAttachment[]>(replacesDraftId ? existingAttachments : []);
   // 11/12: 上限员工在「邮件 → 设置」里改, 存草稿时也传给 CLI
   const attachLimitMb = useAttachLimitMb();
+  // 12/09: 文件直接拖进写信区当附件 (跟「添加附件」选的合在一起去重)
+  const drop = useAttachmentDrop((picked) => setAddedAttachments((cur) => mergePicked(cur, picked)));
   const attachmentsTooBig =
     addedAttachments.reduce((n, a) => n + a.size, 0) + keptAttachments.reduce((n, a) => n + (a.size_bytes || 0), 0) >
     attachLimitMb * 1024 * 1024;
@@ -471,7 +474,9 @@ export default function ComposeCore({
   // 按钮自身表达红线, 不需要文字重复.
   return (
     <div
+      {...drop.handlers}
       style={{
+        position: "relative",
         flex: 1,
         overflowY: "auto",
         padding: "var(--space-4)",
@@ -679,6 +684,7 @@ export default function ComposeCore({
         disabled={sending || drafting}
         maxBytes={attachLimitMb * 1024 * 1024}
       />
+      {drop.overlay}
 
       {/* 错误 / 成功提示 */}
       {sendError && (

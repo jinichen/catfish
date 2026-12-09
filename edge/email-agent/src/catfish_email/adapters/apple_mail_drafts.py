@@ -151,8 +151,13 @@ tell application "Mail"
     set ccList to "{CC}"
     set bccList to "{BCC}"
 
+    -- 12/09: 正文空着时文件是空的, read 空文件报 -39 (文件结尾错误), 整个起草失败 (林舟实撞:
+    -- 只带附件、不写正文的新邮件发不出去)。跟下面读附件清单一样包 try, 空就是空正文。
     set fileRef to open for access POSIX file bodyPath
-    set bodyText to (read fileRef as «class utf8»)
+    set bodyText to ""
+    try
+        set bodyText to (read fileRef as «class utf8»)
+    end try
     close access fileRef
 
     -- 11/11: Mail files a saved draft by its own rules, not always in the Drafts box of the account

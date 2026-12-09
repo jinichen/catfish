@@ -124,6 +124,9 @@ export interface PickedAttachment {
 }
 /** 原生多选文件框; 取消返回空数组 */
 export const emailPickAttachments = () => rawInvoke<PickedAttachment[]>("email_pick_attachments");
+/** 12/09: 拖进来的文件一段 (base64) 写进本机暂存, 第一段 path=null, 后面传第一段交回的 path */
+export const emailStageDroppedPart = (path: string | null, name: string, dataB64: string) =>
+  rawInvoke<PickedAttachment>("email_stage_dropped_part", { path, name, dataB64 });
 export const emailCreateDraft = (args: CreateDraftArgs) =>
   rawInvoke<string>("email_create_draft", {
     to: args.to,

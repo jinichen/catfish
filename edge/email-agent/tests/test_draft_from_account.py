@@ -87,3 +87,15 @@ def test_accounts_listing_says_which_accounts_can_write(capsys):
 
     out = json.loads(capsys.readouterr().out)
     assert [(a["client"], a["can_draft"]) for a in out] == [("foxmail_mac", False), ("imap", True)]
+
+
+def test_apple_mail_empty_body_read_is_guarded():
+    """12/09: 正文空着 → 正文临时文件是空的, AppleScript read 空文件报 -39 (文件结尾错误),
+    只带附件不写正文的新邮件整个起草失败。读正文要跟读附件清单一样包 try。"""
+    from catfish_email.adapters.apple_mail_drafts import _AS_CREATE_DRAFT
+
+    head = _AS_CREATE_DRAFT.split("read fileRef", 1)[0]
+    assert 'set bodyText to ""' in head
+    assert head.rsplit('set bodyText to ""', 1)[1].split()[0] == "try"  # 读之前先进 try
+    tail = _AS_CREATE_DRAFT.split("read fileRef", 1)[1]
+    assert tail.index("end try") < tail.index("close access fileRef")
