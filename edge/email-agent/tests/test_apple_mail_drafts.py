@@ -156,7 +156,7 @@ def _run_recorder(create_out: str, *, delete_raises: Exception | None = None):
     def fake_run(script, **_):
         calls.append(script)
         if "repeat with acc in every account" in script:
-            return f"Google{FS}me@gmail.com{FS}1\x1eExampleGroup{FS}me@corp.cn{FS}0\x1e"
+            return f"Google{FS}me@gmail.example{FS}1\x1eExampleGroup{FS}me@corp.cn{FS}0\x1e"
         if "make new outgoing message" in script and "save newMsg in mbx" in script:
             return create_out
         if "delete d" in script and "draftById" in script:
@@ -366,7 +366,7 @@ def _list_run(bulk_out=None, bulk_error=None):
     def fake_run(script, **_):
         calls.append(script)
         if "repeat with acc in every account" in script:
-            return f"Google{FS}me@gmail.com{FS}1\x1e"
+            return f"Google{FS}me@gmail.example{FS}1\x1e"
         if "messages lo thru hi of mb" in script:
             if bulk_error:
                 raise bulk_error
@@ -383,7 +383,7 @@ def _list(fake_run, **filt):
         patch.object(am, "_is_mail_running", return_value=True),
         patch.object(am, "_run_osascript", side_effect=fake_run),
     ):
-        return AppleMailAdapter().list_messages(ListFilter(account="me@gmail.com", **filt))
+        return AppleMailAdapter().list_messages(ListFilter(account="me@gmail.example", **filt))
 
 
 def test_list_fetches_in_bulk_and_asks_mail_for_accounts_once():
@@ -431,7 +431,7 @@ def test_account_settings_are_read_without_passwords(capsys):
 
     rows = (
         f"ExampleGroup{FS}me@example.cn{FS}imap{FS}imap.example.cn{FS}me@example.cn{FS}993{FS}1\x1e"
-        f"Google{FS}me@gmail.com{FS}imap{FS}imap.gmail.com{FS}{FS}993{FS}1\x1e"
+        f"Google{FS}me@gmail.example{FS}imap{FS}imap.gmail.com{FS}{FS}993{FS}1\x1e"
         f"Old{FS}old@example.cn{FS}pop{FS}pop.example.cn{FS}old{FS}995{FS}1\x1e"
     )
     with (
@@ -441,7 +441,7 @@ def test_account_settings_are_read_without_passwords(capsys):
         assert _cmd_mail_accounts([AppleMailAdapter()], None) == 0
     got = json.loads(capsys.readouterr().out)
     assert [g["host"] for g in got] == ["imap.example.cn", "imap.gmail.com", "pop.example.cn"]
-    assert got[1]["user"] == "me@gmail.com", "用户名空着时用邮箱地址"
+    assert got[1]["user"] == "me@gmail.example", "用户名空着时用邮箱地址"
     assert [g["protocol"] for g in got] == ["imap", "imap", "pop"]
     assert got[0]["port"] == 993 and got[0]["client"] == "apple_mail"
     assert not any("password" in g for g in got)

@@ -11,7 +11,7 @@ vi.mock("./ArchivePanel", () => ({ default: () => null }));
 import MailSettingsPanel from "./MailSettingsPanel";
 import { getAutoLoadImages, setAutoLoadImages } from "../../../lib/emailRemoteImages";
 
-const mac = { name: "Google", address: "me@gmail.com", is_default: true, client: "apple_mail" };
+const mac = { name: "Google", address: "me@gmail.example", is_default: true, client: "apple_mail" };
 const imap = { name: "me@example.cn", address: "me@example.cn", is_default: false, client: "imap" };
 
 describe("MailSettingsPanel", () => {
@@ -19,7 +19,7 @@ describe("MailSettingsPanel", () => {
 
   it("只靠邮件客户端读信: 只列账号, 不出现 IMAP 和保留时间", () => {
     render(<MailSettingsPanel accounts={[mac]} onChanged={() => {}} />);
-    expect(screen.getByText(/Google \(me@gmail.com\)/)).toBeTruthy();
+    expect(screen.getByText(/Google \(me@gmail.example\)/)).toBeTruthy();
     expect(screen.queryByText("IMAP 卡片")).toBeNull();
     expect(screen.queryByText(/保留多久/)).toBeNull();
   });

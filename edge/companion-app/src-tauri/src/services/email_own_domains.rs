@@ -192,12 +192,15 @@ mod tests {
         assert!(is_own_sender("x@fj.example-group.cn", &own));
         assert!(!is_own_sender("x@evilexample-group.cn", &own));
         assert!(!is_own_sender("x@example-group.cn.attacker.com", &own));
-        assert!(!is_own_sender("x@gmail.com", &own));
+        assert!(!is_own_sender("x@gmail.example", &own));
     }
 
     #[test]
     fn 公共邮箱不算本单位() {
-        let d = work_domains(["alice@example-group.cn", "user@gmail.example", "someone@icloud.com", "x@QQ.com"]);
+        // 地址从 PUBLIC_MAIL 现拼 (测试里不写死真实邮箱服务商的地址), 顺带每个公共邮箱都过一遍; 大写也认
+        let mut addrs = vec!["alice@example-group.cn".to_string()];
+        addrs.extend(PUBLIC_MAIL.iter().map(|d| format!("user@{}", d.to_uppercase())));
+        let d = work_domains(addrs.iter().map(String::as_str));
         assert_eq!(d, vec!["example-group.cn".to_string()]);
     }
 

@@ -47,7 +47,7 @@ def test_list_accounts_parses_records():
     AS 'default account' 语法在 macOS Sequoia 挂 -2741, MVP 不识别默认账号)."""
     stdout = (
         f"工作{FS}work@example.com{FS}0{RS}"
-        f"个人{FS}me@gmail.com{FS}0{RS}"
+        f"个人{FS}me@gmail.example{FS}0{RS}"
         f"测试{FS}test@test.cn{FS}0{RS}"
     )
     # mock _is_mail_running True + _run_osascript 第 2 次调返 stdout
@@ -59,7 +59,7 @@ def test_list_accounts_parses_records():
         accounts = adapter.list_accounts()
     assert len(accounts) == 3
     assert accounts[0] == Account(name="工作", address="work@example.com", is_default=False)
-    assert accounts[1] == Account(name="个人", address="me@gmail.com", is_default=False)
+    assert accounts[1] == Account(name="个人", address="me@gmail.example", is_default=False)
     assert accounts[2].name == "测试"
 
 
@@ -255,8 +255,8 @@ def test_search_default_account_none_iterates_all_accounts():
     account) 永远漏. 新逻辑应遍历 3 个 account 都搜.
     """
     accounts_stdout = (
-        f"iCloud{FS}a@icloud.com{FS}0{RS}"
-        f"Google{FS}b@gmail.com{FS}0{RS}"
+        f"iCloud{FS}a@icloud.example{FS}0{RS}"
+        f"Google{FS}b@gmail.example{FS}0{RS}"
         f"ExampleGroup{FS}c@example-group.cn{FS}0{RS}"
     )
     # iCloud 0 命中, Google 0 命中, ExampleGroup 2 命中

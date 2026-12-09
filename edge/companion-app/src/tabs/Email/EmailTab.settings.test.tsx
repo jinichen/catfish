@@ -16,7 +16,7 @@ vi.mock("../../lib/tauri", () => ({
         date: "2026-09-18T13:05:57", is_read: false },
     ])),
   emailAccountsFetch: vi.fn(async () => JSON.stringify([
-    { name: "Google", address: "me@gmail.com", is_default: true, client: "apple_mail" },
+    { name: "Google", address: "me@gmail.example", is_default: true, client: "apple_mail" },
     { name: "ExampleGroup", address: "me@example.cn", is_default: false, client: "apple_mail" },
   ])),
   emailReadMessage: vi.fn(async () => "{}"),
@@ -64,7 +64,7 @@ describe("EmailTab 邮箱设置入口", () => {
     fireEvent.click(screen.getByText("邮箱设置"));
     expect(screen.getByText("档案进度")).toBeTruthy();
     // 9/28: 先说正在读哪些邮箱 —— Mac 上用「邮件」App 的人不该只看到一张 IMAP 卡片
-    expect(screen.getByText(/Google \(me@gmail.com\)、ExampleGroup \(me@example.cn\)/)).toBeTruthy();
+    expect(screen.getByText(/Google \(me@gmail.example\)、ExampleGroup \(me@example.cn\)/)).toBeTruthy();
     // 靠客户端读信、没配 IMAP: 不推荐 IMAP, 也不提保留时间 (林舟: "是不是很奇怪?")
     expect(screen.queryByText("IMAP 卡片")).toBeNull();
     expect(screen.queryByText(/IMAP/)).toBeNull();

@@ -109,7 +109,7 @@ def test_run_osascript_invalid_index_1719_translates_to_friendly_error():
     翻译成 DataNotFoundError + 引导用 list_accounts 拿真实名, 不是原始 AS 报错."""
     raw_err = (
         "322:363: execution error: \"Mail\" 遇到一个错误: "
-        "不能获得\"account 1 whose name = \\\"someone@icloud.com\\\"\". "
+        "不能获得\"account 1 whose name = \\\"someone@icloud.example\\\"\". "
         "无效的索引。 (-1719)"
     )
     with patch(

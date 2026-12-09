@@ -274,7 +274,7 @@ mod tests {
     fn sender_display_name_mismatch_detected() {
         let (sub, send, body, recv, att, dom) = msg(
             "信安通告",
-            "信安部 <attacker@gmail.com>",
+            "信安部 <attacker@gmail.example>",
             "请点此验证",
             &["target@example-group.cn"],
             vec![],
@@ -476,7 +476,7 @@ mod tests {
     fn highest_severity_picks_max() {
         let (sub, send, body, recv, _, dom) = msg(
             "紧急: 账户冻结请验证",
-            "信安部 <attacker@gmail.com>",
+            "信安部 <attacker@gmail.example>",
             "请立即验证密码, 重置密码, 账户冻结",
             &[],
             vec![],

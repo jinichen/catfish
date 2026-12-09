@@ -14,7 +14,7 @@ UUID = "36984457-CE3B-4239-92E7-3374CE655974"
 
 
 def test_mail开着时_顺手记下编号表():
-    ids = f"{UUID}{FS}ExampleGroup{FS}alice@example-group.cn{RS}AAAA{FS}Google{FS}x@gmail.com{RS}"
+    ids = f"{UUID}{FS}ExampleGroup{FS}alice@example-group.cn{RS}AAAA{FS}Google{FS}x@gmail.example{RS}"
     accounts = f"ExampleGroup{FS}alice@example-group.cn{FS}0{RS}"
 
     def run(script, **_):

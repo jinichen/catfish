@@ -55,9 +55,9 @@ class TestEmailSearchTool(unittest.TestCase):
                 "body_text": "本月工资条详见附件" + "x" * 300,
             },
             {
-                "id": "foxmail-mac|linzhou@qq.com|99",
+                "id": "foxmail-mac|linzhou@qq.example|99",
                 "adapter": "foxmail_mac",
-                "account": "linzhou@qq.com",
+                "account": "linzhou@qq.example",
                 "subject": "工资条 3 月",
                 "sender": "财务",
                 "date": "2026-03-15T10:00:00",

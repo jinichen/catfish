@@ -70,6 +70,10 @@ jobs:
       - name: 交付目录不带客户名
         run: bash scripts/check_no_customer_names_in_delivery.sh
 
+      # 12/09: 仓库公开, 测试里不放真实数据 —— 邮箱地址只用虚构域名 (qq.example / example.com)。
+      - name: 测试里的邮箱都是虚构域名
+        run: bash scripts/check_test_fake_emails.sh
+
       # 9/22: setup.sh 的 .env 生成回归测试。
       #
       # 这个测试 9/12 (020f172, 镜像 tag 改从 compose 读) 起就一直是红的,

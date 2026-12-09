@@ -72,7 +72,7 @@ fn 显示名自称客服但域外部_只命中这一条时也算低置信度() {
             severity: Severity::High,
             category: crate::services::phishing_scan::Category::SenderSpoofing,
             reason: "显示名含客服".into(),
-            matched_text: Some("阿里云客服 <noreply@aliyun.com>".into()),
+            matched_text: Some("阿里云客服 <noreply@aliyun.example>".into()),
         }],
         highest_severity: Severity::High,
         ..Default::default()

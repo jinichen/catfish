@@ -154,13 +154,13 @@ def test_cmd_list_json_includes_adapter_per_message(capsys):
     """跨 adapter list, JSON 输出每条都带正确 adapter 字段, jq group_by 能区分"""
     a = _FakeAdapter(
         name="apple_mail",
-        accounts=[Account("iCloud", "alice@icloud.com", is_default=True)],
-        messages=[_make_msg("from-apple", "alice@icloud.com", "2026-05-18T10:00:00")],
+        accounts=[Account("iCloud", "alice@icloud.example", is_default=True)],
+        messages=[_make_msg("from-apple", "alice@icloud.example", "2026-05-18T10:00:00")],
     )
     b = _FakeAdapter(
         name="foxmail_mac",
-        accounts=[Account("linzhou@qq.com", "linzhou@qq.com", is_default=True)],
-        messages=[_make_msg("from-foxmail", "linzhou@qq.com", "2026-05-18T09:00:00")],
+        accounts=[Account("linzhou@qq.example", "linzhou@qq.example", is_default=True)],
+        messages=[_make_msg("from-foxmail", "linzhou@qq.example", "2026-05-18T09:00:00")],
     )
     rc = _cmd_list([a, b], _make_args(json=True))
     assert rc == 0
@@ -176,13 +176,13 @@ def test_cmd_list_json_table_sorted_by_date_desc(capsys):
     """跨 adapter date 降序合并, adapter 字段对每条都正确 (不是 first-wins 错配)"""
     a = _FakeAdapter(
         name="apple_mail",
-        accounts=[Account("iCloud", "alice@icloud.com", is_default=True)],
-        messages=[_make_msg("old", "alice@icloud.com", "2026-01-01T00:00:00")],
+        accounts=[Account("iCloud", "alice@icloud.example", is_default=True)],
+        messages=[_make_msg("old", "alice@icloud.example", "2026-01-01T00:00:00")],
     )
     b = _FakeAdapter(
         name="foxmail_mac",
-        accounts=[Account("linzhou@qq.com", "linzhou@qq.com", is_default=True)],
-        messages=[_make_msg("new", "linzhou@qq.com", "2026-05-18T12:00:00")],
+        accounts=[Account("linzhou@qq.example", "linzhou@qq.example", is_default=True)],
+        messages=[_make_msg("new", "linzhou@qq.example", "2026-05-18T12:00:00")],
     )
     rc = _cmd_list([a, b], _make_args(json=True))
     assert rc == 0
@@ -261,8 +261,8 @@ def test_cmd_list_single_adapter_data_not_found_does_not_crash(capsys):
     """显式 --account, 一个 adapter 没这账号 → 跳过, 另一个正常返"""
     a = _FakeAdapter(
         name="apple_mail",
-        accounts=[Account("iCloud", "alice@icloud.com", is_default=True)],
-        messages=[_make_msg("from-apple", "alice@icloud.com", "2026-05-18T10:00:00")],
+        accounts=[Account("iCloud", "alice@icloud.example", is_default=True)],
+        messages=[_make_msg("from-apple", "alice@icloud.example", "2026-05-18T10:00:00")],
     )
     b = _FakeAdapter(
         name="foxmail_mac",
@@ -270,7 +270,7 @@ def test_cmd_list_single_adapter_data_not_found_does_not_crash(capsys):
         messages=[],
         raise_on_list=DataNotFoundError("Foxmail 没账号 'Google'"),
     )
-    rc = _cmd_list([a, b], _make_args(account="alice@icloud.com", json=True))
+    rc = _cmd_list([a, b], _make_args(account="alice@icloud.example", json=True))
     assert rc == 0
     captured = capsys.readouterr()
     out = json.loads(captured.out)
@@ -284,12 +284,12 @@ def test_cmd_list_unexpected_filenotfound_is_caught(capsys):
     """adapter 漏 FileNotFoundError 不在 EmailAdapterError 体系 → 兜底层接住, 不挂"""
     a = _FakeAdapter(
         name="apple_mail",
-        accounts=[Account("iCloud", "alice@icloud.com", is_default=True)],
-        messages=[_make_msg("ok", "alice@icloud.com", "2026-05-18T10:00:00")],
+        accounts=[Account("iCloud", "alice@icloud.example", is_default=True)],
+        messages=[_make_msg("ok", "alice@icloud.example", "2026-05-18T10:00:00")],
     )
     b = _FakeAdapter(
         name="foxmail_mac",
-        accounts=[Account("linzhou@qq.com", "linzhou@qq.com", is_default=True)],
+        accounts=[Account("linzhou@qq.example", "linzhou@qq.example", is_default=True)],
         raise_on_list=FileNotFoundError("/path/to/some.db"),
     )
     rc = _cmd_list([a, b], _make_args(json=True))
@@ -305,12 +305,12 @@ def test_cmd_list_all_adapters_fail_returns_error_instead_of_fake_empty(capsys):
     """所有 adapter 都挂 → 保持 JSON 输出, 但用非零码标记真实失败。"""
     a = _FakeAdapter(
         name="apple_mail",
-        accounts=[Account("iCloud", "alice@icloud.com", is_default=True)],
+        accounts=[Account("iCloud", "alice@icloud.example", is_default=True)],
         raise_on_list=DataNotFoundError("无数据"),
     )
     b = _FakeAdapter(
         name="foxmail_mac",
-        accounts=[Account("linzhou@qq.com", "linzhou@qq.com", is_default=True)],
+        accounts=[Account("linzhou@qq.example", "linzhou@qq.example", is_default=True)],
         raise_on_list=FileNotFoundError("/missing.db"),
     )
     rc = _cmd_list([a, b], _make_args(json=True))
@@ -339,8 +339,8 @@ def _make_mark_args(msg_id: str, *, unread: bool = False, json_out: bool = True)
 def test_cmd_read_auto_marks_as_read(capsys):
     """默认 mark_read=True: 读完后 adapter.mark_read 被调一次, JSON 反映新状态"""
     m = Message(
-        id="apple_mail|alice@icloud.com|123",
-        account="alice@icloud.com",
+        id="apple_mail|alice@icloud.example|123",
+        account="alice@icloud.example",
         folder="Inbox",
         subject="hi",
         sender="x@y.com",
@@ -358,8 +358,8 @@ def test_cmd_read_auto_marks_as_read(capsys):
 def test_cmd_read_no_mark_read_flag_skips(capsys):
     """--no-mark-read → 不调 adapter.mark_read, JSON is_read 保持原值"""
     m = Message(
-        id="apple_mail|alice@icloud.com|123",
-        account="alice@icloud.com",
+        id="apple_mail|alice@icloud.example|123",
+        account="alice@icloud.example",
         folder="Inbox",
         subject="hi",
         sender="x@y.com",
@@ -377,8 +377,8 @@ def test_cmd_read_no_mark_read_flag_skips(capsys):
 def test_cmd_read_already_read_message_skips_mark(capsys):
     """已读邮件再读不需要再标 (省一次 AS / sqlite write)"""
     m = Message(
-        id="apple_mail|alice@icloud.com|123",
-        account="alice@icloud.com",
+        id="apple_mail|alice@icloud.example|123",
+        account="alice@icloud.example",
         folder="Inbox",
         subject="hi",
         sender="x@y.com",
@@ -394,8 +394,8 @@ def test_cmd_read_already_read_message_skips_mark(capsys):
 def test_cmd_read_mark_failure_warns_but_returns_success(capsys):
     """标已读挂 → stderr 警告, 但正文已读取, 不让 read 命令返非零"""
     m = Message(
-        id="apple_mail|alice@icloud.com|123",
-        account="alice@icloud.com",
+        id="apple_mail|alice@icloud.example|123",
+        account="alice@icloud.example",
         folder="Inbox",
         subject="hi",
         sender="x@y.com",
@@ -422,12 +422,12 @@ def test_cmd_mark_read_routes_by_prefix(capsys):
     b = _FakeAdapter(name="foxmail_mac")
     rc = _cmd_mark_read(
         [a, b],
-        _make_mark_args("foxmail-mac|linzhou@qq.com|999"),
+        _make_mark_args("foxmail-mac|linzhou@qq.example|999"),
     )
     assert rc == 0
     # 只 foxmail_mac 被调
     assert a.mark_read_calls == []
-    assert b.mark_read_calls == [("foxmail-mac|linzhou@qq.com|999", True)]
+    assert b.mark_read_calls == [("foxmail-mac|linzhou@qq.example|999", True)]
 
 
 def test_cmd_mark_read_unread_flag_passes_false(capsys):
@@ -435,10 +435,10 @@ def test_cmd_mark_read_unread_flag_passes_false(capsys):
     a = _FakeAdapter(name="apple_mail")
     rc = _cmd_mark_read(
         [a],
-        _make_mark_args("apple_mail|alice@icloud.com|123", unread=True),
+        _make_mark_args("apple_mail|alice@icloud.example|123", unread=True),
     )
     assert rc == 0
-    assert a.mark_read_calls == [("apple_mail|alice@icloud.com|123", False)]
+    assert a.mark_read_calls == [("apple_mail|alice@icloud.example|123", False)]
 
 
 def test_cmd_mark_read_missing_id_falls_through_adapters(capsys):
@@ -460,7 +460,7 @@ def test_cmd_mark_read_prefix_routed_error_msg_says_specific_adapter(capsys):
     """按前缀路由到 foxmail_mac 但 id 不存在 → 报"[foxmail_mac] 邮件不存在", 不是"跨 1 个"."""
     a = _FakeAdapter(name="apple_mail")  # 不被路由到
     b = _FakeAdapter(name="foxmail_mac", raise_on_mark_read=DataNotFoundError("mailid 1 不在"))
-    rc = _cmd_mark_read([a, b], _make_mark_args("foxmail-mac|linzhou@qq.com|1"))
+    rc = _cmd_mark_read([a, b], _make_mark_args("foxmail-mac|linzhou@qq.example|1"))
     assert rc == 3
     captured = capsys.readouterr()
     assert "[foxmail_mac]" in captured.err
@@ -523,15 +523,15 @@ def test_cmd_delete_routes_by_prefix_and_succeeds(capsys):
     b = _FakeAdapter(name="foxmail_mac")
     rc = _cmd_delete(
         [a, b],
-        _make_delete_args("apple_mail|alice@icloud.com|123"),
+        _make_delete_args("apple_mail|alice@icloud.example|123"),
     )
     assert rc == 0
-    assert a.delete_calls == ["apple_mail|alice@icloud.com|123"]
+    assert a.delete_calls == ["apple_mail|alice@icloud.example|123"]
     assert b.delete_calls == []
     out = json.loads(capsys.readouterr().out)
     assert out == {
         "adapter": "apple_mail",
-        "id": "apple_mail|alice@icloud.com|123",
+        "id": "apple_mail|alice@icloud.example|123",
         "deleted": True,
         "ok": True,
     }
@@ -543,7 +543,7 @@ def test_cmd_delete_foxmail_not_supported_returns_4(capsys):
         name="foxmail_mac",
         raise_on_delete=NotSupportedError("Foxmail Mac 不支持自动删除"),
     )
-    rc = _cmd_delete([a], _make_delete_args("foxmail-mac|linzhou@qq.com|999"))
+    rc = _cmd_delete([a], _make_delete_args("foxmail-mac|linzhou@qq.example|999"))
     assert rc == 4  # 区分 1/2/3
     captured = capsys.readouterr()
     assert "不支持自动删除" in captured.err
@@ -556,7 +556,7 @@ def test_cmd_delete_unknown_id_returns_3(capsys):
         name="apple_mail",
         raise_on_delete=DataNotFoundError("没这邮件"),
     )
-    rc = _cmd_delete([a], _make_delete_args("apple_mail|alice@icloud.com|999"))
+    rc = _cmd_delete([a], _make_delete_args("apple_mail|alice@icloud.example|999"))
     assert rc == 3
     captured = capsys.readouterr()
     assert "邮件不存在" in captured.err
@@ -602,7 +602,7 @@ def test_cmd_read_value_error_gives_format_hint(capsys):
     """_cmd_read 同样兜 ValueError"""
     a = _FakeAdapter(
         name="apple_mail",
-        accounts=[Account("iCloud", "alice@icloud.com", is_default=True)],
+        accounts=[Account("iCloud", "alice@icloud.example", is_default=True)],
     )
     # _FakeAdapter.read_message 在 messages 里找不到 → 抛 DataNotFoundError;
     # 真实 adapter 漏 ValueError 我们用 monkey-patch 模拟:

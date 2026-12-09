@@ -105,9 +105,9 @@ def test_unknown_customer_is_not_guessed(home):
 def test_find_by_email_domain_but_not_public_mailboxes(home):
     make()
     assert customers.find(email="li@nanling-build.cn")[0]["name"] == "南岭建设"
-    c(action="upsert", name="南岭建设", contacts=[{"name": "王总", "email": "wang@qq.com"}])
-    make("恒远检测", contacts=[{"name": "陈立", "email": "chen@qq.com"}])
-    assert customers.find(email="someone@qq.com")[0] is None  # qq.com 不能当成同一家公司
+    c(action="upsert", name="南岭建设", contacts=[{"name": "王总", "email": "wang@qq.example"}])
+    make("恒远检测", contacts=[{"name": "陈立", "email": "chen@qq.example"}])
+    assert customers.find(email="someone@qq.example")[0] is None  # qq.com 不能当成同一家公司
     assert customers.find(wechat="南岭周工")[0] is None  # 联系人已整组替换
 
 
