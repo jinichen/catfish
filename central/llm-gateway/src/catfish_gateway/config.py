@@ -791,5 +791,8 @@ def invalidate_config() -> None:
     """
     global _CACHE_CHECKED_AT, _CACHE_STAMP
     with _CACHE_LOCK:
-        _CACHE_CHECKED_AT = 0.0
+        # 12/09: 原来置 0.0 —— 但 time.monotonic() 是开机时长, 机器刚开机不到 TTL 秒时
+        # `now - 0.0 < TTL` 仍成立, 失效不生效 (CI 新开的机器上 test_invalidate_立刻生效 偶发红;
+        # 线上就是网关所在机器刚开机一分钟内改模型配置, 本 worker 看不到)。负无穷保证必回源。
+        _CACHE_CHECKED_AT = float("-inf")
         _CACHE_STAMP = None

@@ -140,3 +140,17 @@ def test_load_config_显式路径仍然可用(tmp_path):
     _write_yaml(p, "model-explicit")
     cfg = C.load_config(p)
     assert cfg.models[0].name == "model-explicit"
+
+
+def test_invalidate_刚开机也立刻生效(cfg_file, monkeypatch):
+    """12/09 CI 偶发红: monotonic 是开机时长, 刚开机 (< TTL 秒) 时 invalidate 置 0 不起作用。"""
+    monkeypatch.setenv("CATFISH_CONFIG_TTL", "60")
+    clock = {"t": 5.0}  # 开机第 5 秒
+    monkeypatch.setattr(C.time, "monotonic", lambda: clock["t"])
+    assert C.get_config().models[0].name == "model-a"
+    time.sleep(0.01)
+    _write_yaml(cfg_file, "model-b")
+    clock["t"] = 6.0
+    assert C.get_config().models[0].name == "model-a"  # TTL 还没到
+    C.invalidate_config()
+    assert C.get_config().models[0].name == "model-b"
