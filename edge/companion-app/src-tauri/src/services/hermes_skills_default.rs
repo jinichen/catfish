@@ -220,6 +220,28 @@ mod tests {
         assert_eq!(fs::read_to_string(&cfg).unwrap(), "skills: [unclosed\n");
     }
 
+    /// 12/09: hermes-bundled-skills.txt 里定了「关」的, 必须真在 DEFAULT_OFF 里 (不然只是写在纸上);
+    /// 「开」的不能同时在 DEFAULT_OFF 里 (两处说法打架)。打包时 check-hermes-bundled-skills.py 再管「有没有漏看的新技能」。
+    #[test]
+    fn 审过的清单跟_default_off_一致() {
+        let list = include_str!("../../../hermes-bundled-skills.txt");
+        let mut n = 0;
+        for line in list.lines() {
+            let line = line.split('#').next().unwrap().trim();
+            if line.is_empty() {
+                continue;
+            }
+            let f: Vec<&str> = line.split_whitespace().collect();
+            n += 1;
+            match f.get(1) {
+                Some(&"off") => assert!(DEFAULT_OFF.contains(&f[0]), "{} 定了关, 但不在 DEFAULT_OFF 里", f[0]),
+                Some(&"on") => assert!(!DEFAULT_OFF.contains(&f[0]), "{} 定了开, 却在 DEFAULT_OFF 里", f[0]),
+                _ => panic!("hermes-bundled-skills.txt 看不懂这一行: {line}"),
+            }
+        }
+        assert!(n >= 40, "清单只有 {n} 行, 读错文件了?");
+    }
+
     #[test]
     fn 停用再启用() {
         let (_t, cfg, _m) = setup("skills: {}\n");

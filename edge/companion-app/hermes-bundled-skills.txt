@@ -1,0 +1,57 @@
+# hermes 随包自带、装好后会自动出现在员工机上的技能 —— 每个都过过目, 定了开还是关。
+# (12/09 加。林舟问「升级 hermes 会跟进新的技能吗」: 会, 新技能默认是开着的,
+#  技能清单每次聊天都整份发给模型, 多一个办公用不上的就白占字数、回复变慢。)
+#
+# 格式: 技能名  on|off  在 hermes 源码 skills/ 下的位置
+#   off = 必须在 src-tauri/src/services/hermes_skills_default.rs 的 DEFAULT_OFF 里 (Rust 测试会核对)
+#   on  = 办公用得上, 留着
+#
+# 打包时 scripts/check-hermes-bundled-skills.py 会拿钉住版本的 hermes 源码对一遍:
+# 出现这里没有的技能 → 打包失败, 列出新名字。升级 hermes 时把新的逐个看过, 加到这里
+# (办公用不上的同时加进 DEFAULT_OFF), 再打包。上游删掉的技能留在这里不碍事, 检查会提示可以删。
+#
+# 当前核对的 hermes: 1.0.0 (2e0157dd)
+apple-notes                  on   apple/apple-notes
+apple-reminders              off  apple/apple-reminders
+architecture-diagram         on   creative/architecture-diagram
+arxiv                        off  research/arxiv
+ascii-video                  off  creative/ascii-video
+baoyu-infographic            on   creative/baoyu-infographic
+blocked-page-recovery        on   web/blocked-page-recovery
+claude-code                  off  autonomous-ai-agents/claude-code
+claude-design                on   creative/claude-design
+codebase-inspection          off  software-development/codebase-inspection
+codex                        off  autonomous-ai-agents/codex
+competitor-news-monitor      on   research/competitor-news-monitor
+computer-use                 on   autonomous-ai-agents/computer-use
+document-to-action-items     on   productivity/document-to-action-items
+dogfood                      off  software-development/dogfood
+email-inbox-triage           on   email/email-inbox-triage
+findmy                       off  apple/findmy
+github                       off  software-development/github
+google-workspace             on   productivity/google-workspace
+grounded-citations           on   research/grounded-citations
+hermes-agent                 on   autonomous-ai-agents/hermes-agent
+himalaya                     off  email/himalaya
+humanizer                    on   creative/humanizer
+imessage                     off  apple/imessage
+manim-video                  off  creative/manim-video
+maps                         on   productivity/maps
+meeting-action-items         on   productivity/meeting-action-items
+microsoft-office             on   productivity/microsoft-office
+obsidian                     off  note-taking/obsidian
+p5js                         off  creative/p5js
+pdf                          on   productivity/pdf
+popular-web-designs          on   creative/popular-web-designs
+product-price-monitor        on   productivity/product-price-monitor
+requesting-code-review       off  software-development/requesting-code-review
+sdlc-review                  off  devops/sdlc-review
+simplify-code                off  software-development/simplify-code
+songwriting-and-ai-music     off  creative/songwriting-and-ai-music
+spike                        off  software-development/spike
+systematic-debugging         off  software-development/systematic-debugging
+teams-meeting-pipeline       on   productivity/teams-meeting-pipeline
+test-driven-development      off  software-development/test-driven-development
+weekly-review-planning       on   productivity/weekly-review-planning
+xurl                         off  social-media/xurl
+youtube-content              off  media/youtube-content

@@ -98,6 +98,8 @@ echo ""
 echo "=== [3/6] hermes 源码 $HERMES_TAG + catfish 插件 ==="
 HERMES_SRC="$WORK/hermes-agent-src"
 . "$SCRIPT_DIR/fetch-hermes-src.sh"
+# 12/09: hermes 自带的技能每个都要在 hermes-bundled-skills.txt 里过过目 (升级带来的新技能默认是开着的)
+"$HOST_PY" -I "$SCRIPT_DIR/check-hermes-bundled-skills.py" "$HERMES_SRC" || exit 1
 mkdir -p "$HERMES_SRC/plugins/memory"
 for plugin in catfish-memory; do
     src="$REPO/edge/hermes-plugins/$plugin"

@@ -91,6 +91,8 @@ echo "=== [1/6] Clone hermes-agent tag $HERMES_TAG · copy catfish plugins ==="
 # 取源码这一整块 (缓存 / clone / 代理兜底 / 落点核对 / 存缓存) 抽到隔壁了。
 # source 而不是子进程 —— 它要写 HERMES_SRC 这些变量。
 . "$COMPANION/scripts/fetch-hermes-src.sh"
+# 12/09: hermes 自带的技能每个都要在 hermes-bundled-skills.txt 里过过目 (升级带来的新技能默认是开着的)
+python3 -I "$COMPANION/scripts/check-hermes-bundled-skills.py" "$HERMES_SRC" || exit 1
 
 # copy catfish plugins
 mkdir -p "$HERMES_SRC/plugins/memory"
