@@ -48,6 +48,7 @@ import PerfCard from "./components/PerfCard";
 // import { SessionCleanupCard } from "./SessionCleanupCard";
 import CatalogCard from "./CatalogCard";
 import SkillsLibraryCard from "./SkillsLibraryCard";
+import SkillsAdvancedCard from "./SkillsAdvancedCard";
 import WorkflowsCard from "./WorkflowsCard";
 import ExpertsCard from "./ExpertsCard";
 // P3.3.18 (6/10): 部门 wiki publish 市场, 跟 SkillsMcpCard 并列 (manifesto 公理 2 例外)
@@ -312,6 +313,7 @@ export default function DashboardTab() {
         id="skills"
         title="技能"
         count={2}
+        layout="stacked"  // 12/09: 分页内容很宽, 不要左边 180px 的标题栏 (左边一大块空白)
       >
         <SectionTabs
           storageKey="skills"
@@ -337,6 +339,8 @@ export default function DashboardTab() {
             // P3.3.38 (6/12): "中央市场 (别人分享的)" → "内部技能分享" — 不再"市场"
             //   (商业感), 强调"内部分享". "部门 wiki" → "部门知识库" 中文化.
             { key: "hub", label: "内部技能分享", render: () => <SkillsHubCard /> },
+            // 12/09: 停用技能 / 全部技能 / MCP / 安装 —— 给 IT 的, 从技能库底部挪出来单独一页
+            { key: "advanced", label: "高级", render: () => <SkillsAdvancedCard /> },
             // 11/12: 「部门知识库」挪到 资料库 →「同事分享」分页 (WikiTab), 这里不再有入口
           ]}
         />

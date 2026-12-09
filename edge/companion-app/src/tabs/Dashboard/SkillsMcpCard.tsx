@@ -400,10 +400,10 @@ export default function SkillsMcpCard() {
         <>
           <div className="dashboard-skills__stats">
             <Stat
-              label="Skills"
+              label="技能"
               value={`${totalSkills} 个 / ${totalNamespaces} 类`}
             />
-            <Stat label="MCP" value={`${mcps?.length ?? 0} 个`} />
+            <Stat label="工具服务 (MCP)" value={`${mcps?.length ?? 0} 个`} />
           </div>
 
           {(protectedMcps.length > 0 || openMcps.length > 0) && (

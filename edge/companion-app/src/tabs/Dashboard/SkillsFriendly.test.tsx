@@ -17,8 +17,8 @@ vi.mock("../../lib/tauri_experts", () => ({
 vi.mock("../../hooks/useIdentity", () => ({
   useInstalledSkillsAndMcp: () => ({
     skills: [
-      { namespace: "🐟 catfish:department", skills: [{ name: "site-login", path: "/r/site-login", title: "登录 EIS 一站式信息门户",
-        summary: "说「登录 EIS」「进 EIS」时用", description: "", isProtected: true }] },
+      { namespace: "🐟 catfish:department", skills: [{ name: "site-login", path: "/r/site-login", title: "登录 OA 办公门户",
+        summary: "说「登录 OA」「进 OA」时用", description: "", isProtected: true }] },
       { namespace: "apple", skills: [{ name: "apple-notes", path: "/h/a", title: "apple-notes", summary: "", description: "", isProtected: false }] },
     ], mcps: [], error: null, reload: vi.fn(),
   }),
@@ -28,7 +28,7 @@ vi.mock("../../lib/tauri_skill_names", () => ({ backfillNamesOnce: () => Promise
 vi.mock("./SkillsMcpCard", () => ({ default: () => <div>技术清单</div> }));
 
 import { ParamsLine, RunLine, StepChain, askXiaonianPrompt, cronText, toCron } from "./WorkflowParts";
-import SkillsLibraryCard, { SCENES } from "./SkillsLibraryCard";
+import SkillsLibraryCard, { SCENES, friendlySummary } from "./SkillsLibraryCard";
 import { Editor } from "./ExpertsCard";
 import type { RunSummary } from "../../lib/tauri_workflows";
 
@@ -91,23 +91,41 @@ describe("工作流卡片", () => {
 });
 
 describe("技能库默认页", () => {
-  it("办公场景 + 部门技能用中文名; hermes 自带的不在这里; 技术清单收在高级里", async () => {
+  it("办公场景 + 部门技能用中文名; hermes 自带的和技术清单都不在这一页 (12/09 挪到「高级」分页)", async () => {
     render(<SkillsLibraryCard />);
     await act(async () => {});
     for (const sc of SCENES) expect(screen.getByText(sc.title)).toBeTruthy();
-    expect(screen.getByText("登录 EIS 一站式信息门户")).toBeTruthy();
+    expect(screen.getByText("登录 OA 办公门户")).toBeTruthy();
     expect(screen.queryByText("apple-notes")).toBeNull();
-    expect(screen.getByText(/部门 \/ 团队给的技能 1 个 · 你教会的 2 个/)).toBeTruthy();
+    expect(screen.getByText("部门 / 团队给的技能 · 1 个")).toBeTruthy();
+    expect(screen.getByText(/你教会小鲶的 2 个在「我的技能」/)).toBeTruthy();
     expect(screen.queryByText("技术清单")).toBeNull();
-    fireEvent.click(screen.getByText(/高级 · 给 IT 看/));
-    expect(screen.getByText("技术清单")).toBeTruthy();
+    expect(screen.getByText(/在「高级」分页/)).toBeTruthy();
+  });
+
+  it("场景例句里不出现具体单位的内网系统名", () => {
+    expect(SCENES.flatMap((sc) => sc.examples).join(" ")).not.toMatch(/EIS/);
+  });
+
+  it("员工卡片只放一句中文用途: 写给模型的英文、工作记录、跟名字重复的都不放", () => {
+    expect(friendlySummary("说「汇报」「工作汇报」时用", "公司领导汇报材料")).toBe("说「汇报」「工作汇报」时用");
+    expect(friendlySummary("Conduct exhaustive multi-source investigation with methodology tracking", "多源深度调研")).toBe("");
+    expect(friendlySummary("本次(8/19)我实际跑通了完整的资质申请待办审批流程", "办理资质审批")).toBe("");
+    expect(friendlySummary("生成横向翻页网页 PPT（单 HTML 文件），含 WebGL 背景", "生成横向翻页网页 PPT")).toBe("");
+    expect(friendlySummary("花叔 Design — HTML 原生设计 skill. 高保真原型", "花叔Design")).toBe("");
+    expect(friendlySummary("Use when 给小鲶做宣传片、分镜脚本。先盘本机既有资产", "宣传物料")).toBe("给小鲶做宣传片、分镜脚本");
+    expect(friendlySummary("员工查部门领导/组织架构/邮箱材料，或给新名单、口径裁定要回写知识库时用。先查属性", "部门人员查询"))
+      .toBe("员工查部门领导/组织架构/邮箱材料，或给新名单、口径裁定要回写知识库时用");
+    const long = friendlySummary("把采购申请单按公司模板填好再交给财务审核，同时抄送部门负责人并且登记到台账里面去备查", "采购申请");
+    expect(long.endsWith("…") && long.length === 40).toBe(true);
+    expect(friendlySummary("", "x")).toBe("");
   });
 
   it("点例句 = 带到工作台发给小鲶", async () => {
     render(<SkillsLibraryCard />);
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: /^登录 EIS$/ }));
-    expect(startEmailChat).toHaveBeenCalledWith(expect.stringMatching(/^scene-/), "登录 EIS");
+    fireEvent.click(screen.getByRole("button", { name: /^登录 OA$/ }));
+    expect(startEmailChat).toHaveBeenCalledWith(expect.stringMatching(/^scene-/), "登录 OA");
   });
 });
 

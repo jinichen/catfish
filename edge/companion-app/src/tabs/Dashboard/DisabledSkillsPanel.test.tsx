@@ -30,6 +30,16 @@ describe("已停用的技能", () => {
     expect(screen.getByText(/新开的对话里生效/)).toBeTruthy();
   });
 
+  it("能按名字搜; 搜不到说清楚", async () => {
+    render(<DisabledSkillsPanel />);
+    await screen.findByText("已停用的技能 (2)");
+    fireEvent.change(screen.getByLabelText("搜停用的技能"), { target: { value: "GIT" } });
+    expect(screen.getByText("github-auth")).toBeTruthy();
+    expect(screen.queryByText("arxiv")).toBeNull();
+    fireEvent.change(screen.getByLabelText("搜停用的技能"), { target: { value: "zzz" } });
+    expect(screen.getByText("没有叫「zzz」的停用技能")).toBeTruthy();
+  });
+
   it("全部启用传空列表", async () => {
     render(<DisabledSkillsPanel />);
     await screen.findByText("已停用的技能 (2)");
