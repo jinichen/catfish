@@ -29,6 +29,36 @@ PACKAGE_JSON="$COMPANION_DIR/package.json"
 CARGO_TOML="$COMPANION_DIR/src-tauri/Cargo.toml"
 TAURI_CONF="$COMPANION_DIR/src-tauri/tauri.conf.json"
 
+# 12/09: 这个提交在 Companion 源码目录里是不是只改了 Rust 测试 (发布版二进制不变)。
+#   是 = 改到的每个文件都是 .rs, 且要么是 *_tests.rs / tests.rs, 要么改动 (改前改后两边)
+#   全在该文件第一个 #[cfg(test)] 那行以下。约定 mod tests 放在文件末尾。
+rust_test_only() {
+    local c="$1" f line old_cfg new_cfg
+    local files
+    files="$(git -C "$COMPANION_DIR" diff-tree --no-commit-id --name-only -r --relative "$c" -- \
+        src src-tauri/src src-tauri/wix 2>/dev/null)" || return 1
+    [ -n "$files" ] || return 1
+    while IFS= read -r f; do
+        case "$f" in
+            *.test.ts|*.test.tsx|*/__fixtures__/*) continue ;;
+            *_tests.rs|*/tests.rs) continue ;;
+            *.rs) ;;
+            *) return 1 ;;
+        esac
+        old_cfg="$(git -C "$COMPANION_DIR" show "$c^:./$f" 2>/dev/null | grep -n -m1 '^#\[cfg(test)\]' | cut -d: -f1)"
+        new_cfg="$(git -C "$COMPANION_DIR" show "$c:./$f" 2>/dev/null | grep -n -m1 '^#\[cfg(test)\]' | cut -d: -f1)"
+        [ -n "$old_cfg" ] && [ -n "$new_cfg" ] || return 1
+        # @@ -a[,b] +c[,d] @@ : 改前从 a 行起, 改后从 c 行起; 都要在 #[cfg(test)] 之后
+        while IFS= read -r line; do
+            local a c2
+            a="$(echo "$line" | sed -E 's/^@@ -([0-9]+).*/\1/')"
+            c2="$(echo "$line" | sed -E 's/^@@ -[0-9,]+ \+([0-9]+).*/\1/')"
+            [ "$a" -gt "$old_cfg" ] && [ "$c2" -gt "$new_cfg" ] || return 1
+        done < <(git -C "$COMPANION_DIR" diff -U0 "$c^" "$c" -- "$f" | grep '^@@')
+    done <<< "$files"
+    return 0
+}
+
 for f in "$PACKAGE_JSON" "$CARGO_TOML" "$TAURI_CONF"; do
     if [ ! -f "$f" ]; then
         echo "❌ 找不到 $f" >&2
@@ -143,8 +173,15 @@ if [ "$PKG_VER" = "$CARGO_VER" ] && [ "$CARGO_VER" = "$TAURI_VER" ]; then
         if [ -n "$VER_COMMIT" ]; then
             # 11/09: 测试文件跟源码放在一起 (src/**/*.test.ts(x)), 按目录算会把只改测试也当成
             #   「二进制变了」—— 1.2.127 就因为修一个测试的时区写法被拦。排除掉, 跟上面说的判据一致。
-            CHANGED="$(git -C "$COMPANION_DIR" log --oneline "$VER_COMMIT..HEAD" -- \
-                "${SRC_PATHS[@]}" 2>/dev/null | wc -l | tr -d ' ')"
+            # 12/09: Rust 的单测写在源文件末尾的 #[cfg(test)] 里, 按文件排除不掉 —— 只改了测试的提交
+            #   不进发布版二进制, 也不算 (见 rust_test_only)。
+            CHANGED_LIST="$(git -C "$COMPANION_DIR" log --format=%h "$VER_COMMIT..HEAD" -- \
+                "${SRC_PATHS[@]}" 2>/dev/null || true)"
+            KEPT=()
+            for c in $CHANGED_LIST; do
+                rust_test_only "$c" || KEPT+=("$c")
+            done
+            CHANGED="${#KEPT[@]}"
             if [ "${CHANGED:-0}" -gt 0 ]; then
                 echo "❌ 版本号还是 $PKG_VER, 但从它被定下来之后 Companion 源码改了 $CHANGED 次。" >&2
                 echo "" >&2
@@ -164,9 +201,9 @@ if [ "$PKG_VER" = "$CARGO_VER" ] && [ "$CARGO_VER" = "$TAURI_VER" ]; then
                 #    141 会被当成"脚本自己崩了"而不是"版本号没 bump"。
                 #    报错信息照样打全了, 所以肉眼看不出问题 —— 正是这个脚本
                 #    通篇在治的那种病。
-                git -C "$COMPANION_DIR" log --oneline "$VER_COMMIT..HEAD" -- \
-                    "${SRC_PATHS[@]}" 2>/dev/null | head -5 \
-                    | sed 's/^/     /' >&2 || true
+                for c in "${KEPT[@]:0:5}"; do
+                    git -C "$COMPANION_DIR" log -1 --oneline "$c" | sed 's/^/     /' >&2 || true
+                done
                 exit 1
             fi
             echo "✓ 版本 $PKG_VER 之后源码没动过, 不需要 bump"
