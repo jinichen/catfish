@@ -21,10 +21,6 @@ import "./styles/toolsteps.css";
 import "./styles/artifacts.css";
 import "./styles/reminders.css"; // 11/07 输入框上面的提醒条
 import "./styles/wikishare.css"; // 11/09 知识页「分享到部门」对话框
-import "./styles/mac-vibrancy.css"; // 12/10 Mac 左栏 / 会话列表透出系统毛玻璃
-import { markVibrancy } from "./lib/macVibrancy";
-
-markVibrancy();
 
 // BL-CSP-PROXY-GLOBAL (7/18 林舟): 全局 monkey-patch window.fetch → fetchViaProxy.
 //
