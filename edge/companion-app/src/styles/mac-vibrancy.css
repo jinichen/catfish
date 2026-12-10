@@ -12,9 +12,9 @@ html[data-vibrancy="on"] .app-shell {
   background: transparent;
 }
 
-/* 深色 rail: 大部分还是品牌深色, 透一点桌面的颜色 */
+/* 深色 rail: 80% 品牌深色 (浅色字够对比), 透一点桌面颜色。12/10 真机看过 90% 几乎看不出 */
 html[data-vibrancy="on"] .app-rail {
-  background: color-mix(in srgb, var(--catfish-rail) 90%, transparent);
+  background: color-mix(in srgb, var(--catfish-rail) 80%, transparent);
 }
 
 /* rail 右边的工作区: 默认仍是实色; 只有对话页把外层让出来给会话列表 */
@@ -27,9 +27,9 @@ html[data-vibrancy="on"] .chat-workspace {
   background: transparent;
 }
 
-/* 会话列表: 半透明, 底下的材质 + 桌面颜色透上来 */
+/* 会话列表: 25% 白, 底下的材质 + 桌面 / 后面窗口的颜色透上来。12/10 真机看过 52% 只剩一片灰 */
 html[data-vibrancy="on"] .chat-sidebar {
-  background: color-mix(in srgb, var(--catfish-bg-elevated) 52%, transparent);
+  background: color-mix(in srgb, var(--catfish-bg-elevated) 25%, transparent);
 }
 
 /* 对话区: 实色 (读的地方) */
