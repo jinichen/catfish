@@ -1,0 +1,38 @@
+/*
+ * 12/10 Mac 毛玻璃: 只在 <html data-vibrancy="on"> (Mac 的 Companion 窗口) 下生效, 见 lib/macVibrancy.ts。
+ *
+ * 窗口底下是系统的 sidebar 材质 (跟访达 / 邮件的侧栏一样, 跟着系统深浅色、窗口不在前台时自动变实)。
+ * 只让「导航」透出来: 左边深色 rail 和对话页的会话列表。读东西的地方 (对话区、其它各页、弹窗) 全部保持实色 ——
+ * 大段文字、表格放在透明底上会难读 (workspace-glass.css 的规矩: reading surfaces stay opaque)。
+ */
+html[data-vibrancy="on"],
+html[data-vibrancy="on"] body,
+html[data-vibrancy="on"] #root,
+html[data-vibrancy="on"] .app-shell {
+  background: transparent;
+}
+
+/* 深色 rail: 大部分还是品牌深色, 透一点桌面的颜色 */
+html[data-vibrancy="on"] .app-rail {
+  background: color-mix(in srgb, var(--catfish-rail) 90%, transparent);
+}
+
+/* rail 右边的工作区: 默认仍是实色; 只有对话页把外层让出来给会话列表 */
+html[data-vibrancy="on"] .app-workspace {
+  background: var(--catfish-bg-elevated);
+}
+html[data-vibrancy="on"] .app-workspace:has(.chat-workspace),
+html[data-vibrancy="on"] .app-workspace__main:has(> .chat-workspace),
+html[data-vibrancy="on"] .chat-workspace {
+  background: transparent;
+}
+
+/* 会话列表: 半透明, 底下的材质 + 桌面颜色透上来 */
+html[data-vibrancy="on"] .chat-sidebar {
+  background: color-mix(in srgb, var(--catfish-bg-elevated) 52%, transparent);
+}
+
+/* 对话区: 实色 (读的地方) */
+html[data-vibrancy="on"] .chat-workspace__main {
+  background: var(--catfish-bg-elevated);
+}
