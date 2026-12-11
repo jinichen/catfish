@@ -68,6 +68,30 @@ _orig_deliver: Optional[Callable[..., Optional[str]]] = None
 _tasks: set = set()
 
 
+_invite_mod: Any = None
+
+
+def _invite() -> Any:
+    """同目录的 weixin_invite.py (推送结尾带一句下一步 + 推送内容进对话记录)。按文件路径装, 跟本模块一样。"""
+    global _invite_mod
+    if _invite_mod is None:
+        import importlib.util  # noqa: PLC0415
+        spec = importlib.util.spec_from_file_location(
+            "_catfish_xcatfish_user_weixin_invite", Path(__file__).parent / "weixin_invite.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _invite_mod = mod
+    return _invite_mod
+
+
+def _with_session_context(job: dict) -> dict:
+    try:
+        return _invite().with_session_context(job)
+    except Exception:  # noqa: BLE001 —— 记不进对话只是员工回复时小鲶少点上下文, 不能影响投递
+        logger.warning("微信推送: 带对话上下文失败", exc_info=True)
+        return job
+
+
 def _home() -> Path:
     return Path(os.environ.get("CATFISH_HOME") or (Path.home() / ".catfish"))
 
@@ -168,7 +192,7 @@ def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]
 def wrap_deliver_result(orig: Callable[..., Optional[str]]) -> Callable[..., Optional[str]]:
     @functools.wraps(orig)
     def _patched(job, content, adapters=None, loop=None, *, for_failure=False, **kwargs):
-        err = orig(job, content, adapters, loop, for_failure=for_failure, **kwargs)
+        err = orig(_with_session_context(job), content, adapters, loop, for_failure=for_failure, **kwargs)
         try:
             note_delivery(job, content, for_failure, err)
             # 这次断网的, 以及网关重启前留下的断网待补发: 后台接着试
@@ -199,6 +223,10 @@ def install() -> bool:
     _orig_deliver = cur
     _sched._deliver_result = wrap_deliver_result(cur)
     logger.info("微信补发: 定时任务投递已包上 (session not ready 的内容会留着等补发) ✓")
+    try:
+        _invite().install()
+    except Exception:  # noqa: BLE001
+        logger.warning("微信推送: 结尾那一句没装上 (推送和补发照常)", exc_info=True)
     return True
 
 
@@ -397,7 +425,7 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
                 continue
             one = dict(job, deliver=f"weixin:{chat_id}")
             one.pop("failure_deliver", None)
-            err = deliver(one, _banner(entry) + entry["content"], adapters, loop,
+            err = deliver(_with_session_context(one), _banner(entry) + entry["content"], adapters, loop,
                           for_failure=bool(entry.get("for_failure")))
             with _lock:
                 data = _load()
@@ -526,6 +554,11 @@ async def pre_gateway_dispatch_hook(event: Any = None, gateway: Any = None, **_:
             return None
         loop = asyncio.get_running_loop()
         chat_id = str(source.chat_id)
+        try:
+            # 分发前做完: 记下他说话的时间; tool-bridge 直连推过的提醒补进对话, 这一轮小鲶就看得到
+            await asyncio.to_thread(_invite().on_inbound, chat_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("微信推送: 记录员工说话 / 补对话上下文失败", exc_info=True)
         task = loop.create_task(asyncio.to_thread(_on_weixin_message, chat_id, adapters, loop))
         _tasks.add(task)  # 事件循环只弱引用任务, 不留一份可能半路被回收
         task.add_done_callback(_tasks.discard)

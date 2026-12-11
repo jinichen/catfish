@@ -468,3 +468,30 @@ def test_直连推送_断网的后台补_会话过期的不补(env):
     left = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
     assert [i["text"] for i in left] == ["工作流结果"]
     assert env.wr.network_chat_ids() == set()
+
+
+# ── 12/11 推送结尾带一句下一步 (weixin_invite.py) 的接线 ───────────────────
+
+def test_推微信的投递和补发都带对话上下文_员工回复时小鲶看得到内容(env):
+    _fail_once(env, _job())
+    env.sched._deliver_result(_job("j9"), "新一期", None, None)
+    assert env.sent[-1][0].get("attach_to_session") is True
+    env.sched._deliver_result(_job("tg", deliver="telegram"), "别的平台", None, None)
+    assert "attach_to_session" not in env.sent[-1][0]
+    env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None)
+    resent = [j for j, c, _ in env.sent if c.startswith("【补发】")]
+    assert resent and resent[0].get("attach_to_session") is True
+
+
+def test_钩子_分发前记下员工说话的时间(env):
+    async def run():
+        ev = types.SimpleNamespace(source=types.SimpleNamespace(platform=types.SimpleNamespace(value="weixin"), chat_id=CHAT))
+        await env.wr.pre_gateway_dispatch_hook(event=ev, gateway=types.SimpleNamespace(adapters={"weixin": object()}))
+        # 返回时已经记好 (不是丢给后台): 这一轮小鲶就该看到
+        assert CHAT in json.loads((env.store.parent / "weixin_last_inbound.json").read_text())
+        for _ in range(50):
+            if not env.wr._tasks:
+                break
+            await asyncio.sleep(0.02)
+
+    asyncio.run(run())

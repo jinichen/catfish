@@ -15,6 +15,10 @@ hermes 已经是他自己的微信机器人 (腾讯 iLink Bot, gateway/platforms
   提醒过了 1 小时不补, 其余 24 小时。测试推送不补。
 - 12/11: 断网没发出去的 (DNS 失败 / 连不上腾讯, 请求没出本机) 也留着, 带 reason=network;
   网关插件后台每分钟试一次, 网络恢复就补, 不用等员工说话。
+- 12/11: 微信只让机器人在员工最近说过话之后推。员工超过 12 小时没在微信里说话时, 提醒结尾带一句
+  「现在不方便的话回我一句, 我晚点再提醒你」—— 回了有用, 不是「回 1 表示已读」。推出去的内容记进
+  ~/.catfish/weixin_direct_sent.jsonl, 员工回消息时网关插件 (weixin_invite.py) 把它补进对话记录,
+  小鲶才知道他说的是哪条提醒。
 """
 from __future__ import annotations
 
@@ -154,6 +158,35 @@ def _queue_resend(text: str, chat_id: str, kind: str, reason: str = "not_ready")
         return False
 
 
+SENT_FILE = "weixin_direct_sent.jsonl"
+INBOUND_FILE = "weixin_last_inbound.json"
+#: 跟网关插件 weixin_invite.INVITE_AFTER_S 一样
+INVITE_AFTER_S = 12 * 3600
+REMINDER_INVITE = "。现在不方便的话回我一句，我晚点再提醒你"
+
+
+def quiet(chat_id: str) -> bool:
+    """这个微信号超过 12 小时没说话 (没记录也算)。时间是网关插件在员工发来消息时记的。"""
+    try:
+        data = json.loads((_catfish_dir() / INBOUND_FILE).read_text(encoding="utf-8"))
+        last = float(data.get(str(chat_id)) or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        last = 0.0
+    return time.time() - last > INVITE_AFTER_S
+
+
+def _note_sent(text: str, chat_id: str) -> None:
+    """推出去了: 留给网关插件在员工回消息时补进对话记录。记不下只是小鲶少点上下文。"""
+    try:
+        path = _catfish_dir() / SENT_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"text": text, "chat_id": chat_id, "saved_at": time.time()},
+                               ensure_ascii=False) + "\n")
+    except OSError:
+        logger.warning("记录推出去的微信消息失败", exc_info=True)
+
+
 def _weixin_plugin_dirs() -> list[Path]:
     """v0.23.6 起微信是官方插件, Companion 装在 `<hermes home>/plugins/weixin/`。profile 里跑时也看主 home。
     home 用 hermes_paths.hermes_home (Windows 是 %LOCALAPPDATA%\\hermes, 不能写死 ~/.hermes)。"""
@@ -208,21 +241,26 @@ async def _send(tgt: dict[str, str], text: str) -> dict[str, Any]:
     return await send_weixin_direct(extra=extra, token=tgt["token"], chat_id=tgt["chat_id"], message=text)
 
 
-def push(text: str, tgt: dict[str, str] | None = None, *, resend_kind: str | None = "message") -> bool:
+def push(text: str, tgt: dict[str, str] | None = None, *, resend_kind: str | None = "message",
+         invite: bool = False) -> bool:
     """推一条到员工微信。在 to_thread 里被调 (local_pim.alarm_loop), 所以可以 asyncio.run。
     resend_kind: 会话过期被拒 / 断网没发出去时留着补发 ("reminder" 1 小时内有效, 其余 24 小时); None = 不补 (测试推送)。"""
     tgt = tgt or target()
     if tgt is None:
         _write_status(False, "还没绑定微信 (先在「微信账号绑定」里扫码连上小鲶)")
         return False
+    # invite: 员工一阵子没在微信里说话时, 结尾带一句下一步 (只加在这次发出去的, 留待补发的存原文)
+    out = text + REMINDER_INVITE if invite and quiet(tgt["chat_id"]) else text
     try:
-        result = asyncio.run(_send(tgt, text))
+        result = asyncio.run(_send(tgt, out))
     except ImportError:
         result = {"error": "当前环境里没有 hermes 的微信通道"}
     except Exception as e:  # noqa: BLE001 —— 网络 / 协议异常都只影响这一条推送
         result = {"error": f"{type(e).__name__}: {e}"}
     if result.get("success"):
         _write_status(True, None)
+        if resend_kind:  # 测试推送不记
+            _note_sent(out, tgt["chat_id"])
         return True
     err = str(result.get("error") or "未知错误")
     logger.warning("提醒推送到微信失败: %s", err)
@@ -237,4 +275,4 @@ def push_reminder(title: str, line: str) -> bool:
     if not enabled():
         return False
     # 一行发: hermes 的微信适配器会把多行拆成几个气泡 (10/12 真机测试看到的)
-    return push(f"{title}: {line}", resend_kind="reminder")
+    return push(f"{title}: {line}", resend_kind="reminder", invite=True)

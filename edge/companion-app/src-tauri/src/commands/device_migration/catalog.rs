@@ -264,6 +264,9 @@ const CATFISH: &[(Pat, Class, &str)] = &[
     // 推微信被拒、等员工说话后补发的内容: 最多留 24 小时, 换机不带
     (Exact("weixin_resend.json"), Rebuild, "微信待补发"),
     (Exact("weixin_resend_direct.jsonl"), Rebuild, "微信待补发"),
+    // 微信号最近一次说话的时间 / 直连推过等员工回的内容: 都是这台机器的运行状态, 换机不带
+    (Exact("weixin_last_inbound.json"), Rebuild, "运行状态"),
+    (Exact("weixin_direct_sent.jsonl"), Rebuild, "运行状态"),
     (Exact("pet_pending_bubbles.jsonl"), Rebuild, "运行状态"),
     (Exact("codex-backend-shim.json"), Rebuild, "运行状态"),
     (Exact("migration_v1_done"), Rebuild, "升级标记"),

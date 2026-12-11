@@ -167,6 +167,35 @@ def main() -> None:
            done == [job2["id"]] and len(calls) == n + 1 and "电脑断网" in calls[-1] and "断网时的日报 XYZ" in calls[-1],
            f"done={done} {calls[-1][:120] if calls else ''}")
 
+    # 12/11 推送结尾带一句下一步 (weixin_invite.py): 真 hermes 上提示词包装生效、对话上下文的开关 hermes 认
+    wi = wr._invite()
+    report("结尾那一句: cron.scheduler._build_job_prompt 换成了包装",
+           getattr(sched._build_job_prompt, "_catfish_weixin_invite", False))
+    import inspect
+    src = inspect.getsource(sched)
+    report("真 hermes 按模块全局名调 _build_job_prompt (换属性能生效)",
+           "prompt = _build_job_prompt(" in src and "scheduler_prompt._build_job_prompt(" not in src)
+    job3 = cj.create_job(prompt="写今天的日报", schedule="30 9 * * 1-5", name="邀请日报", deliver=f"weixin:{CHAT}")
+    Path(os.environ["CATFISH_HOME"], wi.INBOUND_FILE).unlink(missing_ok=True)
+    quiet_prompt = sched._build_job_prompt(cj.get_job(job3["id"]))
+    report("一阵子没说话: 真提示词末尾带那一段", isinstance(quiet_prompt, str) and quiet_prompt.endswith(wi.PROMPT_HINT)
+           and "写今天的日报" in quiet_prompt, str(quiet_prompt)[-200:])
+    wi.note_inbound(CHAT)
+    fresh_prompt = sched._build_job_prompt(cj.get_job(job3["id"]))
+    report("刚说过话: 真提示词不加", isinstance(fresh_prompt, str) and wi.PROMPT_HINT not in fresh_prompt
+           and "写今天的日报" in fresh_prompt, str(fresh_prompt)[-200:])
+    from cron import scheduler_delivery as sdel
+    ctx_job = wi.with_session_context(cj.get_job(job3["id"]))
+    targets = sdel._resolve_delivery_targets(ctx_job)
+    report("带上 attach_to_session 后 hermes 认: 推送会记进这个微信号的对话",
+           sdel._cron_mirror_delivery_enabled(ctx_job, {}) is True and bool(targets)
+           and all(sdel._target_mirror_eligible(ctx_job, t, global_mirror=True) for t in targets),
+           json.dumps(targets, ensure_ascii=False, default=str)[:200])
+    from gateway.mirror import mirror_to_session
+    params = inspect.signature(mirror_to_session).parameters
+    report("gateway.mirror.mirror_to_session 还是这组参数", all(k in params for k in ("source_label", "role"))
+           and list(params)[:3] == ["platform", "chat_id", "message_text"], str(list(params)))
+
     # 钩子名在 hermes 的合法清单里, 并且 hermes 会 await async 回调
     from hermes_cli.plugins import VALID_HOOKS
     report("pre_gateway_dispatch 是 hermes 认的钩子", "pre_gateway_dispatch" in VALID_HOOKS)

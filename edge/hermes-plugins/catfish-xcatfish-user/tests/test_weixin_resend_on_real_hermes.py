@@ -36,6 +36,12 @@ MUST_RUN = (
     "真投递: 断网时返回的错误认得出是断网 (hermes 没自己排队)",
     "断网的内容留下了, 标了 network",
     "网络恢复后后台补发成功, 说明写断网",
+    "结尾那一句: cron.scheduler._build_job_prompt 换成了包装",
+    "真 hermes 按模块全局名调 _build_job_prompt (换属性能生效)",
+    "一阵子没说话: 真提示词末尾带那一段",
+    "刚说过话: 真提示词不加",
+    "带上 attach_to_session 后 hermes 认: 推送会记进这个微信号的对话",
+    "gateway.mirror.mirror_to_session 还是这组参数",
     "pre_gateway_dispatch 是 hermes 认的钩子",
     "驱动跑完",
 )

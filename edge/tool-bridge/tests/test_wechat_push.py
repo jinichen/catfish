@@ -126,6 +126,55 @@ def test_network_wording_matches_the_gateway_side():
         assert not wechat_push.never_sent(err)
 
 
+def test_reminder_invites_a_reply_only_after_a_quiet_spell(iso, monkeypatch):
+    # 12/11: 微信要员工最近说过话才让推。超过 12 小时没说话, 提醒带一句回了有用的话; 刚说过话不加
+    turn_on(iso)
+    (iso / "hermes" / ".env").write_text(ENV, encoding="utf-8")
+    sent = []
+
+    async def ok(tgt, text):
+        sent.append(text)
+        return {"success": True}
+
+    monkeypatch.setattr(wechat_push, "_send", ok)
+    assert wechat_push.push_reminder("⏰ 小鲶提醒", "交月报") is True
+    assert sent[-1] == "⏰ 小鲶提醒: 交月报。现在不方便的话回我一句，我晚点再提醒你"
+    assert "\n" not in sent[-1] and "回 1" not in sent[-1] and "回复 1" not in sent[-1]
+    # 推出去的留给网关插件: 员工回消息时补进对话, 小鲶知道他说的是哪条
+    rec = [json.loads(x) for x in (iso / ".catfish" / "weixin_direct_sent.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(r["text"], r["chat_id"]) for r in rec] == [(sent[-1], "wxid_me")]
+
+    (iso / ".catfish" / "weixin_last_inbound.json").write_text(json.dumps({"wxid_me": __import__("time").time() - 3600}))
+    assert wechat_push.push_reminder("⏰ 小鲶提醒", "交周报") is True
+    assert sent[-1] == "⏰ 小鲶提醒: 交周报"
+    # 工作流推送不加那一句; 测试推送不记
+    (iso / ".catfish" / "weixin_last_inbound.json").unlink()
+    assert wechat_push.push("工作流结果") is True and sent[-1] == "工作流结果"
+    n = len((iso / ".catfish" / "weixin_direct_sent.jsonl").read_text(encoding="utf-8").splitlines())
+    assert wechat_push.push("测试", resend_kind=None) is True
+    assert len((iso / ".catfish" / "weixin_direct_sent.jsonl").read_text(encoding="utf-8").splitlines()) == n
+
+
+def test_refused_reminder_is_queued_without_the_invite(iso, monkeypatch):
+    turn_on(iso)
+    (iso / "hermes" / ".env").write_text(ENV, encoding="utf-8")
+
+    async def not_ready(tgt, text):
+        return {"error": "iLink sendmessage session not ready: ret=-2 — the user must send the bot a message first"}
+
+    monkeypatch.setattr(wechat_push, "_send", not_ready)
+    assert wechat_push.push_reminder("⏰ 小鲶提醒", "交月报") is False
+    item = json.loads((iso / ".catfish" / "weixin_resend_direct.jsonl").read_text(encoding="utf-8"))
+    assert item["text"] == "⏰ 小鲶提醒: 交月报"   # 补发时他刚说过话, 不用再带那一句
+    assert not (iso / ".catfish" / "weixin_direct_sent.jsonl").exists()
+
+
+def test_invite_files_and_threshold_match_the_gateway_side():
+    plugin = (Path(__file__).resolve().parents[2] / "hermes-plugins" / "catfish-xcatfish-user" / "weixin_invite.py").read_text(encoding="utf-8")
+    assert f'"{wechat_push.SENT_FILE}"' in plugin and f'"{wechat_push.INBOUND_FILE}"' in plugin
+    assert "INVITE_AFTER_S = 12 * 3600" in plugin and wechat_push.INVITE_AFTER_S == 12 * 3600
+
+
 def test_file_name_matches_the_gateway_side():
     plugin = (Path(__file__).resolve().parents[2] / "hermes-plugins" / "catfish-xcatfish-user" / "weixin_resend.py")
     assert f'"{wechat_push.RESEND_FILE}"' in plugin.read_text(encoding="utf-8")
@@ -153,7 +202,7 @@ def test_alarm_pushes_only_when_switch_on(iso, monkeypatch):
     r2 = reminders.tool_create_reminder({"title": "进度会", "due_date_iso": "2026-10-09T14:00:00"})
     local_pim.fire_due_alarms(datetime(2026, 10, 9, 14, 0, 5), lambda t, b: toasts.append((t, b)))
     # 一行, 微信里是一个气泡; 会话过期被拒时按「提醒」留着补发 (1 小时内)
-    assert calls == [("⏰ 小鲶提醒: 进度会 · 10-09 14:00", {"resend_kind": "reminder"})]
+    assert calls == [("⏰ 小鲶提醒: 进度会 · 10-09 14:00", {"resend_kind": "reminder", "invite": True})]
     assert r["task_id"] != r2["task_id"]
 
 

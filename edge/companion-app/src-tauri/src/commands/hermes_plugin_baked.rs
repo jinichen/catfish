@@ -74,6 +74,9 @@ const BAKED_TODO_HEAD_GUARD: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/todo_head_guard.py");
 const BAKED_WEIXIN_RESEND: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_resend.py");
+// 12/11: 微信推送结尾带一句下一步 + 推送内容进对话记录 (weixin_resend.py 按文件路径装它)
+const BAKED_WEIXIN_INVITE: &str =
+    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_invite.py");
 // 10/24 数据外发记录: hermes 出口挂钩, 带内容 / 发第三方的请求记进 outbound_log.db
 const BAKED_EGRESS_LOG: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/egress_log.py");
@@ -217,6 +220,7 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("skill_eval_learn.py", BAKED_SKILL_EVAL_LEARN),
     ("todo_head_guard.py", BAKED_TODO_HEAD_GUARD),
     ("weixin_resend.py", BAKED_WEIXIN_RESEND),
+    ("weixin_invite.py", BAKED_WEIXIN_INVITE),
     ("egress_log.py", BAKED_EGRESS_LOG),
     ("central_tls.py", BAKED_CENTRAL_TLS),
     ("hermes_token_renewal.py", BAKED_HERMES_TOKEN_RENEWAL),
