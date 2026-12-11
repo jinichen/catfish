@@ -160,14 +160,59 @@ def test_别的失败补三次就放弃(env):
     assert len(env.sent) == 3
 
 
+def _age(env, job_id, hours):
+    """待补发是 hours 小时前失败的 (改 saved_at, 并把 jobs.json 的 last_run_at 写成那次)。"""
+    data = json.loads(env.store.read_text())
+    ts = time.time() - hours * 3600
+    data["pending"][job_id]["saved_at"] = ts
+    env.store.write_text(json.dumps(data))
+    for j in env.jobs:
+        if j["id"] == job_id:
+            j["last_run_at"] = _iso(datetime.fromtimestamp(ts))
+
+
 def test_过期不补_一次性任务1小时_周期任务24小时或下一次已经跑过(env):
     now = datetime.now()
-    _fail_once(env, _job("once", kind="once", ran=now - timedelta(hours=2)))
-    _fail_once(env, _job("day", ran=now - timedelta(hours=25), next_run=now + timedelta(hours=1)))
-    _fail_once(env, _job("superseded", ran=now - timedelta(hours=3), next_run=now - timedelta(minutes=5)))
-    _fail_once(env, _job("fresh", ran=now - timedelta(hours=3)))
+    _fail_once(env, _job("once", kind="once"))
+    _age(env, "once", 2)
+    _fail_once(env, _job("day", next_run=now + timedelta(hours=1)))
+    _age(env, "day", 25)
+    _fail_once(env, _job("superseded", next_run=now - timedelta(minutes=5)))
+    _age(env, "superseded", 3)
+    _fail_once(env, _job("fresh"))
+    _age(env, "fresh", 3)
     assert env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None) == ["fresh"]
     assert set(json.loads(env.store.read_text())["pending"]) == set()
+
+
+def test_按hermes真实顺序_投递时last_run_at还是上一次_照样补_说明写这次的时间_清掉状态(env):
+    """12/11 真机: hermes 先投递、投完才 mark_job_run 写这次的 last_run_at。投递那一刻 job 里是**昨天**
+    的运行时间; 以前拿它当这次的时间, 补发时看着过了 24 小时被当过期丢掉, 日报一直没补上。"""
+    now = datetime.now()
+    job = _job("daily", ran=now - timedelta(days=1, minutes=2), next_run=now - timedelta(minutes=1))
+    env.jobs.append(dict(job))
+    env.replies.append(NOT_READY)
+    env.sched._deliver_result(job, "今天的日报", None, None)
+    # 投完 hermes 才写这次的运行 + 算出明天的下一次
+    env.jobs[0].update(last_run_at=_iso(now), next_run_at=_iso(now + timedelta(days=1)),
+                       last_status="delivery_failed", last_delivery_error=NOT_READY)
+    assert env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None) == ["daily"]
+    assert f"原定 {now:%m/%d} " in env.sent[-1][1] and env.sent[-1][1].endswith("今天的日报")
+    assert env.updates == [("daily", {"last_delivery_error": None, "last_status": "ok"})]
+    # 状态清不掉的情况下也不从运行记录再补一遍
+    env.jobs[0]["last_delivery_error"] = NOT_READY
+    assert env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None) == []
+
+
+def test_升级前存的_run_at是上一次的_按失败时间算(env):
+    now = datetime.now()
+    env.jobs.append(_job("daily", ran=now - timedelta(hours=10), next_run=now + timedelta(hours=14)))
+    env.store.parent.mkdir(parents=True, exist_ok=True)
+    env.store.write_text(json.dumps({"pending": {"daily": {
+        "name": "AI六巨头日报", "run_at": _iso(now - timedelta(days=1, hours=10)),
+        "saved_at": time.time() - 10 * 3600, "content": "日报", "for_failure": False, "failures": 0}}, "sent": {}}))
+    assert env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None) == ["daily"]
+    assert env.updates and env.updates[0][0] == "daily"
 
 
 def test_任务删了不补(env):

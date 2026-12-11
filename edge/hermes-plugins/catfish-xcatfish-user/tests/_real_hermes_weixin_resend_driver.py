@@ -101,13 +101,17 @@ def main() -> None:
     adapters = {WEIXIN: FakeWeixin()}
 
     job = cj.create_job(prompt="写日报", schedule="30 9 * * 1-5", name="测试日报", deliver=f"weixin:{CHAT}")
-    cj.update_job(job["id"], {"last_run_at": __import__("datetime").datetime.now().astimezone().isoformat(),
-                              "last_status": "delivery_failed"})
+    # hermes 的真实顺序: 先投递 (那时 last_run_at 还是**上一次**运行, 日报就是昨天), 投完才写这次的
+    import datetime as _dt
+    _now = _dt.datetime.now().astimezone()
+    cj.update_job(job["id"], {"last_run_at": (_now - _dt.timedelta(days=1)).isoformat(),
+                              "last_status": "ok"})
     job = cj.get_job(job["id"])
     err = sched._deliver_result(job, "日报正文 ABC", adapters, loop)
     report("真投递: 假微信按 iLink 原话拒绝, 返回的错误认得出是会话过期",
            wr.is_session_not_ready(err), str(err)[:300])
-    cj.update_job(job["id"], {"last_delivery_error": err})
+    cj.update_job(job["id"], {"last_run_at": _now.isoformat(), "last_status": "delivery_failed",
+                              "last_delivery_error": err})
     store = json.loads(Path(os.environ["CATFISH_HOME"], "weixin_resend.json").read_text())
     report("内容留下了", store["pending"].get(job["id"], {}).get("content") == "日报正文 ABC", json.dumps(store)[:300])
 

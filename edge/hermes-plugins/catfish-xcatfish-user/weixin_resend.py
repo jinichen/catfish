@@ -146,9 +146,11 @@ def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]
         reason = _reason(err)
         if reason is None or not isinstance(content, str) or not content.strip():
             return None
+        # 这次运行的时间 = 现在。不能用 job["last_run_at"]: hermes 先投递、投完才 mark_job_run 写这次的
+        # last_run_at, 投递时那里还是**上一次**运行 (日报就是昨天 → 补发时看着过了 24 小时, 被当过期丢掉)
         data["pending"][job_id] = {
             "name": job.get("name") or job_id,
-            "run_at": job.get("last_run_at") or datetime.now().astimezone().isoformat(),
+            "run_at": datetime.now().astimezone().isoformat(),
             "saved_at": time.time(),
             "content": content,
             "for_failure": bool(for_failure),
@@ -211,6 +213,25 @@ def _parse_ts(value: Any) -> Optional[float]:
         return None
 
 
+def _entry_ts(entry: dict) -> float:
+    """待补发那次运行的时间: 失败当时记的 saved_at (1.3.18 之前存的 run_at 可能是上一次运行, 不用它)。"""
+    try:
+        saved = float(entry.get("saved_at") or 0)
+    except (TypeError, ValueError):
+        saved = 0.0
+    return saved or _parse_ts(entry.get("run_at")) or time.time()
+
+
+#: hermes 投完才写 last_run_at, 跟失败时间差几秒到几分钟 (长任务的投递在 run 结束时)
+SAME_RUN_SLACK_S = 1800
+
+
+def _same_run(job: Optional[dict], entry: dict) -> bool:
+    """job 现在的 last_run_at 还是待补发的那一次 (没有更新的运行)。"""
+    ts = _parse_ts((job or {}).get("last_run_at"))
+    return ts is not None and abs(ts - _entry_ts(entry)) <= SAME_RUN_SLACK_S
+
+
 def _expired(job: Optional[dict], run_ts: float, now: float) -> bool:
     once = (((job or {}).get("schedule") or {}).get("kind") == "once")
     if now - run_ts > (ONCE_MAX_AGE_S if once else RECURRING_MAX_AGE_S):
@@ -247,8 +268,7 @@ def _candidates(data: dict, jobs: list, now: float) -> list[tuple[str, dict, Opt
     out: list[tuple[str, dict, Optional[dict]]] = []
     for job_id, entry in list(data["pending"].items()):
         job = by_id.get(job_id)
-        run_ts = _parse_ts(entry.get("run_at")) or float(entry.get("saved_at") or 0)
-        if job is None or _expired(job, run_ts, now):
+        if job is None or _expired(job, _entry_ts(entry), now):
             data["pending"].pop(job_id, None)
             continue
         out.append((job_id, entry, job))
@@ -274,7 +294,7 @@ def _weixin_chat_ids(job: dict) -> set[str]:
 
 
 def _banner(entry: dict) -> str:
-    ts = _parse_ts(entry.get("run_at")) or float(entry.get("saved_at") or time.time())
+    ts = _entry_ts(entry)
     when = datetime.fromtimestamp(ts).strftime("%m/%d %H:%M")
     why = "电脑断网" if entry.get("reason") == "network" else "微信会话过期"
     return f"【补发】这条原定 {when} 推送，当时{why}没发出去，现在补上。\n\n"
@@ -383,7 +403,8 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
                 data = _load()
                 if err is None:
                     data["pending"].pop(job_id, None)
-                    data["sent"][job_id] = entry.get("run_at")
+                    # 记这次运行在 jobs.json 里的 last_run_at (取自运行记录的那条路按它判重)
+                    data["sent"][job_id] = job.get("last_run_at") if _same_run(job, entry) else entry.get("run_at")
                     done.append(job_id)
                 elif _reason(err) is not None:
                     entry["reason"] = _reason(err)  # 还断着网 / 会话过期: 接着等, 不算失败次数
@@ -399,7 +420,7 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
                 _save(data)
             if err is None:
                 logger.info("微信补发: 「%s」已补发到微信", entry.get("name"))
-                if job.get("last_run_at") == entry.get("run_at"):
+                if _same_run(job, entry):
                     try:
                         update_job(job_id, {"last_delivery_error": None, "last_status": "ok"})
                     except Exception:  # noqa: BLE001
