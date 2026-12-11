@@ -39,6 +39,14 @@ def fake_gateway_run(monkeypatch):
     gateway.run = run
     monkeypatch.setitem(sys.modules, "gateway", gateway)
     monkeypatch.setitem(sys.modules, "gateway.run", run)
+    # P39 后半段还包 agent.codex_runtime 的 Codex 回合; CI 没装 Hermes, 给个假的
+    codex_runtime = types.ModuleType("agent.codex_runtime")
+    codex_runtime.run_codex_app_server_turn = lambda agent, *a, **k: None
+    codex_runtime.make_codex_app_server_event_bridge = lambda agent: None
+    agent = types.ModuleType("agent")
+    agent.codex_runtime = codex_runtime
+    monkeypatch.setitem(sys.modules, "agent", agent)
+    monkeypatch.setitem(sys.modules, "agent.codex_runtime", codex_runtime)
     monkeypatch.setattr(pcs, "model_authority", _NoPicker())
     pcs._patch_p39_codex_app_server_auth_bypass()
     assert getattr(run._resolve_runtime_agent_kwargs, "_catfish_p39_patched", False)
