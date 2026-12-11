@@ -36,8 +36,25 @@ jobs:
           for x in d['project']['dependencies']:
               print(x.split(';')[0].strip())
           " > /tmp/req.txt
+      # 12/11: orjson 3.13.0 (当前最新) 12/08–12/10 出了 4 个公告, 上游还没发修复版 (所有 ≥3.5 都受影响),
+      # 网关又离不开它 (litellm 懒加载, 缺了就 502)。只给网关豁免这 4 个 ID; 下面一步在 orjson 出新版时
+      # 让任务失败 —— 那时升级 orjson 并删掉这段豁免。别的包 / 别的公告照常拦。
       - name: pip-audit
-        run: pip-audit -r /tmp/req.txt --no-deps --strict
+        run: |
+          IGNORE=""
+          if [ "${{ matrix.project }}" = "central/llm-gateway" ]; then
+            for id in PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406; do IGNORE="$IGNORE --ignore-vuln $id"; done
+          fi
+          pip-audit -r /tmp/req.txt --no-deps --strict $IGNORE
+      - name: orjson 豁免还该不该留
+        if: matrix.project == 'central/llm-gateway'
+        run: |
+          latest=$(curl -fsS https://pypi.org/pypi/orjson/json | python -c "import sys,json; print(json.load(sys.stdin)['info']['version'])")
+          echo "PyPI orjson 最新: $latest"
+          if [ "$latest" != "3.13.0" ]; then
+            echo "::error::orjson 出了 $latest —— 升级网关的 orjson, 并删掉 security.yml 里 PYSEC-2026-4403..4406 的豁免"
+            exit 1
+          fi
 
   npm-audit:
     name: npm audit (companion-app)
