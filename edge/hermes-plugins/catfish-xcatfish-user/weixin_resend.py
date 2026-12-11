@@ -25,7 +25,13 @@ hermes 认定这种失败「重试没用」, 不重试也不进它的重投队�
    wechat_push.py 里直连 iLink): 被拒的由 tool-bridge 追加进 ~/.catfish/weixin_resend_direct.jsonl,
    这里一起补 (提醒 1 小时内, 其余 24 小时)。
 
-限流 / 断线这类会自己好的失败不归这里, hermes 自己按时间重试 (delivery_ledger)。
+6. 12/11: 网络断了、请求根本没出本机 (DNS 解析失败、连不上 ilinkai.weixin.qq.com) 也留着补。
+   hermes 不把这种放进重投队列 —— 它分不清「standalone send 是不是已经送到了」, 怕重复;
+   但 DNS 失败 / 连接没建立时消息肯定没送到, 补发不会重复。电脑睡醒、有线断了还没切到热点
+   这几分钟最常见 (那时整机都没 DNS), 早上的日报正好落在这个窗口。这类不用等员工说话:
+   后台每分钟试一次, 网络一恢复就补上 (期限同上)。
+
+限流 / 断线重连这类会自己好的失败不归这里, hermes 自己按时间重试 (delivery_ledger)。
 """
 from __future__ import annotations
 
@@ -44,6 +50,13 @@ from typing import Any, Callable, Optional
 logger = logging.getLogger("catfish.xcatfish_user.weixin_resend")
 
 _NOT_READY_RE = re.compile(r"session not ready|must send the bot a message", re.I)
+#: 请求没出本机: DNS 失败 (mac / linux / windows 的写法) 或 TCP 连接没建立 (aiohttp ClientConnectorError)。
+#: 「Server disconnected」「timed out」不算 —— 那时请求可能已经到了腾讯, 补发会重复。
+_NEVER_SENT_RE = re.compile(
+    r"nodename nor servname|name or service not known|temporary failure in name resolution|"
+    r"getaddrinfo failed|no address associated with hostname|cannot connect to host", re.I)
+#: 网络断了的, 后台多久试一次
+NET_RETRY_INTERVAL_S = 60
 ONCE_MAX_AGE_S = 3600
 RECURRING_MAX_AGE_S = 24 * 3600
 #: 不是「会话过期」的失败, 同一条最多再试几次
@@ -75,6 +88,24 @@ def is_session_not_ready(err: Any) -> bool:
     return isinstance(err, str) and bool(_NOT_READY_RE.search(err))
 
 
+#: hermes 自己排进重连后重投队列的 (它的 _queue_for_live_reconnect 会在错误里写这句): 交给它, 不重复补
+_HERMES_QUEUED_RE = re.compile(r"for redelivery once the live adapter reconnects", re.I)
+
+
+def is_never_sent(err: Any) -> bool:
+    """网络断了, 请求没出本机 —— 消息肯定没送到, 补发不会重复。"""
+    return (isinstance(err, str) and bool(_NEVER_SENT_RE.search(err)) and not is_session_not_ready(err)
+            and not _HERMES_QUEUED_RE.search(err))
+
+
+def _reason(err: Any) -> Optional[str]:
+    if is_session_not_ready(err):
+        return "not_ready"
+    if is_never_sent(err):
+        return "network"
+    return None
+
+
 def _load() -> dict:
     try:
         data = json.loads(_store_path().read_text(encoding="utf-8"))
@@ -101,18 +132,20 @@ def _save(data: dict) -> None:
 
 # ── 1. 投递结果 → 记下 / 清掉 ──────────────────────────────────────────
 
-def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]) -> None:
+def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]) -> Optional[str]:
+    """记下没送到的一次。返回留下的原因 ("not_ready" / "network"), 没留返回 None。"""
     job_id = str((job or {}).get("id") or "")
     if not job_id:
-        return
+        return None
     with _lock:
         data = _load()
         if err is None:
             if data["pending"].pop(job_id, None) is not None:
                 _save(data)
-            return
-        if not is_session_not_ready(err) or not isinstance(content, str) or not content.strip():
-            return
+            return None
+        reason = _reason(err)
+        if reason is None or not isinstance(content, str) or not content.strip():
+            return None
         data["pending"][job_id] = {
             "name": job.get("name") or job_id,
             "run_at": job.get("last_run_at") or datetime.now().astimezone().isoformat(),
@@ -120,9 +153,14 @@ def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]
             "content": content,
             "for_failure": bool(for_failure),
             "failures": 0,
+            "reason": reason,
         }
         _save(data)
-    logger.info("微信补发: 「%s」因微信会话过期没推出去, 等员工在微信里说话时补发", job.get("name") or job_id)
+    if reason == "network":
+        logger.info("微信补发: 「%s」因网络断了没推出去, 网络恢复后自动补发", job.get("name") or job_id)
+    else:
+        logger.info("微信补发: 「%s」因微信会话过期没推出去, 等员工在微信里说话时补发", job.get("name") or job_id)
+    return reason
 
 
 def wrap_deliver_result(orig: Callable[..., Optional[str]]) -> Callable[..., Optional[str]]:
@@ -131,6 +169,8 @@ def wrap_deliver_result(orig: Callable[..., Optional[str]]) -> Callable[..., Opt
         err = orig(job, content, adapters, loop, for_failure=for_failure, **kwargs)
         try:
             note_delivery(job, content, for_failure, err)
+            # 这次断网的, 以及网关重启前留下的断网待补发: 后台接着试
+            start_network_retry(adapters, loop)
         except Exception:  # noqa: BLE001 —— 记不下来只是少补一次, 不能影响投递
             logger.warning("微信补发: 记录投递结果失败", exc_info=True)
         return err
@@ -213,7 +253,7 @@ def _candidates(data: dict, jobs: list, now: float) -> list[tuple[str, dict, Opt
             continue
         out.append((job_id, entry, job))
     for job_id, job in by_id.items():
-        if job_id in data["pending"] or not is_session_not_ready(job.get("last_delivery_error")):
+        if job_id in data["pending"] or _reason(job.get("last_delivery_error")) is None:
             continue
         run_at = job.get("last_run_at")
         run_ts = _parse_ts(run_at)
@@ -222,7 +262,8 @@ def _candidates(data: dict, jobs: list, now: float) -> list[tuple[str, dict, Opt
         answer = _archived_answer(job_id, run_ts)
         if answer:
             out.append((job_id, {"name": job.get("name") or job_id, "run_at": run_at, "saved_at": run_ts,
-                                 "content": answer, "for_failure": False, "failures": 0}, job))
+                                 "content": answer, "for_failure": False, "failures": 0,
+                                 "reason": _reason(job.get("last_delivery_error"))}, job))
     return out
 
 
@@ -235,7 +276,8 @@ def _weixin_chat_ids(job: dict) -> set[str]:
 def _banner(entry: dict) -> str:
     ts = _parse_ts(entry.get("run_at")) or float(entry.get("saved_at") or time.time())
     when = datetime.fromtimestamp(ts).strftime("%m/%d %H:%M")
-    return f"【补发】这条原定 {when} 推送，当时微信会话过期没发出去，现在补上。\n\n"
+    why = "电脑断网" if entry.get("reason") == "network" else "微信会话过期"
+    return f"【补发】这条原定 {when} 推送，当时{why}没发出去，现在补上。\n\n"
 
 
 def _weixin_adapter(adapters: Any) -> Any:
@@ -245,7 +287,7 @@ def _weixin_adapter(adapters: Any) -> Any:
     return None
 
 
-def _resend_direct(chat_id: str, adapters: Any, loop: Any, now: float) -> int:
+def _resend_direct(chat_id: str, adapters: Any, loop: Any, now: float, only: Optional[str] = None) -> int:
     """tool-bridge 留下的直连推送: 整份取走 (rename, 不跟追加写抢), 补发这个微信号的, 剩下的写回去。"""
     path = _direct_path()
     if not path.exists():
@@ -267,13 +309,14 @@ def _resend_direct(chat_id: str, adapters: Any, loop: Any, now: float) -> int:
             continue
         if now - saved > DIRECT_MAX_AGE_S.get(item.get("kind"), RECURRING_MAX_AGE_S):
             continue
-        if str(item.get("chat_id")) != str(chat_id) or adapter is None:
+        if str(item.get("chat_id")) != str(chat_id) or adapter is None \
+                or (only is not None and item.get("reason", "not_ready") != only):
             keep.append(item)
             continue
         err: Optional[str]
         try:
             fut = asyncio.run_coroutine_threadsafe(
-                adapter.send(chat_id, _banner({"saved_at": saved}) + text), loop)
+                adapter.send(chat_id, _banner({"saved_at": saved, "reason": item.get("reason")}) + text), loop)
             res = fut.result(timeout=60)
             err = None if getattr(res, "success", False) else str(getattr(res, "error", None) or "send failed")
         except Exception as e:  # noqa: BLE001
@@ -281,7 +324,9 @@ def _resend_direct(chat_id: str, adapters: Any, loop: Any, now: float) -> int:
         if err is None:
             sent += 1
             continue
-        if not is_session_not_ready(err):
+        if _reason(err) is not None:
+            item["reason"] = _reason(err)  # 还断着网 / 会话过期: 接着等, 不算失败次数
+        else:
             item["failures"] = int(item.get("failures") or 0) + 1
             if item["failures"] >= MAX_OTHER_FAILURES:
                 logger.warning("微信补发: 一条直连推送补发 %d 次都失败 (%s), 不再补", item["failures"], err)
@@ -299,13 +344,15 @@ def _resend_direct(chat_id: str, adapters: Any, loop: Any, now: float) -> int:
     return sent
 
 
-def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float] = None) -> list[str]:
-    """把发给这个微信号的待补发都补上。在后台线程里跑 (投递会阻塞等事件循环)。返回补上的任务 id。"""
+def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float] = None,
+                    only: Optional[str] = None) -> list[str]:
+    """把发给这个微信号的待补发都补上。在后台线程里跑 (投递会阻塞等事件循环)。返回补上的任务 id。
+    only="network": 只补断网没发出去的 (后台重试用; 会话过期的发了也是被拒, 不白打腾讯接口)。"""
     if not _running.acquire(blocking=False):
         return []  # 上一条消息触发的补发还在跑
     try:
         try:
-            _resend_direct(str(chat_id), adapters, loop, time.time() if now is None else now)
+            _resend_direct(str(chat_id), adapters, loop, time.time() if now is None else now, only)
         except Exception:  # noqa: BLE001
             logger.warning("微信补发: 直连推送补发失败", exc_info=True)
         from cron.jobs import load_jobs, update_job  # noqa: PLC0415
@@ -320,6 +367,8 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
             _save(data)
         done: list[str] = []
         for job_id, entry, job in todo:
+            if only is not None and entry.get("reason", "not_ready") != only:
+                continue
             try:
                 if str(chat_id) not in _weixin_chat_ids(job):
                     continue
@@ -336,7 +385,10 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
                     data["pending"].pop(job_id, None)
                     data["sent"][job_id] = entry.get("run_at")
                     done.append(job_id)
-                elif not is_session_not_ready(err):
+                elif _reason(err) is not None:
+                    entry["reason"] = _reason(err)  # 还断着网 / 会话过期: 接着等, 不算失败次数
+                    data["pending"][job_id] = entry
+                else:
                     entry["failures"] = int(entry.get("failures") or 0) + 1
                     if entry["failures"] >= MAX_OTHER_FAILURES:
                         data["pending"].pop(job_id, None)
@@ -344,8 +396,6 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
                                        entry.get("name"), entry["failures"], err)
                     else:
                         data["pending"][job_id] = entry
-                elif job_id not in data["pending"]:
-                    data["pending"][job_id] = entry  # 取自运行记录的, 也留着等下一次
                 _save(data)
             if err is None:
                 logger.info("微信补发: 「%s」已补发到微信", entry.get("name"))
@@ -361,9 +411,87 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
         _running.release()
 
 
+# ── 3. 断网没发出去的 → 后台每分钟试一次, 网络恢复就补 ─────────────────────
+
+_retry_thread: Optional[threading.Thread] = None
+
+
+def network_chat_ids(now: Optional[float] = None) -> set[str]:
+    """还在等网络恢复的微信号 (定时任务的 + tool-bridge 直连推送的)。顺手清掉过期的。"""
+    from cron.jobs import load_jobs  # noqa: PLC0415
+    now = time.time() if now is None else now
+    out: set[str] = set()
+    with _lock:
+        data = _load()
+        todo = _candidates(data, load_jobs(), now)
+        _save(data)
+    for _job_id, entry, job in todo:
+        if entry.get("reason") != "network":
+            continue
+        try:
+            out |= _weixin_chat_ids(job)
+        except Exception:  # noqa: BLE001
+            logger.warning("微信补发: 解析「%s」的投递目标失败", entry.get("name"), exc_info=True)
+    try:
+        for raw in _direct_path().read_text(encoding="utf-8").splitlines():
+            item = json.loads(raw)
+            if item.get("reason") == "network" and \
+                    now - float(item["saved_at"]) <= DIRECT_MAX_AGE_S.get(item.get("kind"), RECURRING_MAX_AGE_S):
+                out.add(str(item["chat_id"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return out
+
+
+def network_retry_loop(adapters: Any, loop: Any, interval: float = NET_RETRY_INTERVAL_S,
+                       sleep: Callable[[float], None] = time.sleep) -> None:
+    """每 interval 秒把断网没发出去的再试一次; 没有要补的了 / 网关关了就退出。"""
+    while True:
+        sleep(interval)
+        if getattr(loop, "is_closed", lambda: False)():
+            return
+        try:
+            chats = network_chat_ids()
+        except Exception:  # noqa: BLE001
+            logger.warning("微信补发: 查断网待补发失败", exc_info=True)
+            return
+        if not chats:
+            return
+        for chat_id in sorted(chats):
+            try:
+                resend_for_chat(chat_id, adapters, loop, only="network")
+            except Exception:  # noqa: BLE001
+                logger.warning("微信补发: 断网补发失败", exc_info=True)
+
+
+def start_network_retry(adapters: Any, loop: Any) -> bool:
+    """有断网待补发、后台还没在试 → 起一个后台线程。返回这次有没有起。"""
+    global _retry_thread
+    if not adapters or loop is None:
+        return False
+    if _retry_thread is not None and _retry_thread.is_alive():
+        return False
+    try:
+        if not network_chat_ids():
+            return False
+    except Exception:  # noqa: BLE001
+        logger.warning("微信补发: 查断网待补发失败", exc_info=True)
+        return False
+    _retry_thread = threading.Thread(target=network_retry_loop, args=(adapters, loop),
+                                     name="catfish-weixin-net-resend", daemon=True)
+    _retry_thread.start()
+    logger.info("微信补发: 有断网没发出去的推送, 后台每 %d 秒试一次", NET_RETRY_INTERVAL_S)
+    return True
+
+
 def _is_weixin(source: Any) -> bool:
     platform = getattr(source, "platform", None)
     return str(getattr(platform, "value", platform) or "").lower() == "weixin"
+
+
+def _on_weixin_message(chat_id: str, adapters: Any, loop: Any) -> None:
+    resend_for_chat(chat_id, adapters, loop)
+    start_network_retry(adapters, loop)  # 员工说话了但别的号还在等网络: 接着试
 
 
 async def pre_gateway_dispatch_hook(event: Any = None, gateway: Any = None, **_: Any) -> None:
@@ -377,7 +505,7 @@ async def pre_gateway_dispatch_hook(event: Any = None, gateway: Any = None, **_:
             return None
         loop = asyncio.get_running_loop()
         chat_id = str(source.chat_id)
-        task = loop.create_task(asyncio.to_thread(resend_for_chat, chat_id, adapters, loop))
+        task = loop.create_task(asyncio.to_thread(_on_weixin_message, chat_id, adapters, loop))
         _tasks.add(task)  # 事件循环只弱引用任务, 不留一份可能半路被回收
         task.add_done_callback(_tasks.discard)
     except Exception:  # noqa: BLE001

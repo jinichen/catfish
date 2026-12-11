@@ -286,3 +286,140 @@ def test_直连推送_又被拒留着_别的错三次放弃(env):
         _run_with_loop(lambda loop: env.wr.resend_for_chat(CHAT, {"weixin": ad}, loop))
     assert len(ad.got) == 4
     assert not p.exists() or p.read_text(encoding="utf-8").strip() == ""
+
+
+# ── 12/11 断网没发出去的: 网络恢复就补, 不用等员工说话 ─────────────────────
+
+# 12/11 真机网关日志里的原样错误 (电脑睡醒 / 有线断了还没切到热点, 整机没 DNS)
+DNS_FAIL = ("Weixin send failed: Cannot connect to host ilinkai.weixin.qq.com:443 ssl:default "
+            "[nodename nor servname provided, or not known] (target weixin:wx-user-1)")
+
+
+@pytest.mark.parametrize("err", [
+    DNS_FAIL,
+    "Cannot connect to host ilinkai.weixin.qq.com:443 ssl:default [None]",
+    "Cannot connect to host 127.0.0.1:7897 ssl:default [Connect call failed ('127.0.0.1', 7897)]",
+    "ClientConnectorDNSError: [Errno -2] Name or service not known",
+    "Temporary failure in name resolution",
+    "[Errno 11001] getaddrinfo failed",
+])
+def test_断网的错误认得出(env, err):
+    assert env.wr.is_never_sent(err)
+    assert env.wr._reason(err) == "network"
+
+
+@pytest.mark.parametrize("err", [
+    NOT_READY,
+    "TimeoutError: standalone send timed out after 60s",   # 可能已经送到, 补了会重复
+    "Server disconnected",
+    "telegram: rate limited",
+    None,
+    DNS_FAIL + "; queued text for weixin:wx-user-1 for redelivery once the live adapter reconnects",
+])
+def test_可能已送到的_会话过期的_hermes自己排队的_都不算断网(env, err):
+    assert not env.wr.is_never_sent(err)
+
+
+def test_断网的投递内容被留下_标明原因(env):
+    env.jobs.append(_job(err=DNS_FAIL))
+    env.replies.append(DNS_FAIL)
+    env.sched._deliver_result(_job(err=DNS_FAIL), "今日日报正文", None, None)
+    entry = json.loads(env.store.read_text())["pending"]["j1"]
+    assert entry["reason"] == "network" and entry["content"] == "今日日报正文"
+
+
+def test_后台重试只补断网的_说明写断网_会话过期的不白打接口(env):
+    env.jobs.append(_job("j1", err=DNS_FAIL))
+    env.replies.append(DNS_FAIL)
+    env.sched._deliver_result(_job("j1", err=DNS_FAIL), "日报A", None, None)
+    _fail_once(env, _job("j2", name="周扫描"), "周扫描B")
+    assert env.wr.network_chat_ids() == {CHAT}
+
+    done = env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None, only="network")
+    assert done == ["j1"]
+    assert len(env.sent) == 1
+    content = env.sent[0][1]
+    assert "当时电脑断网没发出去" in content and content.endswith("日报A")
+    pending = json.loads(env.store.read_text())["pending"]
+    assert list(pending) == ["j2"]   # 会话过期的还留着, 等员工说话
+    assert env.wr.network_chat_ids() == set()
+
+
+def test_补发时还断着网_接着等_不算失败次数(env):
+    env.jobs.append(_job(err=DNS_FAIL))
+    env.replies.append(DNS_FAIL)
+    env.sched._deliver_result(_job(err=DNS_FAIL), "日报", None, None)
+    for _ in range(5):
+        env.replies.append(DNS_FAIL)
+        assert env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None, only="network") == []
+    entry = json.loads(env.store.read_text())["pending"]["j1"]
+    assert entry["failures"] == 0 and entry["reason"] == "network"
+    assert env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None, only="network") == ["j1"]
+
+
+def test_员工说话时断网的也一起补(env):
+    env.jobs.append(_job(err=DNS_FAIL))
+    env.replies.append(DNS_FAIL)
+    env.sched._deliver_result(_job(err=DNS_FAIL), "日报", None, None)
+    assert env.wr.resend_for_chat(CHAT, adapters={"x": 1}, loop=None) == ["j1"]
+
+
+def test_重试循环_有就补_补完退出_网关关了退出(env):
+    env.jobs.append(_job(err=DNS_FAIL))
+    env.replies.append(DNS_FAIL)
+    env.sched._deliver_result(_job(err=DNS_FAIL), "日报", None, None)
+    env.replies.append(DNS_FAIL)   # 第一轮还断着
+    naps: list[float] = []
+    loop = types.SimpleNamespace(is_closed=lambda: False)
+    env.wr.network_retry_loop({"x": 1}, loop, interval=7, sleep=naps.append)
+    assert naps == [7, 7, 7]       # 断着 → 补上 → 没有了, 退出
+    assert [c for _, c, _ in env.sent][-1].endswith("日报")
+    assert json.loads(env.store.read_text())["pending"] == {}
+
+    env.jobs[0]["last_delivery_error"] = None
+    env.replies.append(DNS_FAIL)
+    env.sched._deliver_result(_job(err=DNS_FAIL), "日报2", None, None)
+    closed = types.SimpleNamespace(is_closed=lambda: True)
+    n = len(env.sent)
+    env.wr.network_retry_loop({"x": 1}, closed, interval=0, sleep=lambda s: None)
+    assert len(env.sent) == n
+
+
+def test_起后台重试_只起一个_没有断网待补发不起(env, monkeypatch):
+    started = []
+
+    class FakeThread:
+        def __init__(self, target, args, name, daemon):
+            self.args = args
+
+        def start(self):
+            started.append(self.args)
+
+        def is_alive(self):
+            return True
+
+    monkeypatch.setattr(env.wr.threading, "Thread", FakeThread)
+    loop = object()
+    assert env.wr.start_network_retry({"x": 1}, loop) is False   # 没有待补发
+    env.jobs.append(_job(err=DNS_FAIL))
+    env.replies.append(DNS_FAIL)
+    env.sched._deliver_result(_job(err=DNS_FAIL), "日报", {"x": 1}, loop)   # 投递失败当场起
+    assert len(started) == 1
+    assert env.wr.start_network_retry({"x": 1}, loop) is False   # 已经在试
+    assert env.wr.start_network_retry(None, loop) is False
+
+
+def test_直连推送_断网的后台补_会话过期的不补(env):
+    now = time.time()
+    p = _direct(env, [
+        {"text": "⏰ 小鲶提醒: 交月报", "chat_id": CHAT, "kind": "reminder", "saved_at": now - 60, "reason": "network"},
+        {"text": "工作流结果", "chat_id": CHAT, "kind": "message", "saved_at": now - 60},
+    ])
+    assert env.wr.network_chat_ids() == {CHAT}
+    ad = _FakeAdapter([DNS_FAIL])
+    _run_with_loop(lambda loop: env.wr.resend_for_chat(CHAT, {"weixin": ad}, loop, only="network"))
+    _run_with_loop(lambda loop: env.wr.resend_for_chat(CHAT, {"weixin": ad}, loop, only="network"))
+    assert len(ad.got) == 2 and "当时电脑断网没发出去" in ad.got[1][1]
+    left = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+    assert [i["text"] for i in left] == ["工作流结果"]
+    assert env.wr.network_chat_ids() == set()

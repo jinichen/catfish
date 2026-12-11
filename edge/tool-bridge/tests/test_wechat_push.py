@@ -102,6 +102,30 @@ def test_only_session_expiry_is_queued_and_test_push_never(iso, monkeypatch):
     assert item["kind"] == "reminder" and item["text"] == "⏰ 小鲶提醒: 交月报"
 
 
+def test_offline_push_is_queued_as_network_and_says_so(iso, monkeypatch):
+    # 12/11 真机: 电脑睡醒 / 有线断了还没切到热点, 整机没 DNS —— 请求没出本机, 留着等网络恢复补
+    (iso / "hermes" / ".env").write_text(ENV, encoding="utf-8")
+
+    async def offline(tgt, text):
+        return {"error": "ClientConnectorDNSError: Cannot connect to host ilinkai.weixin.qq.com:443 "
+                         "ssl:default [nodename nor servname provided, or not known]"}
+
+    monkeypatch.setattr(wechat_push, "_send", offline)
+    assert wechat_push.push("工作流结果") is False
+    q = [json.loads(x) for x in (iso / ".catfish" / "weixin_resend_direct.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(i["text"], i["reason"]) for i in q] == [("工作流结果", "network")]
+    st = json.loads((iso / ".catfish" / "notify_status.json").read_text(encoding="utf-8"))
+    assert "断网" in st["error"] and "自动补发" in st["error"]
+
+
+def test_network_wording_matches_the_gateway_side():
+    """两边各认一遍「请求没出本机」: 写法要一样, 不然一边留了另一边不补。"""
+    plugin = (Path(__file__).resolve().parents[2] / "hermes-plugins" / "catfish-xcatfish-user" / "weixin_resend.py")
+    assert wechat_push._NEVER_SENT_RE.pattern in plugin.read_text(encoding="utf-8").replace('"\n    r"', "")
+    for err in ("Server disconnected", "TimeoutError: timed out", "ret=-14 session timeout"):
+        assert not wechat_push.never_sent(err)
+
+
 def test_file_name_matches_the_gateway_side():
     plugin = (Path(__file__).resolve().parents[2] / "hermes-plugins" / "catfish-xcatfish-user" / "weixin_resend.py")
     assert f'"{wechat_push.RESEND_FILE}"' in plugin.read_text(encoding="utf-8")

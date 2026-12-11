@@ -133,6 +133,36 @@ def main() -> None:
            and (not qf.exists() or qf.read_text(encoding="utf-8").strip() == ""),
            calls[-1][:120])
 
+    # 12/11 断网: 请求没出本机 (DNS 失败)。真 hermes 投递返回的错误要认得出是断网, 并且 hermes
+    # 自己不排队重投 (排了就交给它); 网络恢复后后台重试只补这一类, 说明写断网
+    dns = ("Cannot connect to host ilinkai.weixin.qq.com:443 ssl:default "
+           "[nodename nor servname provided, or not known]")
+    offline = {"on": True}
+
+    class OfflineWeixin(FakeWeixin):
+        async def send(self, chat_id, content, reply_to=None, metadata=None):
+            if offline["on"]:
+                return SendResult(success=False, error=dns)
+            return await FakeWeixin.send(self, chat_id, content, reply_to, metadata)
+
+    adapters2 = {WEIXIN: OfflineWeixin()}
+    job2 = cj.create_job(prompt="写日报", schedule="30 9 * * 1-5", name="断网日报", deliver=f"weixin:{CHAT}")
+    cj.update_job(job2["id"], {"last_run_at": __import__("datetime").datetime.now().astimezone().isoformat(),
+                               "last_status": "delivery_failed"})
+    job2 = cj.get_job(job2["id"])
+    err2 = sched._deliver_result(job2, "断网时的日报 XYZ", adapters2, loop)
+    report("真投递: 断网时返回的错误认得出是断网 (hermes 没自己排队)", wr.is_never_sent(err2), str(err2)[:300])
+    cj.update_job(job2["id"], {"last_delivery_error": err2})
+    store = json.loads(Path(os.environ["CATFISH_HOME"], "weixin_resend.json").read_text())
+    report("断网的内容留下了, 标了 network",
+           store["pending"].get(job2["id"], {}).get("reason") == "network", json.dumps(store)[:300])
+    offline["on"] = False
+    n = len(calls)
+    done = wr.resend_for_chat(CHAT, adapters2, loop, only="network")
+    report("网络恢复后后台补发成功, 说明写断网",
+           done == [job2["id"]] and len(calls) == n + 1 and "电脑断网" in calls[-1] and "断网时的日报 XYZ" in calls[-1],
+           f"done={done} {calls[-1][:120] if calls else ''}")
+
     # 钩子名在 hermes 的合法清单里, 并且 hermes 会 await async 回调
     from hermes_cli.plugins import VALID_HOOKS
     report("pre_gateway_dispatch 是 hermes 认的钩子", "pre_gateway_dispatch" in VALID_HOOKS)

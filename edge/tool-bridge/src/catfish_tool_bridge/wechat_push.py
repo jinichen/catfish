@@ -13,6 +13,8 @@ hermes 已经是他自己的微信机器人 (腾讯 iLink Bot, gateway/platforms
 - 11/10: 因会话过期被拒的, 追加进 ~/.catfish/weixin_resend_direct.jsonl; 员工在微信里给小鲶
   发消息时, hermes 插件 (catfish-xcatfish-user/weixin_resend.py) 用网关的微信通道补发。
   提醒过了 1 小时不补, 其余 24 小时。测试推送不补。
+- 12/11: 断网没发出去的 (DNS 失败 / 连不上腾讯, 请求没出本机) 也留着, 带 reason=network;
+  网关插件后台每分钟试一次, 网络恢复就补, 不用等员工说话。
 """
 from __future__ import annotations
 
@@ -114,7 +116,22 @@ def session_expired(err: str) -> bool:
                 or "session not ready" in low or "must send the bot a message" in low)
 
 
+_NEVER_SENT_RE = re.compile(
+    r"nodename nor servname|name or service not known|temporary failure in name resolution|"
+    r"getaddrinfo failed|no address associated with hostname|cannot connect to host", re.I)
+
+
+def never_sent(err: str) -> bool:
+    """断网: DNS 失败或 TCP 连接没建立 —— 请求没出本机, 消息肯定没送到, 补发不会重复。
+    跟网关插件 weixin_resend._NEVER_SENT_RE 同一组写法。超时 / 对方断开不算 (可能已经送到)。"""
+    return bool(_NEVER_SENT_RE.search(err)) and not session_expired(err)
+
+
 def _friendly(err: str, queued: bool = False) -> str:
+    if never_sent(err):
+        if queued:
+            return "电脑断网了, 这条先留着: 网络恢复后自动补发到微信"
+        return "电脑断网了, 没发到微信"
     if session_expired(err):
         if queued:
             return "微信会话过期了, 这条先留着: 在微信里给小鲶发一句话就自动补发"
@@ -122,13 +139,13 @@ def _friendly(err: str, queued: bool = False) -> str:
     return err[:200]
 
 
-def _queue_resend(text: str, chat_id: str, kind: str) -> bool:
-    """会话过期被拒的留给网关补发 (见模块说明)。追加写, 网关那边整份取走再处理, 两边不抢。"""
+def _queue_resend(text: str, chat_id: str, kind: str, reason: str = "not_ready") -> bool:
+    """会话过期被拒 / 断网没发出去的留给网关补发 (见模块说明)。追加写, 网关那边整份取走再处理, 两边不抢。"""
     try:
         path = _catfish_dir() / RESEND_FILE
         path.parent.mkdir(parents=True, exist_ok=True)
-        line = json.dumps({"text": text, "chat_id": chat_id, "kind": kind, "saved_at": time.time()},
-                          ensure_ascii=False)
+        line = json.dumps({"text": text, "chat_id": chat_id, "kind": kind, "saved_at": time.time(),
+                           "reason": reason}, ensure_ascii=False)
         with path.open("a", encoding="utf-8") as f:
             f.write(line + "\n")
         return True
@@ -193,7 +210,7 @@ async def _send(tgt: dict[str, str], text: str) -> dict[str, Any]:
 
 def push(text: str, tgt: dict[str, str] | None = None, *, resend_kind: str | None = "message") -> bool:
     """推一条到员工微信。在 to_thread 里被调 (local_pim.alarm_loop), 所以可以 asyncio.run。
-    resend_kind: 会话过期被拒时留着补发 ("reminder" 1 小时内有效, 其余 24 小时); None = 不补 (测试推送)。"""
+    resend_kind: 会话过期被拒 / 断网没发出去时留着补发 ("reminder" 1 小时内有效, 其余 24 小时); None = 不补 (测试推送)。"""
     tgt = tgt or target()
     if tgt is None:
         _write_status(False, "还没绑定微信 (先在「微信账号绑定」里扫码连上小鲶)")
@@ -209,7 +226,8 @@ def push(text: str, tgt: dict[str, str] | None = None, *, resend_kind: str | Non
         return True
     err = str(result.get("error") or "未知错误")
     logger.warning("提醒推送到微信失败: %s", err)
-    queued = bool(resend_kind) and session_expired(err) and _queue_resend(text, tgt["chat_id"], resend_kind)
+    reason = "network" if never_sent(err) else "not_ready" if session_expired(err) else None
+    queued = bool(resend_kind) and reason is not None and _queue_resend(text, tgt["chat_id"], resend_kind, reason)
     _write_status(False, _friendly(err, queued))
     return False
 
