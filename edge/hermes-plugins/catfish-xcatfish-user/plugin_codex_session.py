@@ -155,7 +155,9 @@ def _patch_p39_codex_app_server_auth_bypass() -> None:
         return
 
     @functools.wraps(original)
-    def patched_runtime_agent_kwargs():
+    def patched_runtime_agent_kwargs(*args, **kwargs):
+        # v1.0.1 (12/11): 网关给「没带 provider 的 /model 覆盖 / 频道模型」传 target_model
+        # (`_resolve_runtime_agent_kwargs(target)`); 原样转给原函数, 不然那条路 TypeError。
         try:
             # v0.22 (10/14): _load_gateway_runtime_config 并进了 _load_gateway_config
             # (它现在自己就展开 ${VAR}); 新旧两版都认
@@ -164,11 +166,11 @@ def _patch_p39_codex_app_server_auth_bypass() -> None:
             config = _load()
         except Exception as e:  # noqa: BLE001
             logger.warning("P39 读取 runtime 配置失败, fallback Hermes 原路径: %s", e)
-            return original()
+            return original(*args, **kwargs)
 
         model_cfg = config.get("model", {}) if isinstance(config, dict) else {}
         if not isinstance(model_cfg, dict):
-            return original()
+            return original(*args, **kwargs)
 
         runtime = str(model_cfg.get("openai_runtime") or "").strip().lower()
         provider = str(model_cfg.get("provider") or "").strip().lower()
@@ -250,7 +252,7 @@ def _patch_p39_codex_app_server_auth_bypass() -> None:
                 "credential_pool": None,
                 "max_tokens": max_tokens if isinstance(max_tokens, int) else None,
             }
-        return original()
+        return original(*args, **kwargs)
 
     patched_runtime_agent_kwargs._catfish_p39_patched = True  # type: ignore[attr-defined]
     _gateway_run._resolve_runtime_agent_kwargs = patched_runtime_agent_kwargs
