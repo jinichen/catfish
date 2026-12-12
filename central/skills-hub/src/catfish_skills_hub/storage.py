@@ -15,7 +15,7 @@
       name, version, by_user, meta JSONB
 
   PG 提供: 索引快查 / cross-service join / 真生产备份审计.
-  FS 提供: 文件内容 (small skill, 1MB 内). Phase 3 切对象存储 S3/MinIO 时只
+  FS 提供: 文件内容 (单个文件 10 MB、整个技能 20 MB 内). Phase 3 切对象存储 S3/MinIO 时只
   改 _content_url() 函数返 's3://bucket/key' 即可.
 
 # Backend 选择 (跟 mcp-registry db.py 同)
@@ -86,6 +86,10 @@ def _pg_conn():
 
 def _use_pg() -> bool:
     return _pg_url() is not None
+
+#: 12/12: 单个技能的大小上限 (跟专家包 20 MB 一样)。员工端 tool-bridge skill_publish_files 用同样的数。
+MAX_SKILL_FILE_BYTES = 10 * 1024 * 1024
+MAX_SKILL_TOTAL_BYTES = 20 * 1024 * 1024
 
 _NAME_RE = re.compile(r"^[a-zA-Z0-9_\-]{1,64}$")
 _VERSION_RE = re.compile(r"^[a-zA-Z0-9._\-+]{1,32}$")

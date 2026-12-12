@@ -275,6 +275,14 @@ async def publish_skill_endpoint(
 
     if "SKILL.md" not in file_map:
         raise HTTPException(status_code=400, detail="必须含 SKILL.md 文件")
+    # 12/12: 单个文件 10 MB、整个技能 20 MB (跟专家包一样; 员工端 skill_publish_files 先按这个筛)
+    big = [rel for rel, c in file_map.items() if len(c) > storage.MAX_SKILL_FILE_BYTES]
+    if big:
+        raise HTTPException(status_code=413, detail=f"单个文件不能超过 {storage.MAX_SKILL_FILE_BYTES // 1024 // 1024} MB: {', '.join(big[:5])}")
+    total = sum(len(c) for c in file_map.values())
+    if total > storage.MAX_SKILL_TOTAL_BYTES:
+        raise HTTPException(status_code=413, detail=f"整个技能 {total / 1024 / 1024:.1f} MB, "
+                                                    f"超过 {storage.MAX_SKILL_TOTAL_BYTES // 1024 // 1024} MB 的上限")
 
     result = storage.publish_skill(namespace, file_map, published_by=user["sub"])
     if not result.get("ok"):

@@ -30,7 +30,7 @@ from typing import Any
 
 import yaml
 
-from . import expert_local, skill_publish, skill_verify, skill_workflow, trace_recorder, wiki_files, workflow_store
+from . import expert_local, skill_publish, skill_publish_files, skill_verify, skill_workflow, trace_recorder, wiki_files, workflow_store
 from . import workflow_catalog as catalog
 
 KIND = "catfish-expert"
@@ -222,8 +222,10 @@ def _check_workflows(pid: str, files: dict[str, bytes]) -> list[str]:
 # ── 打包 ─────────────────────────────────────────────────────────
 
 def _skill_files(d: Path) -> dict[str, bytes]:
-    return {k: v for k, v in skill_publish._collect_files(d).items()
-            if not k.startswith(".") and ".unverified" not in k and "__pycache__" not in k}
+    # 12/12: 跟分享单个技能同一套收文件规则 (skill_publish_files: 什么都带, 排除杂物 / 隐藏 / 密钥, 单个 10 MB);
+    # 整个包另有 MAX_PACK_BYTES 卡着
+    files, _skipped, _too_big = skill_publish_files.collect(d)
+    return {k: v for k, v in files.items() if ".unverified" not in k}
 
 
 def build(expert_id: str, version: str | None = None) -> tuple[bytes, dict[str, Any]]:

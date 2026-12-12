@@ -26,6 +26,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import skill_publish_files as _files
+
 logger = logging.getLogger("catfish.tool_bridge.skill_publish")
 
 #: Companion 写 OAuth token 的位置 (BL-FIX32)
@@ -81,10 +83,6 @@ _INTRANET_PATTERNS = [
     re.compile(r"\boa[\.\-][\w\-]+\b"),
 ]
 
-#: skill 目录里要打包的文件后缀
-_SKILL_FILE_EXTS = {".md", ".py", ".json", ".yaml", ".yml", ".txt", ".sh"}
-
-
 def _read_id_token() -> str | None:
     """读 OAuth id_token, 没就返 None."""
     if not OAUTH_ID_TOKEN_PATH.exists():
@@ -99,11 +97,7 @@ def _read_id_token() -> str | None:
 def _scan_sensitive(file_map: dict[str, bytes]) -> list[str]:
     """扫所有文件内容找凭据 (BL-D2). 返命中文件名列表."""
     hits = []
-    for rel, content in file_map.items():
-        try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
-            continue
+    for rel, text in _files.iter_texts(file_map):
         for pat in _SENSITIVE_PATTERNS:
             if pat.search(text):
                 hits.append(f"{rel} (撞 {pat.pattern[:40]})")
@@ -115,11 +109,7 @@ def _scan_pii(file_map: dict[str, bytes]) -> list[str]:
     """扫 PII (5/21 方案 1). 返命中文件名 + 撞到的字段类型."""
     hits = []
     pii_names = ["身份证号", "手机号", "工号", "银行卡号"]
-    for rel, content in file_map.items():
-        try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
-            continue
+    for rel, text in _files.iter_texts(file_map):
         for idx, pat in enumerate(_PII_PATTERNS):
             m = pat.search(text)
             if m:
@@ -131,11 +121,7 @@ def _scan_pii(file_map: dict[str, bytes]) -> list[str]:
 def _scan_intranet(file_map: dict[str, bytes]) -> list[str]:
     """扫内网 URL/hostname (5/21 方案 1). 返命中文件名 + 撞到的 URL 片段."""
     hits = []
-    for rel, content in file_map.items():
-        try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
-            continue
+    for rel, text in _files.iter_texts(file_map):
         for pat in _INTRANET_PATTERNS:
             m = pat.search(text)
             if m:
@@ -177,11 +163,7 @@ def _scrub_pii(
     records: list[dict[str, str]] = []
     first_seen: dict[str, str] = {}  # 原始 match → 第一个看到它的文件
 
-    for rel, content in file_map.items():
-        try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
-            continue
+    for rel, text in _files.iter_texts(file_map):
         for idx, pat in enumerate(_PII_PATTERNS):
             for m in pat.finditer(text):
                 val = m.group()
@@ -206,14 +188,14 @@ def _scrub_pii(
     # 2. 替换 — 整 match 替换
     new_file_map: dict[str, bytes] = {}
     for rel, content in file_map.items():
-        try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
+        text = _files.editable_text(content)  # Office / 图片原样带 (改了会坏); 里面扫到的由再扫一遍拦下
+        if text is None:
             new_file_map[rel] = content
             continue
+        new = text
         for val, placeholder in unique_values.items():
-            text = text.replace(val, placeholder)
-        new_file_map[rel] = text.encode("utf-8")
+            new = new.replace(val, placeholder)
+        new_file_map[rel] = content if new == text else new.encode("utf-8")
 
     # 3. 整 params
     params: dict[str, str] = {}
@@ -250,11 +232,7 @@ def _scrub_intranet(
     records: list[dict[str, str]] = []
     first_seen: dict[str, str] = {}
 
-    for rel, content in file_map.items():
-        try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
-            continue
+    for rel, text in _files.iter_texts(file_map):
         for idx, pat in enumerate(_INTRANET_PATTERNS):
             for m in pat.finditer(text):
                 val = m.group()
@@ -277,14 +255,14 @@ def _scrub_intranet(
 
     new_file_map: dict[str, bytes] = {}
     for rel, content in file_map.items():
-        try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
+        text = _files.editable_text(content)  # Office / 图片原样带 (改了会坏); 里面扫到的由再扫一遍拦下
+        if text is None:
             new_file_map[rel] = content
             continue
+        new = text
         for val, placeholder in unique_values.items():
-            text = text.replace(val, placeholder)
-        new_file_map[rel] = text.encode("utf-8")
+            new = new.replace(val, placeholder)
+        new_file_map[rel] = content if new == text else new.encode("utf-8")
 
     params: dict[str, str] = {}
     for val, placeholder in unique_values.items():
@@ -341,22 +319,14 @@ def _inject_params_to_skill_md(file_map: dict[str, bytes], new_params: dict[str,
     return new_file_map
 
 
-def _collect_files(skill_dir: Path) -> dict[str, bytes]:
-    """递归扫 skill 目录, 只收 _SKILL_FILE_EXTS 后缀的小文件 (单文件 < 1MB)."""
-    if not skill_dir.exists() or not skill_dir.is_dir():
-        return {}
-    file_map: dict[str, bytes] = {}
-    for p in skill_dir.rglob("*"):
-        if not p.is_file():
-            continue
-        if p.suffix.lower() not in _SKILL_FILE_EXTS:
-            continue
-        if p.stat().st_size > 1024 * 1024:  # 1MB 上限
-            logger.warning("跳过大文件 %s (%d bytes)", p, p.stat().st_size)
-            continue
-        rel = str(p.relative_to(skill_dir))
-        file_map[rel] = p.read_bytes()
-    return file_map
+def _postscrub_error(kind: str, still: list[str], file_map: dict[str, bytes]) -> str:
+    """自动替换后再扫仍命中: Office / 二进制文件改不了 (改了会坏), 要员工自己改; 文本文件还命中才是替换没做对。"""
+    stuck = sorted({h.split(" (", 1)[0] for h in still
+                    if h.split(" (", 1)[0] in file_map and _files.editable_text(file_map[h.split(" (", 1)[0]]) is None})
+    if stuck:
+        return (f"这些文件里有{kind}, 自动替换只能改文本文件, 改不了 Word / Excel / PPT, 拒绝上传:\n  "
+                + "\n  ".join(still) + "\n请打开 " + "、".join(stuck) + " 把这些内容改掉 (换成占位或示例) 后再分享。")
+    return f"自动替换{kind}后再扫仍命中 (替换没做对), 拒绝上传:\n  " + "\n  ".join(still)
 
 
 def skill_publish(args: dict[str, Any]) -> dict[str, Any]:
@@ -407,7 +377,9 @@ def skill_publish(args: dict[str, Any]) -> dict[str, Any]:
         }
 
     # 扫文件
-    file_map = _collect_files(skill_dir)
+    file_map, skipped, too_big = _files.collect(skill_dir)
+    if too_big:
+        return {"ok": False, "error": too_big, "scan_phase": "size"}
     if not file_map:
         return {"ok": False, "error": "skill 目录里没扫到任何可打包文件"}
     if "SKILL.md" not in file_map:
@@ -440,14 +412,8 @@ def skill_publish(args: dict[str, Any]) -> dict[str, Any]:
             # re-scan verify — 确认 scrub 没漏 (防 pattern bug)
             still_pii = _scan_pii(file_map)
             if still_pii:
-                return {
-                    "ok": False,
-                    "error": (
-                        "auto_scrub_pii 后再扫仍命中 PII (scrub helper bug?), 拒上传:\n  "
-                        + "\n  ".join(still_pii)
-                    ),
-                    "scan_phase": "pii_postscrub",
-                }
+                return {"ok": False, "error": _postscrub_error("身份证号 / 手机号 / 工号 / 银行卡号", still_pii, file_map),
+                        "scan_phase": "pii_postscrub"}
             logger.info(
                 "P3.3.17 auto_scrub_pii: 替换 %d 个 PII 占位, 注入 frontmatter %d 个 param",
                 len(pii_scrub_records), len(pii_params_added),
@@ -479,14 +445,8 @@ def skill_publish(args: dict[str, Any]) -> dict[str, Any]:
             file_map = _inject_params_to_skill_md(file_map, intranet_params_added)
             still_intranet = _scan_intranet(file_map)
             if still_intranet:
-                return {
-                    "ok": False,
-                    "error": (
-                        "auto_scrub_intranet 后再扫仍命中, 拒上传:\n  "
-                        + "\n  ".join(still_intranet)
-                    ),
-                    "scan_phase": "intranet_postscrub",
-                }
+                return {"ok": False, "error": _postscrub_error("内网地址", still_intranet, file_map),
+                        "scan_phase": "intranet_postscrub"}
             logger.info(
                 "P3.3.17 auto_scrub_intranet: 替换 %d 个内网占位, 注入 frontmatter %d param",
                 len(intranet_scrub_records), len(intranet_params_added),
@@ -527,7 +487,7 @@ def skill_publish(args: dict[str, Any]) -> dict[str, Any]:
     ]
     query = {"scope": scope, "departments": ",".join(departments), "note": note}
     try:
-        with httpx.Client(timeout=30.0) as client:
+        with httpx.Client(timeout=120.0) as client:  # 整个技能最多 20 MB
             resp = client.post(
                 url,
                 params=query,
@@ -575,6 +535,10 @@ def skill_publish(args: dict[str, Any]) -> dict[str, Any]:
             f"已发布 {data.get('name')} v{data.get('version')} 到中央 ({where}), 状态: {status}."
         ),
     }
+    # 12/12: 没带上的文件写进 summary (Companion「技能分享」卡和小鲶都原样转告), 别让员工以为全带上了
+    if skipped:
+        result["skipped_files"] = skipped
+        result["summary"] += " " + _files.skipped_note(skipped)
     # P3.3.17: scrub 跑过就告诉 LLM 替换了什么, LLM 应转告员工
     if pii_scrub_records or intranet_scrub_records:
         result["scrub_summary"] = {

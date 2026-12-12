@@ -21,9 +21,13 @@ class TestMacosRlimitFunction(unittest.TestCase):
 
     def test_apply_rlimits_no_exception(self):
         """函数能跑通, 不抛 (macOS 各版本兼容)."""
-        # 跑在测试进程里, setrlimit 后会影响测试进程, 但只是缩限 → safe
-        # (rlimit 只能缩不能扩, 测试进程缩到 30s CPU / 50MB 文件等不影响 pytest)
-        sandbox._apply_macos_rlimits()  # 不抛 = 通过
+        # 12/12: 放子进程里跑。以前直接在测试进程里调, pytest 自己被缩到 30 秒 CPU,
+        # 整套测试用满 30 秒就被 SIGXCPU 杀掉 (返回码 152, 没有汇总, 看着像跑了一半)。
+        import subprocess  # noqa: PLC0415
+        import sys  # noqa: PLC0415
+        r = subprocess.run([sys.executable, "-c", "from catfish_tool_bridge import sandbox; sandbox._apply_macos_rlimits()"],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)  # 不抛 = 通过
 
     def test_rlimit_constants_defined(self):
         """4 个 rlimit 字段都配了."""

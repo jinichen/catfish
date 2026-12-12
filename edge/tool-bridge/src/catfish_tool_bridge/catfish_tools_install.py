@@ -304,11 +304,13 @@ def _install_from_hub(
         if not isinstance(file_path, str) or ".." in file_path or file_path.startswith("/"):
             # 防 zip-slip 类路径越界
             continue
+        # 12/12: 文件名可能带中文 / 空格 (技能里的 Word 模板之类), 要编码; 单个文件最大 10 MB, 给 60 秒
+        from urllib.parse import quote as _quote  # noqa: PLC0415
         file_url = (
-            f"{hub_url}/skills/{ns_part}/{name_part}/{real_version}/files/{file_path}"
+            f"{hub_url}/skills/{ns_part}/{name_part}/{real_version}/files/{_quote(file_path, safe='/')}"
         )
         try:
-            with _hub_open(file_url, 20) as resp:
+            with _hub_open(file_url, 60) as resp:
                 content = resp.read()
         except Exception as e:
             # 清 staging 防部分文件残留
