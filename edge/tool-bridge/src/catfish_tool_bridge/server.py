@@ -494,10 +494,15 @@ async def serve_forever(socket_path: Path) -> None:
         from . import local_pim  # noqa: PLC0415
         alarm_task = asyncio.create_task(local_pim.alarm_loop())
 
+    # 12/12: 记忆快满了 (过 90%) 小鲶自己先准备整理建议, 再提醒员工去批 (memory_auto_compact.py)。mac / Windows 都跑。
+    from . import memory_auto_compact  # noqa: PLC0415
+    memory_task = asyncio.create_task(memory_auto_compact.watch_loop())
+
     try:
         async with server:
             await server.serve_forever()
     finally:
+        memory_task.cancel()
         if alarm_task is not None:
             alarm_task.cancel()
         # 优雅关闭 mcp servers (subprocess 资源)

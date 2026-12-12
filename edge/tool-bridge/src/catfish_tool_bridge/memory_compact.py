@@ -23,6 +23,9 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 ORIGIN = "catfish_compact"
+SOURCE = "plugin:toolbridge-memory-compact"
+#: 12/12: 记忆快满了小鲶自己先跑的那一遍 (memory_auto_compact.py), 审计里跟员工点按钮分开
+AUTO_SOURCE = "plugin:toolbridge-memory-compact-auto"
 _SEP = "§"
 _MIN_LEN = 80          # 再短的条目不值得改
 _MIN_SAVING = 0.15     # 改完至少省 15%, 否则不提
@@ -70,7 +73,7 @@ def _prompt(target: str, entries: list[str], limit: int) -> str:
     )
 
 
-def _llm(prompt: str) -> str:
+def _llm(prompt: str, source: str = SOURCE) -> str:
     """走本机网关, 跟记忆去重同一个模型 (员工记忆敏感, 默认内网 chat_default)。失败返空串。"""
     try:
         import httpx  # noqa: PLC0415
@@ -86,7 +89,7 @@ def _llm(prompt: str) -> str:
     try:
         with httpx.Client(timeout=240.0) as client:   # 11/06: 21 条记忆 + move 建议实测 85s, 慢的时候 150s 不够
             resp = client.post(
-                f"{GATEWAY_URL}/v1/chat/completions?catfish_source=plugin:toolbridge-memory-compact",
+                f"{GATEWAY_URL}/v1/chat/completions?catfish_source={source}",
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                 json={"model": model, "messages": [{"role": "user", "content": prompt}],
                       "temperature": 0.1, "max_tokens": 4000, "stream": False},
@@ -174,7 +177,8 @@ def propose(params: dict[str, Any]) -> dict[str, Any]:
     base = {"ok": True, "target": target, "total_chars": total, "char_limit": limit}
     if not any(len(e) >= _MIN_LEN for e in entries):
         return {**base, "staged": 0, "saved_chars": 0}
-    raw = _llm(_prompt(target, entries, limit))
+    source = AUTO_SOURCE if params.get("source") == AUTO_SOURCE else SOURCE
+    raw = _llm(_prompt(target, entries, limit), source)
     if not raw:
         return {"ok": False, "target": target, "error": "小鲶这会儿连不上模型, 过一会儿再点「整理记忆」"}
     ops = validate_ops(_parse(raw), entries)

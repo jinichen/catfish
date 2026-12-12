@@ -105,6 +105,7 @@ export const SOURCE_PURPOSE: Record<string, string> = {
   "room-file": "群聊 · 发文件",
   // 11/06: tool-bridge 直接调网关的几处 (原来不带来源)
   "plugin:toolbridge-memory-compact": "整理记忆",
+  "plugin:toolbridge-memory-compact-auto": "记忆快满了, 自动准备整理建议",
   "plugin:toolbridge-memory-dedupe": "记忆去重判断",
   "plugin:toolbridge-expertise": "专长提取",
   "plugin:toolbridge-browser-locate": "浏览器 · 看图找位置",

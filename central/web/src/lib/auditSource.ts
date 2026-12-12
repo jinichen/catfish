@@ -47,6 +47,7 @@ const LABELS: Record<string, string> = {
   // 11/06: tool-bridge 直接调网关的这几处原来不带来源, 配额日志一串「未标来源」(当天那几条是整理记忆)
   "plugin:toolbridge-room-assist": "群聊 · 小鲶总结 / 起草",
   "plugin:toolbridge-memory-compact": "记忆 · 整理记忆",
+  "plugin:toolbridge-memory-compact-auto": "记忆 · 快满了自动准备整理建议",
   "plugin:toolbridge-memory-dedupe": "记忆 · 去重判断",
   "plugin:toolbridge-expertise": "后台 · 专长提取",
   "plugin:toolbridge-browser-locate": "浏览器 · 看图找位置",

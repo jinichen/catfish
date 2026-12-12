@@ -71,7 +71,7 @@ def test_propose_stages_then_approve_applies(hhome, monkeypatch):
     from catfish_tool_bridge import memory_pending
 
     reply = {"ops": [{"type": "merge", "indices": [0, 1], "content": "对外文书写正式口径, 数字用阿拉伯数字"}]}
-    monkeypatch.setattr(mc, "_llm", lambda _p: json.dumps(reply, ensure_ascii=False))
+    monkeypatch.setattr(mc, "_llm", lambda _p, *_: json.dumps(reply, ensure_ascii=False))
     r = mc.propose({"target": "memory"})
     assert r["ok"] and r["staged"] == 1 and r["char_limit"] == 4000
     assert _entries(hhome) == [LONG_A, LONG_B, SHORT]  # 只提建议, 没改
@@ -86,14 +86,14 @@ def test_second_run_replaces_unapproved_batch(hhome, monkeypatch):
     from catfish_tool_bridge import memory_pending
 
     reply = {"ops": [{"type": "rewrite", "index": 0, "content": "对外文书写正式"}]}
-    monkeypatch.setattr(mc, "_llm", lambda _p: json.dumps(reply, ensure_ascii=False))
+    monkeypatch.setattr(mc, "_llm", lambda _p, *_: json.dumps(reply, ensure_ascii=False))
     mc.propose({"target": "memory"})
     mc.propose({"target": "memory"})
     assert len(memory_pending.list_pending()["items"]) == 1
 
 
 def test_model_unreachable_is_reported(hhome, monkeypatch):
-    monkeypatch.setattr(mc, "_llm", lambda _p: "")
+    monkeypatch.setattr(mc, "_llm", lambda _p, *_: "")
     r = mc.propose({"target": "memory"})
     assert r["ok"] is False and "连不上" in r["error"]
 
