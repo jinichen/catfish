@@ -45,7 +45,7 @@
 
 ## 要改的 (都已改)
 
-1. `.hermes-git-commit` = `0d1146454c1f98757ec420f14ab480c29dc8367e`, `.hermes-git-tag` = `v1.0.3`。
+1. `.hermes-git-commit` = `0d1146454c1f98757ec420f14ab480c29dc8367e`, `.hermes-git-tag` = `v1.0.3`, `.hermes-target-version` = `1.0.3`。
 2. `hermes-bundled-skills.txt` 删掉 `google-workspace`, 核对版本写成 1.0.3。
 3. `hermes_policy_config.rs`: `compression.prepare_ahead` 没配才补 false (带 Rust 测试)。
 
