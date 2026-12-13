@@ -24,6 +24,7 @@
 //! | `image_gen.provider` / `video_gen.provider` (v0.23) | 未设 (FAL, 要员工自己的海外 key) | **catfish** | 11/17: 小鲶出图 / 出视频走鲶鱼中央 (插件 media_gen.py 注册的供应商), 模型和单价是中央「模型」页的配置 |
 //! | `platform_toolsets.<api_server/weixin/cli/cron>` 加 `video_gen` (v0.23) | 视频工具集默认关 | 加 (没配的写成「平台默认 + video_gen」) | 11/17: 不然 video_generate 不出现; 实测这样写只多出 video_gen, 别的工具集一个不少 |
 //! | `plugins.load_timeout_seconds` | 10 秒 | 90 (没配才补) | 11/02: 8G 内存的 Windows 上小鲶插件装载要十几秒, 超时后它启动时注册的 memory 工具被 hermes 忽略 —— 重启后第一个对话的「记住」写进了 hermes 自带的记忆 |
+//! | `compression.prepare_ahead` (v1.0.3) | **true** (1.0.1 是 false) | false (没配才补) | 12/13 hermes v1.0.3: 快到压缩阈值时后台先写一份摘要备用。鲶鱼的 P61 已经在员工空闲时压, 这条再开等于多一路后台摘要调用 (没用上就白花); 也是没在离线试验台跑到的新路, 先保持 1.0.1 的行为 (docs/HERMES-103-UPGRADE-ASSESSMENT.md) |
 //!
 //! 「强制」的几项每次启动都校正 (有人改回去也改回来) —— 都是安全 / 数据相关, 员工不该自己开;
 //! 「没配才补」的尊重已有值 (运维可能有意调过)。config.yaml 不存在 (hermes 没装) → 不凭空造文件。
@@ -265,6 +266,9 @@ fn ensure_with_home(path: &Path, version_home: &Path) -> Result<Vec<String>> {
     if set_if_missing(map, &["plugins", "load_timeout_seconds"], YamlValue::from(PLUGIN_LOAD_TIMEOUT_S)) {
         changed.push("plugins.load_timeout_seconds".into());
     }
+    if set_if_missing(map, &["compression", "prepare_ahead"], YamlValue::from(false)) {
+        changed.push("compression.prepare_ahead".into());
+    }
     if set_if_different(map, &["delegation", "gateway_mode"], YamlValue::from(DELEGATION_GATEWAY_MODE)) {
         changed.push("delegation.gateway_mode".into());
     }
@@ -347,6 +351,17 @@ mod tests {
         assert_eq!(r["delegation"]["gateway_mode"].as_str(), Some("inline"));
         assert_eq!(r["sessions"]["auto_prune"].as_bool(), Some(false));
         assert_eq!(r["model"]["provider"].as_str(), Some("custom"), "profile 自己的模型配置不动");
+    }
+
+    #[test]
+    fn compression_prepare_ahead_off_unless_operator_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p1 = cfg(&tmp, "model:\n  default: x\n");
+        assert!(ensure_at(&p1).unwrap().contains(&"compression.prepare_ahead".to_string()));
+        assert_eq!(root(&p1)["compression"]["prepare_ahead"].as_bool(), Some(false));
+        let p2 = cfg(&tmp, "compression:\n  prepare_ahead: true\n");
+        assert!(!ensure_at(&p2).unwrap().contains(&"compression.prepare_ahead".to_string()));
+        assert_eq!(root(&p2)["compression"]["prepare_ahead"].as_bool(), Some(true));
     }
 
     #[test]
