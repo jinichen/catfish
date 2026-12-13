@@ -27,7 +27,7 @@ export interface SessionGroupEntry {
   /** 主条显示用 title (preserve case + 空格, 取第一条 effective title 全文,
    * 渲染时 sidebar CSS ellipsis 截断 — 跟 dedup key 长度对齐). */
   displayTitle: string;
-  /** group 里的所有 sessions, 按 input 顺序 — caller 应先按 started_at desc 排好 */
+  /** group 里的所有 sessions, 按 input 顺序 — caller 应先按最后活动时间 (lastActiveAt) desc 排好 */
   sessions: SessionMeta[];
 }
 
@@ -47,7 +47,7 @@ export function dedupKey(title: string): string {
   return title.trim().toLowerCase().slice(0, VISUAL_DEDUP_PREFIX);
 }
 
-/** 按 effective title 前缀把 session list 分组. caller 应已按 started_at desc 排过.
+/** 按 effective title 前缀把 session list 分组. caller 应已按最后活动时间 (lastActiveAt) desc 排过.
  * 同 key 的第一条 (即 group 内最新) 作 displayTitle. */
 export function groupSessionsByTitle(list: SessionMeta[]): SessionGroupEntry[] {
   const groups = new Map<string, SessionGroupEntry>();

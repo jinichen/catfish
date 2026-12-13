@@ -27,6 +27,8 @@ export interface SessionMeta {
    *  Companion 关 / 重启后 streamRegistry 内存丢, 这字段帮员工识别"昨天那个长任务跑完没".
    *  跟 streamRegistry 实时标识区分: streamRegistry 100% 在跑, 这个是"可能". */
   isPossiblyStreaming: boolean;
+  /** 12/13: 最后一条消息的时间 (ISO-8601 UTC), 没消息就是开始时间。Rust 端按它排序, sidebar 按它分「今天/本周」、显示「几天前」。 */
+  lastActiveAt?: string;
 }
 
 /** 单条消息 —— 跟 Rust SessionMessage 对齐, resume 时会 map 成 ChatMessage 灌进 store */

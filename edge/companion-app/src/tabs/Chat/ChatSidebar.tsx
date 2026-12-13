@@ -237,7 +237,7 @@ export default function ChatSidebar({
     }
     return SESSION_SECTIONS.map((section) => ({
       ...section,
-      groups: groups.filter((group) => sessionSection(group.sessions[0].startedAt) === section.key),
+      groups: groups.filter((group) => sessionSection(group.sessions[0].lastActiveAt || group.sessions[0].startedAt) === section.key),
       autoExpanded,
     })).filter((section) => section.groups.length > 0);
   })();
@@ -504,7 +504,8 @@ function SessionRow({
     session.title?.trim()
     || session.firstUserMessage?.trim()
     || `(${session.id.slice(0, 17)})`;
-  const subtitle = formatRelativeTime(session.startedAt);
+  // 12/13: 显示最后说话的时间 (微信会话一直续着用, 开始时间是几天前)
+  const subtitle = formatRelativeTime(session.lastActiveAt || session.startedAt);
 
   // streaming hint: 鼠标悬停时提示 "点会停止当前流"
   const titleHint = streaming && !active

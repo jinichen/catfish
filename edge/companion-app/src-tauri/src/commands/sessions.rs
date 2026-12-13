@@ -56,6 +56,8 @@ pub struct SessionMeta {
     /// sidebar 给这种 session 一个 ⏳ 标识, 提示用户切回看看.
     /// 跟内存里 streamRegistry 标识区分 (那个是 100% 在跑, 这个是"可能").
     pub is_possibly_streaming: bool,
+    /// 12/13: 最后一条消息的时间 (ISO-8601 UTC), 没消息就是开始时间。列表按它排、按它分「今天/本周」。
+    pub last_active_at: String,
 }
 
 /// 完整消息 —— 给 ChatPanel resume 历史用 (Plan C Week 3)
@@ -199,6 +201,14 @@ pub fn ensure_indexes_background() -> Result<(), String> {
 
 fn list_blocking() -> Result<Vec<SessionMeta>, String> {
     let conn = open_db()?;
+    // 7/17 BL-SESSIONS-INDEX 兜底: 主链路是 lib.rs setup 后台 thread 建索引, 但若
+    // 那个线程失败 / 员工首次 sessions_list 在 index 建好前触发 → 这里 lazy 补.
+    // ensure_indexes_background 幂等, 二次 call 秒过. 别删这层, 是防线.
+    let _ = ensure_indexes_background();
+    list_on(&conn)
+}
+
+fn list_on(conn: &Connection) -> Result<Vec<SessionMeta>, String> {
     // BL-SESSION-MGMT C (5/15): ALTER TABLE 加 deleted_at (幂等 — 已存在 SQLite 报
     // duplicate column 我们 ignore). 老 hermes state.db 没这列, 第一次跑加, 后续略.
     let _ = conn.execute(
@@ -206,12 +216,19 @@ fn list_blocking() -> Result<Vec<SessionMeta>, String> {
         [],
     );
 
-    // 7/17 BL-SESSIONS-INDEX 兜底: 主链路是 lib.rs setup 后台 thread 建索引, 但若
-    // 那个线程失败 / 员工首次 sessions_list 在 index 建好前触发 → 这里 lazy 补.
-    // ensure_indexes_background 幂等, 二次 call 秒过. 别删这层, 是防线.
-    let _ = ensure_indexes_background();
+    // 12/13: 微信的会话删了, hermes 还接着往里记 (同一个微信号一直用 agent:main:weixin:dm:<号> 那个会话,
+    // 我们的删除只是打标记, hermes 不知道)。员工删完再发微信, 新消息全进了已删的会话, 列表里看不到。
+    // 删除之后又收到消息的微信会话就恢复显示 (清掉删除标记, 再删一次也照常能删)。
+    let _ = conn.execute(
+        "UPDATE sessions SET deleted_at = NULL
+         WHERE source = 'weixin' AND deleted_at IS NOT NULL
+           AND EXISTS (SELECT 1 FROM messages m
+                       WHERE m.session_id = sessions.id AND m.timestamp > sessions.deleted_at)",
+        [],
+    );
+
     // 11/06 hermes v0.23: Companion 的会话改记在附表 (companion_sessions.rs), 列表按附表认
-    super::companion_sessions::ensure(&conn)?;
+    super::companion_sessions::ensure(conn)?;
     // BL-SESSION-MGMT A (5/15): JOIN 子查询拉每个 session 的首条 user message,
     // sidebar 在 title 还没生成时用这条 fallback (避免显裸 timestamp).
     // BL-SESSION-MGMT C: WHERE deleted_at IS NULL 默认过滤已软删的.
@@ -249,11 +266,15 @@ fn list_blocking() -> Result<Vec<SessionMeta>, String> {
                               WHERE m.session_id = s.id)
                              > CAST(strftime('%s', 'now') AS REAL) - 300.0
                     THEN 1 ELSE 0
-                END AS is_possibly_streaming
+                END AS is_possibly_streaming,
+                -- 12/13: 列表按最后一条消息的时间排 (微信是同一个会话一直续着用, 按开始时间排,
+                -- 今天发的微信会沉在几天前那堆里看不到)。没消息的按开始时间。
+                COALESCE((SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = s.id),
+                         s.started_at) AS last_active_at
             FROM sessions s
             WHERE s.deleted_at IS NULL
               AND {filter}
-            ORDER BY s.started_at DESC
+            ORDER BY last_active_at DESC
             LIMIT ?1
         "#,
         filter = super::companion_sessions::LIST_FILTER,
@@ -303,7 +324,9 @@ fn meta_by_id(conn: &Connection, id: &str) -> Result<SessionMeta, String> {
                           WHERE m.session_id = s.id)
                          > CAST(strftime('%s', 'now') AS REAL) - 300.0
                 THEN 1 ELSE 0
-            END AS is_possibly_streaming
+            END AS is_possibly_streaming,
+            COALESCE((SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = s.id),
+                     s.started_at) AS last_active_at
         FROM sessions s
         WHERE s.id = ?1
     "#,
@@ -323,7 +346,7 @@ fn meta_by_id(conn: &Connection, id: &str) -> Result<SessionMeta, String> {
 
 /// SQL row → SessionMeta 的共享转换器
 /// 列序: id, title, model, started_at, ended_at, end_reason, message_count,
-///       total_tokens, source, first_user_message, is_possibly_streaming
+///       total_tokens, source, first_user_message, is_possibly_streaming, last_active_at
 fn row_to_meta(row: &rusqlite::Row) -> rusqlite::Result<SessionMeta> {
     Ok(SessionMeta {
         id: row.get(0)?,
@@ -350,6 +373,7 @@ fn row_to_meta(row: &rusqlite::Row) -> rusqlite::Result<SessionMeta> {
         }).filter(|s| !s.is_empty()),
         // BL-LONG-RUNNING-V1-PHASE-E (6/1): col 10 = 0/1 (SQLite CASE 结果)
         is_possibly_streaming: row.get::<_, i64>(10).unwrap_or(0) != 0,
+        last_active_at: unix_to_iso(row.get::<_, Option<f64>>(11)?.unwrap_or(0.0)),
     })
 }
 
@@ -652,146 +676,5 @@ fn bulk_delete_short_blocking(
 }
 
 #[cfg(test)]
-mod hermes_content_tests {
-    use super::*;
-
-    #[test]
-    fn multimodal_sentinel_decodes_to_text_and_screenshot_markers() {
-        // 10/16 林舟那条的形状: 文字 → 4 张图 → 召回的记忆 (作为尾部 text part)
-        let parts = serde_json::json!([
-            {"type": "text", "text": "依据视频的内容写一个学习简报"},
-            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/4AAQ"}},
-            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/4AAQ"}},
-            {"type": "text", "text": "<memory-context>\n[System note: recalled]\n</memory-context>"}
-        ]);
-        let raw = format!("{HERMES_JSON_SENTINEL}{parts}");
-        assert_eq!(
-            decode_hermes_content(raw),
-            "依据视频的内容写一个学习简报\n[screenshot]\n[screenshot]\n<memory-context>\n[System note: recalled]\n</memory-context>"
-        );
-    }
-
-    #[test]
-    fn plain_text_and_unparseable_bodies_pass_through() {
-        assert_eq!(decode_hermes_content("普通文字".into()), "普通文字");
-        // 坏 JSON: 去哨兵原样给, 不带 NUL
-        assert_eq!(decode_hermes_content(format!("{HERMES_JSON_SENTINEL}[{{broken")), "[{broken");
-        // JSON 字符串形态也认
-        assert_eq!(decode_hermes_content(format!("{HERMES_JSON_SENTINEL}\"只有字\"")), "只有字");
-        // 没有 text 的纯图消息 → 只剩占位
-        assert_eq!(
-            decode_hermes_content(format!("{HERMES_JSON_SENTINEL}[{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"x\"}}}}]")),
-            "[screenshot]"
-        );
-    }
-
-    #[test]
-    fn decode_runs_before_truncate_so_base64_never_eats_the_budget() {
-        let big = "A".repeat(MAX_MESSAGE_CHARS * 3);
-        let raw = format!(
-            "{HERMES_JSON_SENTINEL}[{{\"type\":\"text\",\"text\":\"问题\"}},{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:image/png;base64,{big}\"}}}}]"
-        );
-        let shown = truncate(decode_hermes_content(raw));
-        assert_eq!(shown, "问题\n[screenshot]");
-        assert!(!shown.contains("已截断"));
-    }
-}
-
-#[cfg(test)]
-mod display_kind_tests {
-    use super::*;
-
-    fn db(with_marks: bool) -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        let extra = if with_marks { ", display_kind TEXT, _compressed_summary INTEGER NOT NULL DEFAULT 0" } else { "" };
-        conn.execute_batch(&format!(
-            "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, \
-             tool_call_id TEXT, tool_calls TEXT, tool_name TEXT, timestamp REAL{extra});"
-        )).unwrap();
-        conn
-    }
-
-    #[test]
-    fn hermes_marks_become_display_kind_for_both_roles() {
-        let conn = db(true);
-        conn.execute_batch(
-            "INSERT INTO messages (session_id, role, content, timestamp, _compressed_summary, display_kind) VALUES \
-             ('s', 'user', '[CONTEXT COMPACTION — REFERENCE ONLY] …', 1.0, 1, NULL), \
-             ('s', 'assistant', '[PRIOR CONTEXT — for reference only] …', 2.0, 1, NULL), \
-             ('s', 'assistant', '', 3.0, 0, 'hidden'), \
-             ('s', 'user', '[System note: gateway restarted]', 4.0, 0, 'internal_notification'), \
-             ('s', 'assistant', '正常回答', 5.0, 0, '  ');",
-        ).unwrap();
-        let kinds: Vec<Option<String>> = messages_blocking(&conn, "s").unwrap().into_iter().map(|m| m.display_kind).collect();
-        assert_eq!(kinds, vec![
-            Some("compaction".into()), Some("compaction".into()), Some("hidden".into()),
-            Some("internal_notification".into()), None,
-        ]);
-    }
-
-    fn insert(conn: &Connection, sql: &str) { conn.execute_batch(sql).unwrap(); }
-
-    fn full_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, \
-             tool_call_id TEXT, tool_calls TEXT, tool_name TEXT, timestamp REAL, display_kind TEXT, \
-             _compressed_summary INTEGER NOT NULL DEFAULT 0, message_uid TEXT, \
-             active INTEGER NOT NULL DEFAULT 1, compacted INTEGER NOT NULL DEFAULT 0);",
-        ).unwrap();
-        conn
-    }
-
-    #[test]
-    fn compaction_clones_show_once_and_keep_their_place() {
-        // 10/16 截图那条的形状: 原行 (0,0) → 克隆 (0,1) → 再克隆 (1,0), 同 uid 同时间戳
-        let conn = full_db();
-        insert(&conn, "INSERT INTO messages (session_id, role, content, timestamp, message_uid, active, compacted) VALUES \
-            ('s', 'assistant', '今天是 10/15 — 待办到期', 10.0, 'a1', 1, 0), \
-            ('s', 'user', '银行卡转钱已经完成', 11.0, 'u1', 0, 0), \
-            ('s', 'assistant', '已勾掉。', 12.0, 'a2', 0, 0), \
-            ('s', 'user', '[CONTEXT COMPACTION — REFERENCE ONLY] …', 12.5, 'sum', 1, 0), \
-            ('s', 'user', '银行卡转钱已经完成', 11.0, 'u1', 0, 1), \
-            ('s', 'assistant', '已勾掉。', 12.0, 'a2', 0, 0), \
-            ('s', 'assistant', '已勾掉。', 12.0, 'a2', 1, 0), \
-            ('s', 'user', '下一个问题', 13.0, 'u2', 1, 0);");
-        let shown: Vec<String> = messages_blocking(&conn, "s").unwrap().into_iter().map(|m| m.content).collect();
-        assert_eq!(shown, vec![
-            "今天是 10/15 — 待办到期", "银行卡转钱已经完成", "已勾掉。",
-            "[CONTEXT COMPACTION — REFERENCE ONLY] …", "下一个问题",
-        ]);
-    }
-
-    #[test]
-    fn retracted_turns_hide_but_summarized_history_stays() {
-        let conn = full_db();
-        insert(&conn, "INSERT INTO messages (session_id, role, content, timestamp, message_uid, active, compacted) VALUES \
-            ('s', 'user', '老问题 (已被摘要掉)', 1.0, 'old', 0, 1), \
-            ('s', 'user', '打错了, 重来', 2.0, 'retracted', 0, 0), \
-            ('s', 'user', '正确的问题', 3.0, 'ok', 1, 0);");
-        let shown: Vec<String> = messages_blocking(&conn, "s").unwrap().into_iter().map(|m| m.content).collect();
-        assert_eq!(shown, vec!["老问题 (已被摘要掉)", "正确的问题"]);
-    }
-
-    #[test]
-    fn companion_written_rows_without_uid_dedupe_by_shape() {
-        // Companion 自己 append 的行没有 uid, hermes 克隆它们时 uid 列照抄 (还是空) → 角色+时间戳+正文 认
-        let conn = full_db();
-        insert(&conn, "INSERT INTO messages (session_id, role, content, timestamp, message_uid, active, compacted) VALUES \
-            ('s', 'user', '你好', 5.0, NULL, 0, 0), \
-            ('s', 'user', '你好', 5.0, NULL, 1, 0), \
-            ('s', 'user', '你好', 6.0, NULL, 1, 0);");   // 另一次真的又说了「你好」: 时间戳不同, 不是重复
-        let shown: Vec<(i64, String)> = messages_blocking(&conn, "s").unwrap().into_iter().map(|m| (m.id, m.content)).collect();
-        assert_eq!(shown, vec![(1, "你好".into()), (3, "你好".into())]);  // 留原件 (id 1), 附件索引指的是它
-    }
-
-    #[test]
-    fn old_db_without_mark_columns_still_loads() {
-        let conn = db(false);
-        conn.execute_batch("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s', 'user', '你好', 1.0);").unwrap();
-        let rows = messages_blocking(&conn, "s").unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].display_kind, None);
-        assert_eq!(rows[0].content, "你好");
-    }
-}
+#[path = "sessions_tests.rs"]
+mod tests;
