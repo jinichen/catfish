@@ -25,6 +25,7 @@
 //! | `platform_toolsets.<api_server/weixin/cli/cron>` 加 `video_gen` (v0.23) | 视频工具集默认关 | 加 (没配的写成「平台默认 + video_gen」) | 11/17: 不然 video_generate 不出现; 实测这样写只多出 video_gen, 别的工具集一个不少 |
 //! | `plugins.load_timeout_seconds` | 10 秒 | 90 (没配才补) | 11/02: 8G 内存的 Windows 上小鲶插件装载要十几秒, 超时后它启动时注册的 memory 工具被 hermes 忽略 —— 重启后第一个对话的「记住」写进了 hermes 自带的记忆 |
 //! | `compression.prepare_ahead` (v1.0.3) | **true** (1.0.1 是 false) | false (没配才补) | 12/13 hermes v1.0.3: 快到压缩阈值时后台先写一份摘要备用。鲶鱼的 P61 已经在员工空闲时压, 这条再开等于多一路后台摘要调用 (没用上就白花); 也是没在离线试验台跑到的新路, 先保持 1.0.1 的行为 (docs/HERMES-103-UPGRADE-ASSESSMENT.md) |
+//! | `goals.max_turns` (v1.0.4) | **250** (1.0.3 是 20) | 20 (没配才补) | 12/15 hermes v1.0.4: `/goal` 没达成时自动续跑的轮数上限。250 轮等于让一个判不出「已完成」的目标一直烧中央模型; 保持 1.0.3 的 20, 到了自动暂停, 员工 `/goal resume` 再续 (docs/HERMES-104-UPGRADE-ASSESSMENT.md) |
 //!
 //! 「强制」的几项每次启动都校正 (有人改回去也改回来) —— 都是安全 / 数据相关, 员工不该自己开;
 //! 「没配才补」的尊重已有值 (运维可能有意调过)。config.yaml 不存在 (hermes 没装) → 不凭空造文件。
@@ -104,6 +105,8 @@ pub const DELEGATION_MAX_CHILDREN: u64 = 3;
 /// 帮手单个最多连调工具次数; hermes 老默认 250 视同没配 (v1.0 迁移会删掉它变成不限)。
 pub const DELEGATION_MAX_ITERATIONS: u64 = MAX_TURNS;
 const HERMES_OLD_DELEGATION_MAX_ITERATIONS: u64 = 250;
+/// `/goal` 自动续跑的轮数上限 (hermes ≤1.0.3 的默认; 1.0.4 起上游默认 250)。
+pub const GOALS_MAX_TURNS: u64 = 20;
 
 fn yaml_path() -> Result<PathBuf> {
     if let Ok(home) = std::env::var("HERMES_HOME") {
@@ -269,6 +272,9 @@ fn ensure_with_home(path: &Path, version_home: &Path) -> Result<Vec<String>> {
     if set_if_missing(map, &["compression", "prepare_ahead"], YamlValue::from(false)) {
         changed.push("compression.prepare_ahead".into());
     }
+    if set_if_missing(map, &["goals", "max_turns"], YamlValue::from(GOALS_MAX_TURNS)) {
+        changed.push("goals.max_turns".into());
+    }
     if set_if_different(map, &["delegation", "gateway_mode"], YamlValue::from(DELEGATION_GATEWAY_MODE)) {
         changed.push("delegation.gateway_mode".into());
     }
@@ -351,6 +357,18 @@ mod tests {
         assert_eq!(r["delegation"]["gateway_mode"].as_str(), Some("inline"));
         assert_eq!(r["sessions"]["auto_prune"].as_bool(), Some(false));
         assert_eq!(r["model"]["provider"].as_str(), Some("custom"), "profile 自己的模型配置不动");
+    }
+
+    #[test]
+    fn goals_max_turns_stays_20_unless_operator_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p1 = cfg(&tmp, "model:\n  default: x\n");
+        assert!(ensure_at(&p1).unwrap().contains(&"goals.max_turns".to_string()));
+        assert_eq!(root(&p1)["goals"]["max_turns"].as_u64(), Some(20));
+        assert!(!ensure_at(&p1).unwrap().contains(&"goals.max_turns".to_string()));
+        let p2 = cfg(&tmp, "goals:\n  max_turns: 250\n");
+        assert!(!ensure_at(&p2).unwrap().contains(&"goals.max_turns".to_string()));
+        assert_eq!(root(&p2)["goals"]["max_turns"].as_u64(), Some(250));
     }
 
     #[test]
