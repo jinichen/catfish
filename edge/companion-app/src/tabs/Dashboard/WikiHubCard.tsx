@@ -10,7 +10,7 @@
  *   - 没有 version 号, 但有 updated_at: 发布方重发后 hub 的 updated_at 比本机
  *     装的那版新 → 显"有更新" + 更新按钮 (9/30, 见 wikiHubStatus.ts)
  *   - stale 项显灰 + 不让装 (原作者撤回了, body 已清零)
- *   - 「收进资料库」按钮 (原来叫「安装」, 11/12 改) 调 catfish_wiki_install (tool_bridge), 存到 ~/.catfish/wiki-shared/
+ *   - 「收进知识库」按钮 (原来叫「安装」, 11/12 改) 调 catfish_wiki_install (tool_bridge), 存到 ~/.catfish/wiki-shared/
  *   - 「预览」不收也能先看全文; 摘要 / 分享人显示见 WikiHubPreview.tsx
  *
  * Phase 4 polish 加 ~/.catfish/wiki-shared/ 扫描 + 已装状态对比.
@@ -222,7 +222,7 @@ export default function WikiHubCard() {
     const withdrawn = doc.stale_after_unpublish || doc.review_status === "withdrawn";
     // 11/08: 已撤回的, 本机有副本时「拉更新」= 让工具把本机副本标成「已撤回」(不删员工的文件); 没副本的装不了
     if (withdrawn && !installedByKey.has(key)) {
-      setToast({ kind: "err", text: "这页已被撤回, 内容已清零, 收不进资料库了" });
+      setToast({ kind: "err", text: "这页已被撤回, 内容已清零, 收不进知识库了" });
       return;
     }
     setInstallingKey(key);
@@ -245,7 +245,7 @@ export default function WikiHubCard() {
             ? `'${doc.title}' 已被撤回, 本机副本已标成「已撤回」(文件没删, 搜索默认不再列出)`
             : updating
               ? `已更新 '${doc.title}' 到最新版${inner?.review_status === "pending" ? " (主管还没审过, 标「待审」)" : ""}${also}`
-              : `已把 '${doc.title}' 收进资料库${inner?.review_status === "pending" ? " (主管还没审过, 标「待审」)" : ""}${also}`,
+              : `已把 '${doc.title}' 收进知识库${inner?.review_status === "pending" ? " (主管还没审过, 标「待审」)" : ""}${also}`,
         });
         // 之前装完不重扫本机, 按钮要等下一分钟轮询才变 "✓ 已装"
         void refresh();
@@ -427,12 +427,7 @@ export default function WikiHubCard() {
         >
           {mineCount > 0
             ? "同事还没分享过知识页."
-            : "还没人分享过 wiki. 在资料库打开一条笔记, 点「分享」, 选本部门或全公司, 同事就能在这里看到并安装."}
-        </div>
-      )}
-      {!loading && !error && mineCount > 0 && (
-        <div style={{ color: "var(--catfish-text-muted)", fontSize: 12, marginTop: "var(--space-3)" }}>
-          你自己分享的 {mineCount} 页不在这里列 —— 它们本来就在你的「全部知识」里。审核 / 全公司的进度: 打开那一页, 点「分享」就能看到。
+            : "还没人分享过 wiki. 在知识库打开一条笔记, 点「分享」, 选本部门或全公司, 同事就能在这里看到并安装."}
         </div>
       )}
 
@@ -579,7 +574,7 @@ function WikiRow({
           }}
           title={withdrawnNote || ""}
         >
-          已被{withdrawnBy}撤回 ({humanTime(withdrawnAt)}). 内容已清零, 收不进资料库了.
+          已被{withdrawnBy}撤回 ({humanTime(withdrawnAt)}). 内容已清零, 收不进知识库了.
         </div>
       ) : (
         doc.description_preview && (
@@ -620,7 +615,7 @@ function WikiRow({
               fontSize: 11, padding: "3px 10px", background: "transparent", color: "var(--catfish-text)",
               border: "1px solid var(--catfish-border)", borderRadius: "var(--radius-sm)", cursor: "pointer",
             }}
-            title="先看看全文, 不用收进资料库"
+            title="先看看全文, 不用收进知识库"
           >
             预览
           </button>
@@ -674,9 +669,9 @@ function WikiRow({
               padding: "1px 6px",
               borderRadius: 3,
             }}
-            title={`${humanTime(installed.installedAt)}收进资料库${installed.reviewStatus === "pending" ? "; 收的时候主管还没审, 主管审过后点「更新」会把标去掉" : ""}`}
+            title={`${humanTime(installed.installedAt)}收进知识库${installed.reviewStatus === "pending" ? "; 收的时候主管还没审, 主管审过后点「更新」会把标去掉" : ""}`}
           >
-            ✓ 已在资料库{installed.reviewStatus === "pending" && doc.review_status === "approved" ? " · 已审过, 可更新" : ""}
+            ✓ 已在知识库{installed.reviewStatus === "pending" && doc.review_status === "approved" ? " · 已审过, 可更新" : ""}
           </span>
         )}
         {/* 11/08: 本机副本还标着「待审」, hub 上主管已经审过 → 让「更新」出现, 拉一次把标去掉 */}
@@ -716,9 +711,9 @@ function WikiRow({
               cursor: installing ? "wait" : "pointer",
               opacity: installing ? 0.6 : 1,
             }}
-            title="收进你本机的资料库 (只读副本), 小鲶回答问题时也能查到"
+            title="收进你本机的知识库 (只读副本), 小鲶回答问题时也能查到"
           >
-            {installing ? "收录中…" : "收进资料库"}
+            {installing ? "收录中…" : "收进知识库"}
           </button>
         )}
         </span>

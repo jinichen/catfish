@@ -50,17 +50,17 @@ describe("SkillsHubCard 一键升级", () => {
 });
 
 describe("SkillsHubCard 自己分享的", () => {
-  it("不当成同事分享列 (不会出现「已装」「一键升级」), 底下说一句审核到哪了", async () => {
+  it("不当成同事分享列 (不会出现「已装」「一键升级」), 也不另外提一句", async () => {
     route({ ok: true, result: { ok: true } });
     fetchWithAuth.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ skills: [
       ...HUB.skills,
       { namespace: "personal", name: "video-audio-summary", latest_version: "1.0.0", description: "转写摘要",
         published_by: "me@example.com", published_at: new Date().toISOString(), review: { status: "approved" } }] }), { status: 200 })));
     render(<SkillsHubCard />);
-    await waitFor(() => expect(document.body.textContent).toContain("你自己分享的 1 个不在上面列"));
+    await waitFor(() => expect(document.body.textContent).toContain("(1 skill / 1 分组)"));
     const text = document.body.textContent ?? "";
-    expect(text).toContain("video-audio-summary v1.0.0 已上架");
-    expect(text).toContain("(1 skill / 1 分组)");
+    expect(text).not.toContain("video-audio-summary");
+    expect(text).not.toContain("你自己分享的");
     expect(screen.getAllByText("一键升级")).toHaveLength(1);
   });
 });

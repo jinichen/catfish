@@ -341,7 +341,7 @@ export default function DashboardTab() {
             { key: "hub", label: "内部技能分享", render: () => <SkillsHubCard /> },
             // 12/09: 停用技能 / 全部技能 / MCP / 安装 —— 给 IT 的, 从技能库底部挪出来单独一页
             { key: "advanced", label: "高级", render: () => <SkillsAdvancedCard /> },
-            // 11/12: 「部门知识库」挪到 资料库 →「同事分享」分页 (WikiTab), 这里不再有入口
+            // 11/12: 「部门知识库」挪到 知识库 →「同事分享」分页 (WikiTab), 这里不再有入口
           ]}
         />
       </CollapsibleSection>

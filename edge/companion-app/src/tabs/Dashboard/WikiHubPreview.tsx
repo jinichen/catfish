@@ -3,7 +3,7 @@
  *   · cleanPreview  卡片上那两行摘要: 去 `#` `**` `|` 这些格式符号、开头重复的标题、原件页的「SOURCE_PATH: /Users/…」。
  *                   中心端 (wiki-hub preview.py) 已经这么生成, 这里再过一遍是给还没升级的中心 / 老数据兜底。
  *   · personLabel   「alice@example-corp.cn · 2 天前 · alice@example-corp.cn 审过」→ 邮箱只留 @ 前面, 自己审自己的不再重复。
- *   · WikiDocPreview 不收进资料库也能先看全文 (原来只能先「安装」再去资料库翻)。
+ *   · WikiDocPreview 不收进知识库也能先看全文 (原来只能先「安装」再去知识库翻)。
  */
 import { useEffect, useState } from "react";
 

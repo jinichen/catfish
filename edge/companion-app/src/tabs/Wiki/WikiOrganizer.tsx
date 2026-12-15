@@ -37,7 +37,7 @@ import {
   type WikiRelationshipTaskKind,
 } from "./wikiRelationshipTasks";
 
-// 11/10 林舟: 「层级」「检索打分」没用, 拿掉; 只留关系整理 / 全部知识 (导航名「知识体系」改成「资料库」)
+// 11/10 林舟: 「层级」「检索打分」没用, 拿掉; 只留关系整理 / 全部知识 (导航名「知识体系」改成「知识库」)
 // 11/12: 加「同事分享」—— 部门 / 全公司分享的知识原来藏在 设置 → 技能 → 部门知识库, 找知识的人不会去那翻
 export type WikiWorkspaceMode = "organize" | "browse" | "shared";
 
@@ -68,7 +68,7 @@ export default function WikiOrganizer({
   onModeChange: (mode: WikiWorkspaceMode) => void;
   taskId: string | null;
   onSelectTask: (taskId: string | null) => void;
-  /** 11/12: 待整理的关系有几条 (读完列表后报一次) —— 0 条时资料库默认打开「全部知识」, 右边不写「从左侧选一项」 */
+  /** 11/12: 待整理的关系有几条 (读完列表后报一次) —— 0 条时知识库默认打开「全部知识」, 右边不写「从左侧选一项」 */
   onTaskCount?: (n: number) => void;
 }) {
   const files = useWikiStore((state) => state.files);
@@ -93,7 +93,7 @@ export default function WikiOrganizer({
 
   const keptUntyped = useKeptUntyped();
   const ignoredDuplicates = useIgnoredDuplicates();
-  // 10/23: 关系类型 (内置 + 自定义); 打开资料库就加载一次, 下拉 / 建议都从 store 拿
+  // 10/23: 关系类型 (内置 + 自定义); 打开知识库就加载一次, 下拉 / 建议都从 store 拿
   const customRelations = useRelationVocab((state) => state.custom);
   const loadRelationVocab = useRelationVocab((state) => state.load);
   const [showRelationTypes, setShowRelationTypes] = useState(false);
@@ -187,7 +187,7 @@ export default function WikiOrganizer({
 
   return (
     <div className="wiki-organizer">
-      <div className="wiki-organizer__switch" role="tablist" aria-label="资料库视图">
+      <div className="wiki-organizer__switch" role="tablist" aria-label="知识库视图">
         <button
           type="button"
           role="tab"
@@ -223,7 +223,7 @@ export default function WikiOrganizer({
       {mode === "shared" ? (
         <div className="wiki-organizer__shared-note">
           <p>同事分享到本部门、以及管理员通过后全公司都能看的知识页, 都在右边。</p>
-          <p>点「预览」先看全文; 点「收进资料库」存一份到你本机, 之后在「全部知识」里能找到, 小鲶回答问题时也会查。</p>
+          <p>点「预览」先看全文; 点「收进知识库」存一份到你本机, 之后在「全部知识」里能找到, 小鲶回答问题时也会查。</p>
           <p>你自己的知识页要分享给同事: 在「全部知识」里打开那一页, 点「分享」。</p>
         </div>
       ) : mode === "browse" ? (

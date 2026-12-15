@@ -49,12 +49,12 @@ const TABS: { id: TabId; label: string; icon: Icon }[] = [
   // 10/1: 会议 —— 录会议 → 本机转写 → 纪要 → 写回 (docs/MEETING-MINUTES-PLAN.md)
   { id: "meeting", label: "会议", icon: Microphone },
   // 11/18: 学习 —— 小鲶当教练: 摸底 → 路线图 → 一步一步讲 (docs/LEARNING-PLAN.md)
-  { id: "learn", label: "学习", icon: GraduationCap },
+  { id: "learn", label: "培训", icon: GraduationCap },
   // { id: "console", label: "控制台" },  // 5/16 砍
   // BL-CATFISH-WIKI-MODE P3.3 (6/4): 知识体系 tab — 跟其它 tab 纯文字对齐, 无 emoji
   // 6/9 林舟: 知识体系 ↔ 仪表盘 互换. 知识体系日常翻看比仪表盘多, 放中段.
   //          仪表盘 (本地服务 / 配额 / 隐私 / 技能) 是配置看不勤, 放最右当"设置".
-  { id: "wiki", label: "资料库", icon: BookOpenText },
+  { id: "wiki", label: "知识库", icon: BookOpenText },
   // 10/3 林舟: 最后一项叫「设置」不叫「仪表盘」—— 里面就是本地服务 / 搜索范围 / 配额 / 隐私 /
   //   账号安全 / 技能这些配置。tab id 仍是 dashboard (路由、事件、测试都认这个名字)。
   { id: "dashboard", label: "设置", icon: GearSix },

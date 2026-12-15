@@ -429,19 +429,10 @@ export default function SkillsHubCard() {
           ))}
         </div>
       )}
-
-      {!loading && !error && mine.length > 0 && (
-        <div style={{ color: "var(--catfish-text-muted)", fontSize: 12, padding: "var(--space-2) 0 0", lineHeight: 1.6 }}>
-          你自己分享的 {mine.length} 个不在上面列 (本机本来就有, 在「我的技能」里):{" "}
-          {mine.map((m) => `${m.name} v${m.latest_version} ${MINE_STATUS[m.review?.status ?? "approved"] ?? ""}`).join("、")}
-        </div>
-      )}
     </div>
   );
 }
 
-/** 11/14: 自己分享的那几个, 审核到哪了 */
-const MINE_STATUS: Record<string, string> = { approved: "已上架", pending: "等审核", rejected: "被驳回", withdrawn: "已撤回" };
 
 /** 11/08 分享治理: 这条在 hub 上的审核状态. 已通过 (或上线前的老版本) 不标; 自己提交的待审 / 被驳回的标出来. */
 function ReviewBadge({ review }: { review?: SkillReview }) {

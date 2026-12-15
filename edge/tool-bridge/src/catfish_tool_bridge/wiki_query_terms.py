@@ -175,7 +175,7 @@ def query(args: dict[str, Any]) -> dict[str, Any]:
         res["unfilled"] = {f: {"label": labels.get(f, f), "count": n} for f, n in missing.items()}
         gaps = "、".join(f"{n} 条没填{labels.get(f, f)}" for f, n in missing.items())
         notes.append(f"共 {total} 条{schema[type_key].get('label', type_key)}, 其中 {gaps}, 这些没算进结果; "
-                     "回答时要告诉员工 (例「另有 16 张没填有效期」), 没填的可以在资料库点「整理属性」从正文补")
+                     "回答时要告诉员工 (例「另有 16 张没填有效期」), 没填的可以在知识库点「整理属性」从正文补")
     if not res.get("total"):
         near = {}
         for c in real.get("where") or []:

@@ -253,18 +253,6 @@ export default function AgentPrefsCard() {
                 <Ico as={PencilSimple} />改 yaml
               </button>
             </div>
-            <div
-              style={{
-                fontSize: 11,
-                color: "var(--catfish-text-muted)",
-                marginLeft: 0,
-                opacity: 0.7,
-                lineHeight: 1.5,
-              }}
-            >
-              Windows 邮件目录：{emailCfg?.mail_dir ?? "未配置"}；配置改要改
-              ~/.catfish/companion.yaml → email.mail_dir，评级开关仍是 email.rate_enabled，重启 Companion 生效
-            </div>
           </div>
         </>
       ) : (

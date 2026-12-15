@@ -15,11 +15,11 @@ const pack = (id: string, by: string, extra: Record<string, unknown> = {}) => ({
 afterEach(cleanup);
 
 describe("MarketSection", () => {
-  it("自己发布的不列, 说一句去「我提交的」看; 同事的照常", async () => {
+  it("自己发布的不列, 也不另外提一句; 同事的照常", async () => {
     invoke.mockResolvedValue({ experts: [pack("qual", "me@example.com", { local_conflict: true }), pack("safety", "li@x")] });
     const { container } = render(<MarketSection onInstall={() => undefined} />);
-    await waitFor(() => expect(container.textContent).toContain("你自己发布的 1 个不在这里列"));
-    expect(container.textContent).toContain("safety");
+    await waitFor(() => expect(container.textContent).toContain("safety"));
+    expect(container.textContent).not.toContain("你自己发布的");
     expect(container.textContent).not.toContain("装不了");
   });
 
@@ -27,6 +27,6 @@ describe("MarketSection", () => {
     invoke.mockResolvedValue({ experts: [pack("qual", "me@example.com", { local_conflict: true })] });
     const { container } = render(<MarketSection onInstall={() => undefined} />);
     await waitFor(() => expect(container.textContent).toContain("市场里还没有同事发布、你能装的专家"));
-    expect(container.textContent).toContain("你自己发布的 1 个不在这里列");
+    expect(container.textContent).not.toContain("你自己发布的");
   });
 });
