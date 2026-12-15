@@ -23,3 +23,9 @@
 # 11/24 升级: a2ui-agent-sdk 0.12.1 / a2ui-core 0.7.1, Companion @a2ui/react + @a2ui/web_core 0.16.1
 基础目录和 VegaChart 目录在 python/a2ui-core/v0.7.1 这个 tag 上跟这里的拷贝逐字相同, 没换。
 同一张卡新旧 SDK 编出来的消息逐字一样; 本机 21 张已存卡片新旧 core 校验结果一样 (新增的严格校验没多拒一张)。
+
+# 12/15 升级: a2ui-agent-sdk 0.14.1 / a2ui-core 0.9.0, Companion @a2ui/react 0.17.1 + @a2ui/web_core 0.18.0
+基础目录和 VegaChart 目录在 python/a2ui-agent-sdk/v0.14.1 这个 tag 上跟这里的拷贝逐字相同, 没换。
+本机 79 张卡片 (77 张已存 + 2 个测试样例) 新旧 SDK 校验结果一样; 反编译再编回来的消息逐字一样;
+新旧库各渲染一遍, 每张卡高度、文字、ChoicePicker 宽度都一样。真模型出 12 张卡, 新旧都是 12 张一次过。
+新 SDK 的 Express 规则改成「不需要界面可以只回文字」, 专员角色里加了一句「每次都要输出卡片」。

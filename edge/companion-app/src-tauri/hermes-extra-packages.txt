@@ -35,4 +35,5 @@ sqlcipher3==0.6.4  sqlcipher3
 # 11/15 对话卡片 (tool-bridge a2ui_card.py): A2UI 官方 SDK 生成提示词、校验模型写的卡片。钉版本: 跟 Companion 的
 #   @a2ui/react / @a2ui/web_core 同一期, 协议 v1.0; 升级时两边一起换 (tool-bridge data/a2ui/NOTICE.md)
 #   11/24 0.11.0 → 0.12.1 (带 a2ui-core 0.7.1, 校验更严), 跟 @a2ui 0.16.1 一起
-a2ui-agent-sdk==0.12.1  a2ui.inference_formats.express
+#   12/15 0.12.1 → 0.14.1 (带 a2ui-core 0.9.0), 跟 @a2ui/react 0.17.1 + @a2ui/web_core 0.18.0 一起
+a2ui-agent-sdk==0.14.1  a2ui.inference_formats.express
