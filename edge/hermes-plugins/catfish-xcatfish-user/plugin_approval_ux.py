@@ -245,6 +245,12 @@ DANGER_ZH = {
     "hermes config set approval settings": "改小鲶的审批设置",
     "create a file in a sensitive credential/SSH/shell-rc path": "在存放密钥 / 登录配置的地方建文件",
     "link a file into a sensitive credential/SSH/shell-rc path": "往存放密钥 / 登录配置的地方放链接",
+    # 12/16 补: 这三条 hermes 写成常量, 以前的测试按字面量找没找到 (之前员工看到的是兜底的「可能有风险的命令」)
+    "delete volume shadow copies (wmic)": "删除系统的还原备份 (卷影副本)",
+    "execute a just-downloaded file": "运行刚下载下来的文件",
+    "reverse shell via /dev/tcp or /dev/udp redirect": "把这台电脑的控制权交给外部 (反向连接)",
+    # 12/16 hermes v1.0.5 新加的 (通过 ssh 让别的电脑关机 / 重启)
+    "shut down or reboot a remote host (ssh)": "让另一台电脑关机或重启 (通过 ssh)",
 }
 _REASON_PREFIXES = (
     ("arbitrary program execution via ", "通过别的程序运行任意命令"),

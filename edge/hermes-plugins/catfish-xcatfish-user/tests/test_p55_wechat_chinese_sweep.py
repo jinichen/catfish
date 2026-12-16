@@ -27,6 +27,10 @@ def _dangerous_descriptions():
     for p in candidates:
         if p.exists():
             tree.body += ast.parse(p.read_text(encoding="utf-8")).body
+    # v1.0.5 起有的原因写成模块级常量 (_SSH_REMOTE_POWER_DESCRIPTION = "..."), 按名字查回字符串
+    consts = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
+              and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+              for t in node.targets if isinstance(t, ast.Name)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and any(
                 isinstance(t, ast.Name) and t.id == "DANGEROUS_PATTERNS" for t in node.targets):
@@ -36,6 +40,9 @@ def _dangerous_descriptions():
                     d = elt.elts[1]
                     if isinstance(d, ast.Constant) and isinstance(d.value, str):
                         out.append(d.value)
+                    elif isinstance(d, ast.Name):
+                        assert d.id in consts, f"危险命令原因引用了找不到的常量 {d.id}"
+                        out.append(consts[d.id])
             return out
     pytest.fail("hermes 源码里找不到 DANGEROUS_PATTERNS —— 结构变了, 看一眼 P51 的 DANGER_ZH")
 
