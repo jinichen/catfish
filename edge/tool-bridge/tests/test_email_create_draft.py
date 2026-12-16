@@ -247,3 +247,98 @@ def test_附件_太大_太多(fake_cli, fake_home, monkeypatch):
     assert r["ok"] is False and "太大" in r["error"]
     r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "attachments": [str(f)] * 11})
     assert r["ok"] is False and "最多" in r["error"]
+
+
+# ─────────────────────────────────────────────────────────────────────
+# 12/16 改草稿: 原附件默认带过去, 员工说不要的去掉, 还能再加
+# ─────────────────────────────────────────────────────────────────────
+@pytest.fixture
+def fake_cli_with_draft(tmp_path, monkeypatch):
+    """read 返回一封带两个附件的旧草稿; draft 记录 argv。"""
+    record = tmp_path / "record.json"
+    reads = tmp_path / "reads.json"
+    script = tmp_path / "catfish-email"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "argv = sys.argv[1:]\n"
+        "if argv[0] == 'read':\n"
+        f"    json.dump(argv, open({str(reads)!r}, 'w'))\n"
+        "    if argv[argv.index('--id')+1] == 'gone':\n"
+        "        print('邮件不存在', file=sys.stderr); sys.exit(3)\n"
+        "    print(json.dumps({'id': 'd1', 'attachments': [{'filename': '报价单.xlsx', 'size_bytes': 10},"
+        " {'filename': '旧合同.pdf', 'size_bytes': 20}]}))\n"
+        "    sys.exit(0)\n"
+        f"json.dump({{'argv': argv}}, open({str(record)!r}, 'w'))\n"
+        "print(json.dumps({'id': 'draft-new'}))\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(edc, "_find_catfish_email", lambda: str(script))
+    return record, reads
+
+
+def _flag_values(argv: list[str], flag: str) -> list[str]:
+    return [argv[i + 1] for i, x in enumerate(argv) if x == flag]
+
+
+def test_改草稿_原附件默认全部带过去(fake_cli_with_draft):
+    record, reads = fake_cli_with_draft
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "replaces": "d1"})
+    assert r["ok"] is True
+    argv = _recorded(record)["argv"]
+    assert _flag_values(argv, "--keep-attachment") == ["报价单.xlsx", "旧合同.pdf"]
+    assert "--no-mark-read" in json.loads(reads.read_text(encoding="utf-8"))  # 读旧草稿不改已读状态
+    assert "保留原附件 报价单.xlsx、旧合同.pdf" in r["summary"]
+
+
+def test_改草稿_去掉一个原附件_再加一个新的(fake_cli_with_draft, fake_home):
+    record, _ = fake_cli_with_draft
+    new = fake_home / "Documents" / "新合同.pdf"
+    new.parent.mkdir(parents=True, exist_ok=True)
+    new.write_bytes(b"x")
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "replaces": "d1",
+                                     "remove_attachments": ["旧合同.pdf"], "attachments": [str(new)]})
+    assert r["ok"] is True
+    argv = _recorded(record)["argv"]
+    assert _flag_values(argv, "--keep-attachment") == ["报价单.xlsx"]
+    assert _flag_values(argv, "--attach") == [str(new.resolve())]
+    assert "去掉了 旧合同.pdf" in r["summary"] and "新加了 新合同.pdf" in r["summary"]
+
+
+def test_改草稿_原附件全去掉(fake_cli_with_draft):
+    record, _ = fake_cli_with_draft
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "replaces": "d1",
+                                     "remove_attachments": ["报价单.xlsx", "旧合同.pdf"]})
+    assert r["ok"] is True
+    assert "--keep-attachment" not in _recorded(record)["argv"]
+
+
+def test_改草稿_去掉的附件名不对_不改并列出原附件(fake_cli_with_draft):
+    record, _ = fake_cli_with_draft
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "replaces": "d1",
+                                     "remove_attachments": ["合同.pdf"]})
+    assert r["ok"] is False
+    assert "合同.pdf" in r["error"] and "报价单.xlsx、旧合同.pdf" in r["error"]
+    assert not record.exists()  # 没建草稿
+
+
+def test_改草稿_读不到旧草稿就不改_免得丢附件(fake_cli_with_draft):
+    record, _ = fake_cli_with_draft
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "replaces": "gone"})
+    assert r["ok"] is False and "读不到原草稿" in r["error"]
+    assert not record.exists()
+
+
+def test_去掉附件_只在改草稿时用(fake_cli_with_draft):
+    record, _ = fake_cli_with_draft
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b",
+                                     "remove_attachments": ["报价单.xlsx"]})
+    assert r["ok"] is False and "replaces" in r["error"]
+    assert not record.exists()
+
+
+def test_去掉附件参数_类型不对(fake_cli_with_draft):
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "replaces": "d1",
+                                     "remove_attachments": {"x": 1}})
+    assert r["ok"] is False and "remove_attachments" in r["error"]

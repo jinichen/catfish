@@ -15,7 +15,8 @@ from catfish_tool_bridge.catfish_tool_schemas import CATFISH_NATIVE_TOOLS
 
 #: 10/22 精简后约 6 万字 (含 input_schema)。留一点余量给新工具; 要突破先想想能不能写短。
 #: 11/19 +200: 采购比价 (procure_*) 合进 catfish_customer —— 省了一格 tool cap (网关只剩 1 格), 说明和参数已压到最短。
-TOTAL_CHAR_BUDGET = 66_200
+#: 12/16 +50: 改草稿可去掉原附件 (catfish_email_create_draft remove_attachments)。这个工具自己的说明已压掉 57 字 (去掉跟 summary 重复的那句、参数里跟主说明重复的), 剩下 45 字压不掉 —— 不加这个参数, 小鲶一改草稿原附件就丢。
+TOTAL_CHAR_BUDGET = 66_250
 #: 单个工具说明上限 (字符, 含 ASCII)。最复杂的几个 (workflow / customer / user_profile_propose) 在 470 以内。
 PER_TOOL_DESCRIPTION_LIMIT = 520
 

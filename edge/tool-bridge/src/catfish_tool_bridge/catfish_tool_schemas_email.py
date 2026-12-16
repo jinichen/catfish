@@ -220,10 +220,9 @@ EMAIL_TOOLS: List[Dict[str, Any]] = [
         "description": (
             "把员工已点头的定稿放进邮件客户端草稿箱, 只建草稿、绝不发送 (系统没有发送能力)。"
             "仅在员工看过文案并同意后调; 还在讨论先用 catfish_draft_email_reply。"
-            "完成后明确告诉员工: 没有发送, 请到草稿箱核对后自己点发送。"
             "回复邮件必传 in_reply_to; 转发必传 forward_of (不是 in_reply_to; 原文、原排版和原附件鲶鱼自动接在"
             "正文后面, body 只写员工要附的话, 别自己抄原文, 也别写「原文见下方」却不传 forward_of); "
-            "修改已有草稿传 replaces。要带文件 (如同事任务要交回的 Excel / Word / PDF) 传 attachments (本地路径列表)。"
+            "改已有草稿传 replaces, 原附件自动保留, 员工要去掉的写进 remove_attachments; 新加文件传 attachments。"
             "返回的 summary 原样转述。"
         ),
         "input_schema": {
@@ -235,20 +234,24 @@ EMAIL_TOOLS: List[Dict[str, Any]] = [
                 "cc": {"type": "string", "description": "抄送, 多人逗号分隔"},
                 "in_reply_to": {
                     "type": "string",
-                    "description": "回复时必传: 原邮件 id, 用于串 thread",
+                    "description": "原邮件 id (回复必传, 串 thread)",
                 },
                 "forward_of": {
                     "type": "string",
-                    "description": "转发时必传: 原邮件 id。原邮件头、正文、附件自动带上",
+                    "description": "原邮件 id (转发必传)",
                 },
                 "account": {"type": "string", "description": "从哪个账号起草"},
                 "replaces": {
                     "type": "string",
-                    "description": "改已有草稿时传旧草稿 id, 不传会多出一封重复草稿",
+                    "description": "改已有草稿时传旧草稿 id, 不传会多一封重复草稿",
                 },
                 "attachments": {
                     "type": "array", "items": {"type": "string"},
-                    "description": "附件的本地文件路径 (主目录下, 不在隐藏目录里; 合计 20MB 以内)",
+                    "description": "新加附件的本地路径 (主目录下, 不在隐藏目录; 合计 20MB 内)",
+                },
+                "remove_attachments": {
+                    "type": "array", "items": {"type": "string"},
+                    "description": "改草稿时去掉的原附件文件名",
                 },
             },
             "required": ["to", "subject", "body"],

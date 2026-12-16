@@ -83,6 +83,48 @@ def check_attachments(raw: Any) -> list[str]:
     return out
 
 
+def check_remove_names(raw: Any) -> list[str]:
+    """remove_attachments → 去重后的文件名列表 (12/16)。"""
+    if not raw:
+        return []
+    items = [raw] if isinstance(raw, str) else list(raw) if isinstance(raw, (list, tuple)) else None
+    if items is None:
+        raise ValueError("remove_attachments 要是附件文件名的列表")
+    out: list[str] = []
+    for x in items:
+        name = str(x).strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def draft_attachment_names(bin_path: str, draft_id: str) -> list[str]:
+    """旧草稿现有附件的文件名 (`catfish-email read --json --no-mark-read`)。读不到 → ValueError。"""
+    try:
+        r = subprocess.run([bin_path, "read", "--id", draft_id, "--json", "--no-mark-read"],
+                           capture_output=True, text=True, timeout=_SUBPROCESS_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        raise ValueError(f"读不到原草稿, 没有改 (以免丢了原来的附件): {e}") from e
+    if r.returncode != 0:
+        raise ValueError(f"读不到原草稿, 没有改 (以免丢了原来的附件): {(r.stderr or '').strip()[:300]}")
+    try:
+        atts = json.loads(r.stdout or "{}").get("attachments") or []
+        return [str(a.get("filename") or "") for a in atts if a.get("filename")]
+    except (json.JSONDecodeError, AttributeError) as e:
+        raise ValueError(f"原草稿的附件列表读不懂, 没有改: {e}") from e
+
+
+def _attachments_note(kept: list[str], removed: list[str], added: list[str]) -> str:
+    parts = []
+    if kept:
+        parts.append("保留原附件 " + "、".join(kept))
+    if removed:
+        parts.append("去掉了 " + "、".join(removed))
+    if added:
+        parts.append("新加了 " + "、".join(os.path.basename(a) for a in added))
+    return ("附件: " + "; ".join(parts) + "。") if parts else ""
+
+
 _FORWARD_PREFIX = re.compile(r"^\s*(转发|轉發|fwd?|fw)\s*[:：]", re.IGNORECASE)
 
 
@@ -101,6 +143,8 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
         account (str, 可选): 从哪个账号起草
         replaces (str, 可选): 改已有草稿时传旧草稿 id, 存好新的后旧的去掉
         attachments (list[str], 可选): 附件的本地路径 (11/5; 只认主目录下、不在隐藏目录里的普通文件, 合计 20MB)
+        remove_attachments (list[str], 可选): 改草稿时要去掉的原附件文件名 (12/16)。
+            改草稿时原附件默认全部带过去 (以前不带, 小鲶一改附件就没了), 只有这里列出的不带。
 
     Returns:
         {ok, draft_id, summary} / {ok: False, error}
@@ -114,10 +158,14 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
             "error": "to / subject / body 都必填 —— 草稿箱里不该出现空壳草稿",
         }
 
+    replaces = str(args.get("replaces") or "").strip()
     try:
         attachments = check_attachments(args.get("attachments"))
+        remove = check_remove_names(args.get("remove_attachments"))
     except ValueError as e:
         return {"ok": False, "error": str(e)}
+    if remove and not replaces:
+        return {"ok": False, "error": "remove_attachments 只在改已有草稿 (传 replaces) 时用"}
 
     bin_path = _find_catfish_email()
     if not bin_path:
@@ -125,6 +173,19 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
             "ok": False,
             "error": "邮件组件 (catfish-email) 未安装 — 重启鲶鱼 Companion 会自动补装",
         }
+
+    # 12/16: 改草稿时原附件默认带过去 (CLI --keep-attachment), 员工说不要的才去掉
+    kept: list[str] = []
+    if replaces:
+        try:
+            old = draft_attachment_names(bin_path, replaces)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        unknown = [n for n in remove if n not in old]
+        if unknown:
+            have = "、".join(old) if old else "(没有附件)"
+            return {"ok": False, "error": f"原草稿里没有这些附件: {'、'.join(unknown)}。原草稿的附件: {have}"}
+        kept = [n for n in dict.fromkeys(old) if n not in remove]
 
     # 正文走临时文件 (0600), 理由见文件头。NamedTemporaryFile delete=False +
     # finally unlink: CLI 是子进程, 文件必须在它读完之前活着。
@@ -160,14 +221,15 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
             cmd += ["--account", account]
         # 9/27: 改草稿箱里已有的那封 —— 新版本存好后旧的自动去掉, 不留重复。
         # 以前只能再建一封, 员工改几次草稿箱里就堆几封一样的。
-        replaces = str(args.get("replaces") or "").strip()
         if replaces:
             cmd += ["--replace", replaces]
+        for name in kept:
+            cmd += ["--keep-attachment", name]
         for a in attachments:
             cmd += ["--attach", a]
 
-        # 转发要先读原信、导出原附件, 比单建草稿慢得多
-        timeout = _SUBPROCESS_TIMEOUT * 4 if forward_of or attachments else _SUBPROCESS_TIMEOUT
+        # 转发要先读原信、导出原附件, 比单建草稿慢得多 (带过去原草稿附件也要先导出)
+        timeout = _SUBPROCESS_TIMEOUT * 4 if forward_of or attachments or kept else _SUBPROCESS_TIMEOUT
         try:
             result = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=timeout,
@@ -201,6 +263,7 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
             "summary": (
                 ("草稿已改好, 草稿箱里只留这一版 (没有发送)。" if replaces
                  else "草稿已放进草稿箱 (没有发送)。")
+                + _attachments_note(kept, remove, attachments)
                 + "鲶鱼会打开邮件页的草稿箱并选中它, 核对内容后由你自己点发送。"
             ),
         }
