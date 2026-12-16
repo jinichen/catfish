@@ -63,10 +63,9 @@ def test_install_proposal_creates_hermes_skill(isolated_env):
     skill_dir = isolated_env["skills_root"] / "department" / "weekly-report"
     assert (skill_dir / "SKILL.md").exists()
     assert (skill_dir / "script.py").exists()
-    # sync 到 ~/.hermes/skills/weekly-report/
-    hermes_dir = isolated_env["hermes_root"] / "weekly-report"
-    assert (hermes_dir / "SKILL.md").exists()
-    assert (hermes_dir / "script.py").exists()
+    # 12/16: 不再复制到 ~/.hermes/skills/ (hermes 经 external_dirs 用这份; 复制会变成两份同名, hermes 那份优先、越改越分叉)
+    assert not (isolated_env["hermes_root"] / "weekly-report").exists()
+    assert out["hermes_dir"] is None
 
 
 def test_install_proposal_generates_hermes_frontmatter(isolated_env):
@@ -125,7 +124,7 @@ def test_install_proposal_appends_installed_event(isolated_env):
 
 
 def test_install_proposal_collision_refused_for_handwritten(isolated_env):
-    """hermes 已有同 slug 的手写 skill → sync 拒绝 (sync_error 报)."""
+    """hermes 已有同 slug 的手写 skill → 不碰它 (12/16 起本来就不复制)."""
     # 模拟手写 skill 已经在 hermes 里
     handwritten = isolated_env["hermes_root"] / "collision-skill"
     handwritten.mkdir(parents=True)
@@ -139,10 +138,8 @@ def test_install_proposal_collision_refused_for_handwritten(isolated_env):
         "proposal_id": pid,
         "skills_root": str(isolated_env["skills_root"]),
     })
-    # 落档到 ~/.catfish/skills 仍成功, 但 sync 挂报 sync_error
     assert out["ok"] is True
     assert out["hermes_dir"] is None
-    assert "sync_error" in out
     # 手写的 skill 没被覆盖
     assert (handwritten / "SKILL.md").read_text().startswith("---\nname: collision-skill\nauthor: 林舟")
 

@@ -114,4 +114,11 @@ def bootstrap() -> "registry_module":  # type: ignore[name-defined]
     except Exception as e:
         logger.warning("skill_register: 启动时注册失败, 不阻塞 tool-bridge: %s", e)
 
+    # 12/16: 以前装技能多复制到 hermes 技能目录的那份合回 ~/.catfish/skills (skill_dedup.py)
+    try:
+        from . import skill_dedup  # noqa: PLC0415
+        skill_dedup.merge_duplicates()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("技能去重: 启动时合并失败, 不阻塞 tool-bridge: %s", e)
+
     return registry_module

@@ -241,11 +241,6 @@ SKILL_TOOLS: List[Dict[str, Any]] = [
                     "type": "string",
                     "description": "例 'prop_1781923456_my-skill'",
                 },
-                "sync_to_hermes": {
-                    "type": "boolean",
-                    "description": "默认 true; false 仅测试用",
-                    "default": True,
-                },
             },
             "required": ["proposal_id"],
         },

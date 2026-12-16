@@ -286,7 +286,6 @@ def install_proposal(args: Dict[str, Any]) -> Dict[str, Any]:
     入参:
       proposal_id: 必填, 跟 propose_skill 返回的对应
       skills_root: 选填, 落档根目录 (默认 ~/.catfish/skills)
-      sync_to_hermes: 选填, 默认 True, 直接 sync 到 ~/.hermes/skills/
 
     流程:
       1. 读 ~/.catfish/skill_proposals.jsonl 找 proposal_id 的 'proposed' event
@@ -294,7 +293,7 @@ def install_proposal(args: Dict[str, Any]) -> Dict[str, Any]:
          intent_summary 等字段都从 jsonl 读)
       3. skill_format.render_skill_md / render_script_py 生成文件
       4. 写 ~/.catfish/skills/<namespace>/<skill_name>/
-      5. sync_to_hermes → ~/.hermes/skills/<skill_name>/ (自动可用)
+      5. 不复制到 ~/.hermes/skills/ —— hermes 通过 external_dirs 直接用 ~/.catfish/skills 这份
       6. append 一条 'installed' event 到 jsonl (audit trail)
 
     返:
@@ -390,31 +389,10 @@ def install_proposal(args: Dict[str, Any]) -> Dict[str, Any]:
     except OSError:
         pass  # audit meta 失败不阻塞
 
-    # 5. sync 到 hermes
+    # 5. 不再复制到 ~/.hermes/skills/ (12/16): ~/.catfish/skills 早就在 hermes 的 skills.external_dirs 里
+    #    (bootstrap 启动时注册), 再复制一份就是两份同名技能 —— hermes 本地那份优先, 小鲶 / 后台复盘的改动
+    #    都写进那份, 技能页、分享看到的 ~/.catfish 这份越来越旧 (真机 3 个技能都这样)。
     hermes_dir = None
-    sync = bool(args.get("sync_to_hermes", True))
-    if sync:
-        try:
-            from . import skill_sync  # noqa: PLC0415
-            hermes_dir = str(skill_sync.sync_to_hermes(skill_dir, slug=skill_name))
-        except Exception as e:  # noqa: BLE001
-            # fail-silent: 同步挂不阻塞装机, 员工本机 ~/.catfish/skills/ 仍有
-            logger.warning(
-                "install_proposal sync_to_hermes 失败 (跳过): %s", e,
-            )
-            return {
-                "ok": True,
-                "skill_dir": str(skill_dir),
-                "hermes_dir": None,
-                "skill_name": skill_name,
-                "namespace": namespace,
-                "sync_error": str(e),
-                "summary": (
-                    f"SKILL.md + script.py 已落 {skill_dir}, "
-                    f"但 sync 到 ~/.hermes/skills/ 失败 ({e}). "
-                    f"hermes 看不到这个 skill, 需要手动 cp 或修 sync 后重跑."
-                ),
-            }
 
     # 6. append 'installed' event 到 jsonl
     try:
