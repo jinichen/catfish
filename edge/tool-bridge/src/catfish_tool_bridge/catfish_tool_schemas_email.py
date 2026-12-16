@@ -251,7 +251,7 @@ EMAIL_TOOLS: List[Dict[str, Any]] = [
                 },
                 "remove_attachments": {
                     "type": "array", "items": {"type": "string"},
-                    "description": "改草稿时去掉的原附件文件名",
+                    "description": "改草稿或转发时去掉的原附件文件名",
                 },
             },
             "required": ["to", "subject", "body"],

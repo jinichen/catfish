@@ -342,3 +342,22 @@ def test_去掉附件参数_类型不对(fake_cli_with_draft):
     r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "s", "body": "b", "replaces": "d1",
                                      "remove_attachments": {"x": 1}})
     assert r["ok"] is False and "remove_attachments" in r["error"]
+
+
+def test_转发时去掉原附件_传给CLI(fake_cli):
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "转发: 结算单", "body": "请看",
+                                     "forward_of": "apple_mail|Work|7",
+                                     "remove_attachments": ["结算单-第二批.xlsx"]})
+    assert r["ok"] is True and "去掉了 结算单-第二批.xlsx" in r["summary"]
+    argv = _recorded(fake_cli)["argv"]
+    assert argv[argv.index("--forward") + 1] == "apple_mail|Work|7"
+    assert argv[argv.index("--drop-forward-attachment") + 1] == "结算单-第二批.xlsx"
+    assert "--keep-attachment" not in argv
+
+
+def test_转发时去掉原附件_原邮件id填在in_reply_to也认(fake_cli):
+    r = edc.tool_email_create_draft({"to": "a@x.com", "subject": "Fwd: 结算单", "body": "请看",
+                                     "in_reply_to": "apple_mail|Work|7", "remove_attachments": ["a.xlsx"]})
+    assert r["ok"] is True
+    argv = _recorded(fake_cli)["argv"]
+    assert "--in-reply-to" not in argv and argv[argv.index("--drop-forward-attachment") + 1] == "a.xlsx"

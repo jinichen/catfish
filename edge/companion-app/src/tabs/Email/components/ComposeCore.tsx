@@ -160,9 +160,10 @@ export default function ComposeCore({
   const [composeCc, setComposeCc] = useState(initialCc);
   const [composeSubject, setComposeSubject] = useState(initialSubject);
   const [composeBody, setComposeBody] = useState(initialBody);
-  // 10/29: 附件 —— 新加的本地文件 + 改草稿时保留的旧附件 (只有改草稿才有)
+  // 10/29: 附件 —— 新加的本地文件 + 改草稿时保留的旧附件; 12/16 转发时原邮件的附件也列成「原有」, 可以点 × 不带
   const [addedAttachments, setAddedAttachments] = useState<PickedAttachment[]>(initialAttachments);
-  const [keptAttachments, setKeptAttachments] = useState<KeptAttachment[]>(replacesDraftId ? existingAttachments : []);
+  const [keptAttachments, setKeptAttachments] = useState<KeptAttachment[]>(
+    replacesDraftId ? existingAttachments : forwardOf?.attachments ?? []);
   // 11/12: 上限员工在「邮件 → 设置」里改, 存草稿时也传给 CLI
   const attachLimitMb = useAttachLimitMb();
   // 12/09: 文件直接拖进写信区当附件 (跟「添加附件」选的合在一起去重)
@@ -175,6 +176,7 @@ export default function ComposeCore({
     keepAttachments: replacesDraftId ? keptAttachments.map((a) => a.filename) : [],
     maxAttachMb: attachLimitMb,
     forward: forwardOf?.id || undefined,
+    dropForwardAttachments: forwardOf?.attachments.filter((a) => !keptAttachments.some((k) => k.filename === a.filename)).map((a) => a.filename),
   };
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
@@ -671,9 +673,7 @@ export default function ComposeCore({
       {forwardOf && (
         <div style={{ fontSize: 12, color: "var(--catfish-text-muted)", lineHeight: 1.6 }} aria-label="转发说明">
           原邮件的正文 (发件人、时间、原排版) 会接在你写的附言后面一起转发
-          {forwardOf.attachments.length > 0
-            ? `, 原来的 ${forwardOf.attachments.length} 个附件也一起带上: ${forwardOf.attachments.map((a) => a.filename).join("、")}`
-            : "。"}
+          {forwardOf.attachments.length > 0 ? "; 原来的附件列在下面「原有」, 不想带的点 × 去掉。" : "。"}
         </div>
       )}
       <ComposeAttachments

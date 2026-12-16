@@ -212,3 +212,35 @@ def test_cli_forward_on_imap_takes_the_html_path(tmp_path):
     src = _ImapLike(tmp_path)
     assert _run(src, _args(forward="imap|INBOX|1|7")) == 0
     assert src.drafts[0]["html"] and "<b>加粗</b>" in src.drafts[0]["html"]
+
+
+# ── 12/16 转发时去掉原附件 (员工: 转发的原附件删不掉) ──
+
+def test_forward_can_drop_an_original_attachment(tmp_path):
+    src = _Source(tmp_path)
+    assert _run(src, _args(drop_forward_attachment=["议程.pdf"])) == 0
+    (d,) = src.drafts
+    assert d["attachments"] == []
+    assert "例会改到周三上午九点。" in d["body"]  # 原文照样带上
+
+
+def test_forward_html_path_can_drop_an_original_attachment(tmp_path):
+    src = _HtmlSource(tmp_path)
+    src.read_message = lambda _id: _Source(tmp_path).read_message("imap|INBOX|1|7")  # type: ignore[method-assign]
+    assert _run(src, _args(forward="apple_mail|Work|7", drop_forward_attachment=["议程.pdf"])) == 0
+    (d,) = src.drafts
+    assert d["attachments"] == [] and "<b>加粗</b>" in d["html"]
+
+
+def test_forward_drop_of_unknown_name_refuses_and_lists_names(tmp_path, capsys):
+    src = _Source(tmp_path)
+    assert _run(src, _args(drop_forward_attachment=["不存在.xlsx"])) == 1
+    assert src.drafts == []
+    err = capsys.readouterr().err
+    assert "不存在.xlsx" in err and "议程.pdf" in err
+
+
+def test_drop_forward_attachment_needs_forward(tmp_path, capsys):
+    src = _Source(tmp_path)
+    assert _run(src, _args(forward=None, drop_forward_attachment=["议程.pdf"])) == 1
+    assert src.drafts == []

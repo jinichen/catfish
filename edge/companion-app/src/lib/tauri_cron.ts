@@ -115,6 +115,8 @@ export interface CreateDraftArgs {
   maxAttachMb?: number;
   /** 11/18: 转发 —— 原邮件 id; 后台把原文接在正文 (附言) 后面、原附件一并带上 */
   forward?: string;
+  /** 12/16: 转发时员工去掉的原附件 (文件名) */
+  dropForwardAttachments?: string[];
 }
 /** 10/29: 写邮件「添加附件」选中的文件 */
 export interface PickedAttachment {
@@ -141,6 +143,7 @@ export const emailCreateDraft = (args: CreateDraftArgs) =>
     keepAttachments: args.keepAttachments ?? null,
     maxAttachMb: args.maxAttachMb ?? null,
     forward: args.forward ?? null,
+    dropForwardAttachments: args.dropForwardAttachments ?? null,
   });
 /** id → "急" | "中" | "低" map, scheduler 后台评级缓存. */
 /** 9/27: 邮件 id 改名表 {旧 id: 新 id} (IMAP id 里的 UIDVALIDITY 从 0 改成真值)。 */

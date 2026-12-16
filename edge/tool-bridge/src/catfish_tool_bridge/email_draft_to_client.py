@@ -143,7 +143,7 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
         account (str, 可选): 从哪个账号起草
         replaces (str, 可选): 改已有草稿时传旧草稿 id, 存好新的后旧的去掉
         attachments (list[str], 可选): 附件的本地路径 (11/5; 只认主目录下、不在隐藏目录里的普通文件, 合计 20MB)
-        remove_attachments (list[str], 可选): 改草稿时要去掉的原附件文件名 (12/16)。
+        remove_attachments (list[str], 可选): 改草稿 / 转发时要去掉的原附件文件名 (12/16)。
             改草稿时原附件默认全部带过去 (以前不带, 小鲶一改附件就没了), 只有这里列出的不带。
 
     Returns:
@@ -164,8 +164,14 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
         remove = check_remove_names(args.get("remove_attachments"))
     except ValueError as e:
         return {"ok": False, "error": str(e)}
-    if remove and not replaces:
-        return {"ok": False, "error": "remove_attachments 只在改已有草稿 (传 replaces) 时用"}
+    in_reply_to = str(args.get("in_reply_to") or "").strip()
+    forward_of = str(args.get("forward_of") or "").strip()
+    # 11/4 真机: 小鲶转发时把原邮件 id 填进了 in_reply_to (当回复串线程), 没填 forward_of,
+    # 草稿里只有「原文见下方」。主题是转发 (转发: / Fwd: / FW:) 就按转发办 —— 转发本来也不串线程。
+    if not forward_of and in_reply_to and _is_forward_subject(subject):
+        forward_of, in_reply_to = in_reply_to, ""
+    if remove and not (replaces or forward_of):
+        return {"ok": False, "error": "remove_attachments 只在改已有草稿 (传 replaces) 或转发 (传 forward_of) 时用"}
 
     bin_path = _find_catfish_email()
     if not bin_path:
@@ -206,16 +212,13 @@ def tool_email_create_draft(args: dict[str, Any]) -> dict[str, Any]:
         cc = str(args.get("cc") or "").strip()
         if cc:
             cmd += ["--cc", cc]
-        in_reply_to = str(args.get("in_reply_to") or "").strip()
-        forward_of = str(args.get("forward_of") or "").strip()
-        # 11/4 真机: 小鲶转发时把原邮件 id 填进了 in_reply_to (当回复串线程), 没填 forward_of,
-        # 草稿里只有「原文见下方」。主题是转发 (转发: / Fwd: / FW:) 就按转发办 —— 转发本来也不串线程。
-        if not forward_of and in_reply_to and _is_forward_subject(subject):
-            forward_of, in_reply_to = in_reply_to, ""
         if in_reply_to:
             cmd += ["--in-reply-to", in_reply_to]
         if forward_of:
             cmd += ["--forward", forward_of]
+            # 12/16: 转发时员工不要的原附件 (名字不对 CLI 不建草稿, 报出原邮件有哪些)
+            for name in ([] if replaces else remove):
+                cmd += ["--drop-forward-attachment", name]
         account = str(args.get("account") or "").strip()
         if account:
             cmd += ["--account", account]

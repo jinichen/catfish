@@ -63,7 +63,8 @@ describe("转发", () => {
     await act(async () => { fireEvent.click(screen.getByText("转发")); });
     expect((screen.getByLabelText("收件人") as HTMLInputElement).value).toBe("");
     expect((screen.getByDisplayValue("转发: 关于补充医疗保险理赔的通知") as HTMLInputElement)).toBeTruthy();
-    expect(screen.getByLabelText("转发说明").textContent).toContain("理赔指引.pdf");
+    expect(screen.getByLabelText("转发说明").textContent).toContain("不想带的点 × 去掉");
+    expect(screen.getByLabelText("移除附件 理赔指引.pdf")).toBeTruthy();   // 原附件列成「原有」
     expect(screen.queryByText(/让小鲶.*拟稿|帮我拟稿/)).toBeNull();       // 转发不出「按回复拟稿」
     fireEvent.change(screen.getByLabelText("收件人"), { target: { value: "zhang@example.com" } });
     fireEvent.change(screen.getByPlaceholderText(/附言/), { target: { value: "张工, 请看附件" } });
@@ -74,6 +75,24 @@ describe("转发", () => {
     expect(args.body).toBe("张工, 请看附件");
     expect(args.subject).toBe("转发: 关于补充医疗保险理赔的通知");
     expect(args.account).toBe("ExampleGroup");
+    expect(args.dropForwardAttachments).toEqual([]);
+  });
+
+  it("12/16 转发时点 × 去掉原附件: 存草稿带 dropForwardAttachments, 还能再加", async () => {
+    api.create.mockResolvedValue(JSON.stringify({ draft_id: "d3" }));
+    await act(async () => {
+      render(<DetailPane msg={msg as never} list={[]} onAskCatfish={() => {}} onDeleted={() => {}} />);
+    });
+    await act(async () => { fireEvent.click(screen.getByText("转发")); });
+    fireEvent.click(screen.getByLabelText("移除附件 理赔指引.pdf"));
+    expect(screen.queryByLabelText("移除附件 理赔指引.pdf")).toBeNull();
+    expect(screen.getByText("添加附件")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("收件人"), { target: { value: "zhang@example.com" } });
+    await act(async () => { fireEvent.click(screen.getByText("仅保存草稿")); });
+    const args = api.create.mock.calls[0][0];
+    expect(args.forward).toBe(msg.id);
+    expect(args.dropForwardAttachments).toEqual(["理赔指引.pdf"]);
+    expect(args.keepAttachments).toEqual([]);
   });
 
   it("点「回复」照旧: 带原发件人、Re: 主题、引用原文、in-reply-to, 不带 forward", async () => {

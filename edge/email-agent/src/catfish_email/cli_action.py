@@ -132,9 +132,13 @@ def _cmd_draft(adapters: list[EmailAdapter], args) -> int:
     attachments = _draft_attachments(target, args, replaces)
     if attachments is None:
         return 1
+    if getattr(args, "drop_forward_attachment", None) and not forward_id:
+        _err("--drop-forward-attachment 只在转发 (--forward) 时用")
+        return 1
     if forward_id:
         wants_html = "html_body" in inspect.signature(target.create_draft).parameters
-        fwd = _forward_parts(adapters, forward_id, note=body, want_html=wants_html)
+        fwd = _forward_parts(adapters, forward_id, note=body, want_html=wants_html,
+                             drop=getattr(args, "drop_forward_attachment", None) or [])
         if fwd is None:
             return 1
         text_block, fwd_paths, fwd_html = fwd
@@ -207,9 +211,10 @@ def max_attach_bytes(args) -> int:
 
 
 def _forward_parts(adapters: list[EmailAdapter], msg_id: str, *, note: str = "",
-                   want_html: bool = False) -> tuple[str, list[str], str | None] | None:
+                   want_html: bool = False, drop: list[str] | tuple[str, ...] = ()) -> tuple[str, list[str], str | None] | None:
     """11/4: 转发 = 原邮件头 + 原文 + 原附件。取不全就不建草稿 (半截转发比没有更糟)。出错已 _err。
 
+    drop: 12/16 员工转发时去掉的原附件 (文件名); 原邮件里没有这个名字就不建草稿, 说清楚有哪些。
     返回 (纯文字转发段, 附件路径, 整份 HTML 或 None)。草稿那边认 HTML、来源能给原邮件完整内容
     (邮件 App) 时出 HTML —— 原排版、表格、内嵌图片都保留 (forward_mime.py); 否则纯文字。
     """
@@ -234,6 +239,9 @@ def _forward_parts(adapters: list[EmailAdapter], msg_id: str, *, note: str = "",
         except (EmailAdapterError, ValueError) as e:
             _err(f"转发: 原邮件的完整内容取不出来, 没有建草稿: {e}")
             return None
+        if not _drop_names_ok(drop, [n for n, _ in files]):
+            return None
+        files = [(n, d) for n, d in files if n not in drop]
         folder = tempfile.mkdtemp(prefix="catfish-forward-")
         paths = []
         for i, (name, data) in enumerate(files):
@@ -250,14 +258,26 @@ def _forward_parts(adapters: list[EmailAdapter], msg_id: str, *, note: str = "",
     if m.cc:
         lines.append(f"抄送: {', '.join(m.cc)}")
     lines += [f"主题: {m.subject}", "", text]
+    if not _drop_names_ok(drop, [a.filename for a in m.attachments or ()]):
+        return None
     paths: list[str] = []
     for att in m.attachments or ():
+        if att.filename in drop:
+            continue
         try:
             paths.append(str(source.export_attachment(msg_id, att.filename)))
         except (EmailAdapterError, ValueError, OSError) as e:
             _err(f"转发: 原邮件的附件「{att.filename}」取不出来, 没有建草稿 (以免转发少了附件): {e}")
             return None
     return "\n".join(lines), paths, None
+
+
+def _drop_names_ok(drop, names: list[str]) -> bool:
+    missing = [d for d in dict.fromkeys(drop) if d not in names]
+    if missing:
+        _err(f"转发: 原邮件里没有这些附件: {'、'.join(missing)}。原邮件的附件: {'、'.join(names) or '没有'}")
+        return False
+    return True
 
 
 def _draft_attachments(target: EmailAdapter, args, replaces: str | None) -> list[str] | None:
