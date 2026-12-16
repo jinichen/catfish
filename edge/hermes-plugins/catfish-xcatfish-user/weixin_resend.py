@@ -36,6 +36,7 @@ hermes 认定这种失败「重试没用」, 不重试也不进它的重投队�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -317,8 +318,33 @@ def _candidates(data: dict, jobs: list, now: float) -> list[tuple[str, dict, Opt
 
 def _weixin_chat_ids(job: dict) -> set[str]:
     from cron.scheduler_delivery import _resolve_delivery_targets  # noqa: PLC0415
-    return {str(t.get("chat_id")) for t in _resolve_delivery_targets(job)
-            if str(t.get("platform") or "").lower() == "weixin" and not t.get("thread_id")}
+    # 12/16 真机: 网关同时跑专家身份时 (multiplexing), 解析目标要读 WEIXIN_HOME_CHANNEL, 不在本身份的
+    # secret scope 里会抛 UnscopedSecretError, 补发整条跳过。跟 hermes 定时任务投递一样先装上本身份的 scope。
+    with _own_secret_scope():
+        return {str(t.get("chat_id")) for t in _resolve_delivery_targets(job)
+                if str(t.get("platform") or "").lower() == "weixin" and not t.get("thread_id")}
+
+
+@contextlib.contextmanager
+def _own_secret_scope():
+    try:
+        from agent.secret_scope import current_secret_scope, reset_secret_scope, set_secret_scope  # noqa: PLC0415
+        from hermes_cli.env_loader import hydrate_profile_secret_sources  # noqa: PLC0415
+        from hermes_constants import get_hermes_home  # noqa: PLC0415
+        from tui_gateway.launch_profile_policy import owner_secret_scope  # noqa: PLC0415
+    except ImportError:  # 老版本 hermes 没有按身份分的 secret, 直接读环境变量
+        yield
+        return
+    if current_secret_scope() is not None:
+        yield
+        return
+    home = Path(get_hermes_home())
+    hydrate_profile_secret_sources(home)
+    token = set_secret_scope(owner_secret_scope(home), profile_home=str(home))
+    try:
+        yield
+    finally:
+        reset_secret_scope(token)
 
 
 def _banner(entry: dict) -> str:

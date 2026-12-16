@@ -196,6 +196,26 @@ def main() -> None:
     report("gateway.mirror.mirror_to_session 还是这组参数", all(k in params for k in ("source_label", "role"))
            and list(params)[:3] == ["platform", "chat_id", "message_text"], str(list(params)))
 
+    # 12/16 真机: 网关同时跑专家身份 (multiplexing) 时, 「deliver=weixin」走主页频道要读 WEIXIN_HOME_CHANNEL,
+    # 不在本身份的 secret scope 里会抛 UnscopedSecretError, 补发整条跳过
+    try:
+        from agent.secret_scope import reset_multiplex_context, set_multiplex_context
+    except ImportError:
+        set_multiplex_context = None
+    if set_multiplex_context is not None:
+        env = Path(os.environ["HERMES_HOME"]) / ".env"
+        env.write_text(env.read_text(encoding="utf-8") if env.exists() else "", encoding="utf-8")
+        with env.open("a", encoding="utf-8") as f:
+            f.write(f"\nWEIXIN_HOME_CHANNEL={CHAT}\n")
+        tok = set_multiplex_context(True)
+        try:
+            ids = wr._weixin_chat_ids({"id": "mx", "name": "多身份", "deliver": "weixin"})
+            report("多身份网关下解析主页频道不报错, 认得出微信会话", ids == {CHAT}, str(ids))
+        except Exception as e:  # noqa: BLE001
+            report("多身份网关下解析主页频道不报错, 认得出微信会话", False, repr(e)[:300])
+        finally:
+            reset_multiplex_context(tok)
+
     # 钩子名在 hermes 的合法清单里, 并且 hermes 会 await async 回调
     from hermes_cli.plugins import VALID_HOOKS
     report("pre_gateway_dispatch 是 hermes 认的钩子", "pre_gateway_dispatch" in VALID_HOOKS)
