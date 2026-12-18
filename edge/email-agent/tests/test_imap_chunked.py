@@ -38,7 +38,7 @@ class BigServer(CutsBigFetches, FakeIMAP):
 
 def _adapter(fake, monkeypatch):
     monkeypatch.setattr(imap_chunked, "CHUNK", 1024)
-    monkeypatch.setattr("catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL", lambda h, p, timeout=None: fake)
+    monkeypatch.setattr("catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL", lambda h, p, timeout=None, ssl_context=None: fake)
     return ImapAdapter(ImapConfig(host="imap.example.cn", user="me@example.cn", password="s3cret"))
 
 

@@ -34,7 +34,7 @@ def adapter(monkeypatch):
     fake = FakeIMAP()
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     a = ImapAdapter(ImapConfig(host="imap.example.cn", user="me@example.cn", password="s3cret"))
     a._fake = fake
@@ -103,7 +103,7 @@ def stateful(monkeypatch, tmp_path):
     fake = PurgingIMAP()
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     a = ImapAdapter(ImapConfig(host="imap.example.cn", user="me@example.cn", password="s3cret"))
     a._fake = fake

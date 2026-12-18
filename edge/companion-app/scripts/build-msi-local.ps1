@@ -103,7 +103,7 @@ if ($LASTEXITCODE -ne 0) { throw 'email wheel source verification failed' }
 # 同一个离线归档，安装器用 uv --no-index 一次装完，现场不会偷偷访问 PyPI。
 # (10/14: 邮件环境用 hermes venv 的解释器建, hermes v0.22 起是 3.14)
 python -m pip download --only-binary=:all: --dest $emailStage `
-    --python-version 3.14 --platform win_amd64 --implementation cp --abi cp314 pywin32
+    --python-version 3.14 --platform win_amd64 --implementation cp --abi cp314 pywin32 'truststore>=0.10'
 if ($LASTEXITCODE -ne 0) { throw 'pywin32 wheel download failed' }
 $emailWheels = @(Get-ChildItem $emailStage -Filter '*.whl')
 if (-not ($emailWheels | Where-Object { $_.Name -like 'catfish_email-*.whl' })) {
@@ -111,6 +111,9 @@ if (-not ($emailWheels | Where-Object { $_.Name -like 'catfish_email-*.whl' })) 
 }
 if (-not ($emailWheels | Where-Object { $_.Name -like 'pywin32-*.whl' })) {
     throw 'catfish-email archive missing pywin32 wheel'
+}
+if (-not ($emailWheels | Where-Object { $_.Name -like 'truststore-*.whl' })) {
+    throw 'catfish-email archive missing truststore wheel'
 }
 $skillDest = Join-Path $emailStage 'hermes-skill'
 New-Item -ItemType Directory -Force -Path $skillDest | Out-Null

@@ -16,6 +16,8 @@ dependencies = [
 [project.optional-dependencies]
 windows = [
     "pywin32 >= 306; sys_platform == 'win32'",
+    # 用系统证书校验 (缺的根证书 Windows 会自动补), 见 catfish_email/tls.py
+    "truststore >= 0.10; sys_platform == 'win32'",
 ]
 dev = [
     "pytest >= 7",

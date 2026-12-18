@@ -146,7 +146,7 @@ jobs:
           # Outlook COM 适配器需要 pywin32；一起放入 Windows 离线归档。
           # 10/14: 邮件环境用 hermes venv 的解释器建 (install-catfish-email.ps1), hermes v0.22 起是 3.14。
           python -m pip download --only-binary=:all: --dest $emailStage `
-              --python-version 3.14 --platform win_amd64 --implementation cp --abi cp314 pywin32
+              --python-version 3.14 --platform win_amd64 --implementation cp --abi cp314 pywin32 'truststore>=0.10'
           if ($LASTEXITCODE -ne 0) { throw 'pywin32 wheel 下载失败' }
           $wheels = @(Get-ChildItem $emailStage -Filter '*.whl')
           if (-not ($wheels | Where-Object { $_.Name -like 'catfish_email-*.whl' })) {
@@ -154,6 +154,9 @@ jobs:
           }
           if (-not ($wheels | Where-Object { $_.Name -like 'pywin32-*.whl' })) {
               throw 'email archive 缺少 pywin32 wheel'
+          }
+          if (-not ($wheels | Where-Object { $_.Name -like 'truststore-*.whl' })) {
+              throw 'email archive 缺少 truststore wheel'
           }
           $skillDest = Join-Path $emailStage 'hermes-skill'
           New-Item -ItemType Directory -Force -Path $skillDest | Out-Null

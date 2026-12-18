@@ -59,6 +59,7 @@ from typing import Sequence
 from urllib.parse import quote, unquote
 
 from .. import rfc822_util as rfc822
+from ..tls import client_context, describe_error
 # 9/18 拆分: 文件夹名的编解码和角色识别跟 IMAP 协议无关, 单独一个文件
 from .imap_chunked import newest_uids  # noqa: F401 — 也从这里导出
 from .imap_folders import (  # noqa: F401  utf7_encode 是给外部用的
@@ -185,14 +186,12 @@ class ImapAdapter(EmailAdapter):
             return self._conn
         assert self.config is not None
         try:
-            conn = imaplib.IMAP4_SSL(
-                self.config.host, self.config.port, timeout=TIMEOUT_SECONDS
-            )
+            conn = imaplib.IMAP4_SSL(self.config.host, self.config.port,
+                                     timeout=TIMEOUT_SECONDS, ssl_context=client_context())
         except OSError as error:
             # 只带主机名和错误类型 —— 不带凭据
             raise ClientNotRunningError(
-                f"连不上 IMAP 服务器 {self.config.host}:{self.config.port}: "
-                f"{type(error).__name__}"
+                f"连不上 IMAP 服务器 {self.config.host}:{self.config.port}: {describe_error(error)}"
             ) from error
         try:
             conn.login(self.config.user, self.config.password)

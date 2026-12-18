@@ -29,8 +29,9 @@ from __future__ import annotations
 
 import logging
 import smtplib
-import ssl
 from typing import TYPE_CHECKING, Sequence
+
+from .tls import client_context, describe_error
 
 if TYPE_CHECKING:  # 只为类型, 避免循环导入
     from .adapters.imap_mail import ImapConfig
@@ -110,7 +111,7 @@ def send(
                 if transport is not None
                 else smtplib.SMTP_SSL(
                     host, port, timeout=TIMEOUT_SECONDS,
-                    context=ssl.create_default_context(),
+                    context=client_context(),
                 )
             )
         else:
@@ -128,7 +129,7 @@ def send(
                     f"{host}:{port} 不支持 STARTTLS, 拒绝用明文发送。"
                     f"请改用 {PORT_SSL} 端口 (隐式 TLS)。"
                 )
-            client.starttls(context=ssl.create_default_context())
+            client.starttls(context=client_context())
             client.ehlo()
 
         client.login(config.user, config.password)
@@ -143,7 +144,7 @@ def send(
         ) from None
     except (smtplib.SMTPException, OSError) as error:
         raise SmtpError(
-            f"发送失败 {host}:{port}: {type(error).__name__}"
+            f"发送失败 {host}:{port}: {describe_error(error)}"
         ) from error
     finally:
         if client is not None:

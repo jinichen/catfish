@@ -81,7 +81,7 @@ try {
     }
     $EmailExe = Join-Path $EmailVenv 'Scripts\catfish-email.exe'
     Invoke-Native 'isolated email imports' {
-        & $EmailPython -c "import catfish_email.discovery, win32api, pythoncom"
+        & $EmailPython -c "import catfish_email.discovery, win32api, pythoncom, truststore"
     }
     Invoke-Native 'catfish-email self-check' { & $EmailExe discover --help }
 

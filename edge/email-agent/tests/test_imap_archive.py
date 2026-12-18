@@ -44,7 +44,7 @@ def home(tmp_path, monkeypatch):
 def make(fake, monkeypatch) -> ImapSyncAdapter:
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     return ImapSyncAdapter(
         ImapConfig(host="imap.example.cn", user="me@example.cn", password="s3cret")

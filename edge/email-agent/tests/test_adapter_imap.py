@@ -281,7 +281,7 @@ def adapter(monkeypatch):
     fake = FakeIMAP()
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     a = ImapAdapter(ImapConfig(host="imap.example.cn", user="me@example.cn", password="s3cret"))
     a._fake = fake  # 测试自己留的把手
@@ -377,7 +377,7 @@ def test_empty_flags_means_unread(monkeypatch):
     fake = FakeIMAP(messages={"INBOX": [(b"8416", b"", _raw("未读的"))]})
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     a = ImapAdapter(ImapConfig(host="h", user="u", password="p"))
     msgs = a.list_messages(ListFilter(folder="Inbox", limit=5))
@@ -390,7 +390,7 @@ def test_sequence_number_prefix_is_not_mistaken_for_uid(monkeypatch):
     fake = FakeIMAP(messages={"INBOX": [(b"8416", b"", _raw())]})
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     a = ImapAdapter(ImapConfig(host="h", user="u", password="p"))
     assert a.list_messages(ListFilter(folder="Inbox", limit=5))[0].id.endswith("|8416")
@@ -427,7 +427,7 @@ def test_password_never_appears_in_login_failure(monkeypatch, caplog):
     fake = FakeIMAP(login_ok=False)
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     a = ImapAdapter(ImapConfig(host="h", user="me@example.cn", password="TOPSECRET"))
     with caplog.at_level(logging.DEBUG):
@@ -495,7 +495,7 @@ def test_one_broken_message_does_not_empty_the_inbox(monkeypatch, caplog):
     })
     monkeypatch.setattr(
         "catfish_email.adapters.imap_mail.imaplib.IMAP4_SSL",
-        lambda host, port, timeout=None: fake,
+        lambda host, port, timeout=None, ssl_context=None: fake,
     )
     a = ImapAdapter(ImapConfig(host="h", user="u", password="p"))
     msgs = a.list_messages(ListFilter(folder="Inbox", limit=10))

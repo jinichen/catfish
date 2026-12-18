@@ -38,7 +38,7 @@ class DroppingIMAP(FakeIMAP):
 def _adapter(fake, monkeypatch):
     connects = []
 
-    def factory(host, port, timeout=None):
+    def factory(host, port, timeout=None, ssl_context=None):
         connects.append(1)
         return fake
 
