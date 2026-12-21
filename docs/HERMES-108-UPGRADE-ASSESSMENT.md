@@ -2,7 +2,7 @@
 
 > 原钉: v1.0.7 (提交 `364f6582`, Companion 1.3.35 起)。
 > 评估对象: v1.0.8 (提交 `a6a70598`; tag 是注释 tag 对象, 不要钉它), 2026-12-20 发布。
-> 结论: **能换, 但不是零改动。** 不改的话鲶鱼主插件整个加载不上 (见下面第一条)。改了 4 处, 随 Companion 1.3.36 换钉。
+> 结论: **能换, 但不是零改动。** 不改的话鲶鱼主插件整个加载不上 (见下面第一条)。改了 5 处, 随 Companion 1.3.37 换钉 (1.3.36 提交后打包时才发现第 5 条, 没出包)。
 
 ## 这个版本是什么
 
@@ -33,10 +33,15 @@
    我们包的 `WeixinAdapter.send`、`_api_get`、`save_weixin_account` 都还在; 微信补发认的
    `session not ready` 文字没变。官方 213 个测试在 v1.0.8 上 213 过 / 3 跳过。
 
+5. **离线包的构建后端** (评估时又漏查了, 0.23.2 那次一样是打包时才撞上): 上游 `pyproject [build-system]`
+   `setuptools` 84.1.0 → 84.2.1, `build_hermes_wheelhouse.py` 的 `BUILD_BACKEND` 逐字核对它, 跟着改。
+   以后评估把 `[build-system]` 列进必查项。
+
 ## 查了什么、结果
 
 | 项 | 结果 |
 |---|---|
+| 构建后端 `[build-system]` | setuptools 84.1.0 → 84.2.1 (见上第 5 条), wheel 还是 0.48.0 |
 | Python 依赖 | 一批小版本 (certifi、pydantic 2.14.4、packaging、Markdown、tzdata、browser-harness 0.1.16 等) 和可选组件版本; 值得一提的是 `nemo-relay` 0.11 → 1.0 (只在 macOS arm64 装, 说明写明没有网络上报) |
 | 配置 | 版本 59 → 60。新增 `agent.offline_wait_minutes` (见上)、`compression.context_hard_ceiling_seconds` (默认 0 = 关); v60 迁移把 `lsp.enabled` 改成关、`lsp.install_strategy` 改成 manual —— 鲶鱼不配 LSP, 无影响 |
 | 鲶鱼引用的 Hermes 模块 / 符号 (295 个) | 两版解析一样 (264 在, 31 个旧版退路两版都不在) |
