@@ -3,7 +3,7 @@
 Hermes 官方微信插件, 原样拷贝, **不要改**。
 
 - 仓库: https://github.com/NousResearch/hermes-official-plugins (子目录 `weixin/`)
-- 版本: 2.0.2, commit `53b5b5b543e65c27c110bb985a7b36117d85274e` (hermes v1.0.1–v1.0.3 `plugin-catalog/weixin.yaml` 钉的那一版; 之前是 v0.23.6–v1.0.0 的 2.0.0 `d491bd91`)
+- 版本: 2.0.3, commit `29d4315d151fed9cd4c8c4e196f3dc5007ad4167` (hermes v1.0.8 `plugin-catalog/weixin.yaml` 钉的那一版; 之前是 v1.0.1–v1.0.7 的 2.0.2 `53b5b5b5`, 更早是 v0.23.6–v1.0.0 的 2.0.0 `d491bd91`)
 - 许可: MIT (见 LICENSE)
 
 为什么放这里: hermes v0.23.6 起微信搬出核心, 老用户靠「启动时从 GitHub 装」迁移; 鲶鱼的规定配置关了现场安装

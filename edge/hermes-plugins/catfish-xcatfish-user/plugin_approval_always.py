@@ -106,6 +106,10 @@ def _record(choice: str, code: str, description: str) -> None:
 
 def wrap_execute_code_guard(orig, finder, approval):
     def patched(code, env_type, has_host_access=False, *args, **kwargs):
+        # hermes v1.0.8 起 browser_exec 也走这道闸 (tool="browser_exec", 自己的批准键), code 还可能是
+        # 「要问人时才调用」的函数。始终允许只认 execute_code 的字符串脚本, 其它原样交给 hermes。
+        if kwargs.get("tool", "execute_code") != "execute_code" or not isinstance(code, str):
+            return orig(code, env_type, has_host_access, *args, **kwargs)
         try:
             reasons = finder(code or "")
         except Exception as e:  # noqa: BLE001 — 查不了就当破坏, 问人

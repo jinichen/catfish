@@ -317,7 +317,12 @@ def _check_attr_in_file(file_path: str | None, attr: str) -> bool:
         with open(file_path, "r", encoding="utf-8") as f:
             src = f.read()
         pattern = rf"^\s*(?:def|async def|class)\s+{re.escape(attr)}\b|^{re.escape(attr)}\s*[:=]"
-        return bool(re.search(pattern, src, re.MULTILINE))
+        if re.search(pattern, src, re.MULTILINE):
+            return True
+        # hermes v1.0.8: 常量挪到别的模块, 原模块 `from X import (NAME, ...)` 再导出 (运行时名字照样在)
+        import ast
+        return any(isinstance(n, ast.ImportFrom) and any((a.asname or a.name) == attr for a in n.names)
+                   for n in ast.parse(src).body)
     except Exception:
         return False
 

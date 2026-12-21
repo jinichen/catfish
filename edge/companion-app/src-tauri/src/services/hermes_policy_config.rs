@@ -26,6 +26,7 @@
 //! | `plugins.load_timeout_seconds` | 10 秒 | 90 (没配才补) | 11/02: 8G 内存的 Windows 上小鲶插件装载要十几秒, 超时后它启动时注册的 memory 工具被 hermes 忽略 —— 重启后第一个对话的「记住」写进了 hermes 自带的记忆 |
 //! | `compression.prepare_ahead` (v1.0.3) | **true** (1.0.1 是 false) | false (没配才补) | 12/13 hermes v1.0.3: 快到压缩阈值时后台先写一份摘要备用。鲶鱼的 P61 已经在员工空闲时压, 这条再开等于多一路后台摘要调用 (没用上就白花); 也是没在离线试验台跑到的新路, 先保持 1.0.1 的行为 (docs/HERMES-103-UPGRADE-ASSESSMENT.md) |
 //! | `goals.max_turns` (v1.0.4) | **250** (1.0.3 是 20) | 20 (没配才补) | 12/15 hermes v1.0.4: `/goal` 没达成时自动续跑的轮数上限。250 轮等于让一个判不出「已完成」的目标一直烧中央模型; 保持 1.0.3 的 20, 到了自动暂停, 员工 `/goal resume` 再续 (docs/HERMES-104-UPGRADE-ASSESSMENT.md) |
+//! | `agent.offline_wait_minutes` (v1.0.8) | **360** (新加) | 0 (没配才补) | 12/21 hermes v1.0.8: 连不上模型的第一跳时, 不报错而是等网络回来 (最多 6 小时) 再接着跑。鲶鱼的第一跳是本机 127.0.0.1 的 Companion 代理, 它连不上只说明 Companion 没开 / 卡了 —— 微信消息和定时任务会干等 6 小时没有回音。0 = 保持 1.0.7 的行为 (重试几轮后报错, 员工能看到) (docs/HERMES-108-UPGRADE-ASSESSMENT.md) |
 //!
 //! 「强制」的几项每次启动都校正 (有人改回去也改回来) —— 都是安全 / 数据相关, 员工不该自己开;
 //! 「没配才补」的尊重已有值 (运维可能有意调过)。config.yaml 不存在 (hermes 没装) → 不凭空造文件。
@@ -107,6 +108,8 @@ pub const DELEGATION_MAX_ITERATIONS: u64 = MAX_TURNS;
 const HERMES_OLD_DELEGATION_MAX_ITERATIONS: u64 = 250;
 /// `/goal` 自动续跑的轮数上限 (hermes ≤1.0.3 的默认; 1.0.4 起上游默认 250)。
 pub const GOALS_MAX_TURNS: u64 = 20;
+/// 连不上模型第一跳时等网络回来的分钟数 (hermes v1.0.8 新加, 上游默认 360); 0 = 不等, 重试几轮后报错。
+pub const OFFLINE_WAIT_MINUTES: u64 = 0;
 
 fn yaml_path() -> Result<PathBuf> {
     if let Ok(home) = std::env::var("HERMES_HOME") {
@@ -274,6 +277,9 @@ fn ensure_with_home(path: &Path, version_home: &Path) -> Result<Vec<String>> {
     }
     if set_if_missing(map, &["goals", "max_turns"], YamlValue::from(GOALS_MAX_TURNS)) {
         changed.push("goals.max_turns".into());
+    }
+    if set_if_missing(map, &["agent", "offline_wait_minutes"], YamlValue::from(OFFLINE_WAIT_MINUTES)) {
+        changed.push("agent.offline_wait_minutes".into());
     }
     if set_if_different(map, &["delegation", "gateway_mode"], YamlValue::from(DELEGATION_GATEWAY_MODE)) {
         changed.push("delegation.gateway_mode".into());
@@ -562,6 +568,17 @@ mod tests {
         assert_eq!(approval_timeout_at(&cfg(&tmp, "approvals:\n  timeout: '900'\n")), 900, "写成字符串也认");
         assert_eq!(approval_timeout_at(&cfg(&tmp, "approvals:\n  timeout: abc\n")), 300);
         assert_eq!(approval_timeout_at(&cfg(&tmp, "model: [unclosed\n")), 300);
+    }
+
+    #[test]
+    fn offline_wait_defaults_to_zero_but_keeps_existing() {
+        let tmp = TempDir::new().unwrap();
+        let p = cfg(&tmp, "model: {}\n");
+        ensure_at(&p).unwrap();
+        assert_eq!(root(&p)["agent"]["offline_wait_minutes"].as_u64(), Some(0));
+        let p2 = cfg(&tmp, "agent:\n  offline_wait_minutes: 30\n");
+        ensure_at(&p2).unwrap();
+        assert_eq!(root(&p2)["agent"]["offline_wait_minutes"].as_u64(), Some(30), "运维调过的不动");
     }
 
     #[test]

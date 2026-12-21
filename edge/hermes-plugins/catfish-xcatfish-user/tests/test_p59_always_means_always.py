@@ -173,6 +173,30 @@ def test_finder_error_means_ask():
     assert not g("print(1)", "local")["approved"] and seen and seen[0]
 
 
+def test_browser_exec_is_not_covered_by_execute_code_always():
+    """hermes v1.0.8: browser_exec 也走这道闸。execute_code 点过始终允许, 不能顺带放行 browser_exec。"""
+    calls = []
+
+    def orig(code, env_type, has_host_access=False, tool="execute_code"):
+        calls.append((tool, p59._FORCE_ASK.get()))
+        return {"approved": False, "message": "asked human"}
+    g = p59.wrap_execute_code_guard(orig, dc.find_destructive, FakeApproval(always=True))
+    r = g("print(1)", "local", tool="browser_exec")
+    assert r["message"] == "asked human" and calls == [("browser_exec", None)]
+
+
+def test_lazy_code_is_not_called_by_the_wrapper():
+    """code 是函数时 (只在真要问人时才由 hermes 调用), 包装不去调它, 原样交给 hermes。"""
+    built = []
+
+    def lazy():
+        built.append(1)
+        return "import shutil\nshutil.rmtree('d')"
+    g = p59.wrap_execute_code_guard(lambda c, e, h=False, **k: {"approved": False, "message": "orig"},
+                                    dc.find_destructive, FakeApproval(always=True))
+    assert g(lazy, "local")["message"] == "orig" and built == []
+
+
 def test_is_approved_and_human_decision_wraps():
     is_ok = p59.wrap_is_approved(lambda s, k: True)
     got = {}
