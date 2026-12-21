@@ -14,6 +14,7 @@ import {
   meetingTranscribeHq,
   meetingTranscribePhase,
   meetingTranscript,
+  onHqInstallProgress,
   onTranscribeProgress,
   type AsrStatus,
   type HqStatus,
@@ -55,11 +56,17 @@ export default function MeetingDetail({
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [phase, setPhase] = useState<{ phase: string; audio?: number | null; done?: number | null; total?: number | null } | null>(null);
-  // 11/17 高精度转写组件 (Qwen3-ASR, 可选): 装了就能「高精度重新转写」, 没装点了先出下载面板
+  // 11/17 高精度转写组件 (Qwen3-ASR, 可选)。12/21 (「两种转写同时存在不合理」): 只留一个「重新转写」,
+  // 装了高精度才在点开后让选普通 / 高精度; 没装就直接普通转写, 下载入口挪到会议页左栏 (AsrHqOffer)
   const [hq, setHq] = useState<HqStatus | null>(null);
-  const [hqSetup, setHqSetup] = useState(false);
-  const loadHq = () => void meetingHqStatus().then(setHq).catch(() => setHq(null));
-  useEffect(loadHq, []);
+  const [redoChoice, setRedoChoice] = useState(false);
+  useEffect(() => {
+    const loadHq = () => void meetingHqStatus().then(setHq).catch(() => setHq(null));
+    loadHq();
+    // 左栏装好高精度组件后, 这里不用重开会议就能选
+    const un = onHqInstallProgress((p) => { if (p.done && !p.error) loadHq(); });
+    return () => void un.then((f) => f());
+  }, []);
   const [elapsed, setElapsed] = useState(0);
   const [notesTick, setNotesTick] = useState(0);   // 会后改了会中小鲶的条目 → 纪要重读
   const [error, setError] = useState<string | null>(null);
@@ -259,6 +266,9 @@ export default function MeetingDetail({
     const named = spks.filter((s) => names[String(s)]?.trim());
     const edits = transcript.segments.filter((s) => s.orig_text).length;
     const redoMins = Math.max(1, Math.round(meta.duration_secs / 8 / 60));
+    // 高精度实测: 两小时的会 Mac 约 40 分钟, Windows (没有独立显卡) 约 80 分钟
+    const hqMins = Math.max(1, Math.round(meta.duration_secs / (navigator.userAgent.includes("Windows") ? 1.5 : 3) / 60));
+    const hqReady = !!hq?.installed;
     // 11/17 (林舟「这个 UI 是不是需要优化」): 十个说话人框原来常年摊在纪要上面占四行 —— 改成可收起的一栏,
     // 没起过名字时展开, 起过就收成一行名单; 名字改完离开输入框自动存, 不用再点「保存名字」。
     const open = speakersOpen;
@@ -281,26 +291,22 @@ export default function MeetingDetail({
           {saved && <span style={{ fontSize: 12, color: "var(--status-ok)" }}><Ico as={CheckCircle} />已保存</span>}
           {/* 收起时也要看得到 (11/17 林舟「没看到重新转写的按钮」—— 原来只在展开时出) */}
           {/* 11/17 林舟「点了重新转写就直接进转写, 为什么还那么多确认」: 一点就转 —— 原转写和名字都自动备份
-              (transcript.before-*.json / speakers.before-*.json), 不会丢 */}
-          <span title={`按新的说话人分法重新转一遍, 约 ${redoMins} 分钟; 原转写${edits ? ` (含改过的 ${edits} 句)` : ""}和起过的名字自动备份`}>
-            <Btn kind="ghost" disabled={asr.transcribing} onClick={() => void transcribe()}>重新转写</Btn>
-          </span>
-          {/* 11/17 林舟选 A: 高精度 (Qwen3-ASR) 做成可选组件, 要紧的会才用 —— 句子 / 说话人照用, 名字不动 */}
-          <span title={hq?.installed
-            ? "用 Qwen3-ASR 重新识别文字 (说话人、名字不变), 说得清楚的地方更准; 比普通转写慢: 两小时的会 Mac 约 40 分钟, Windows (没有独立显卡) 约 80 分钟"
-            : "要先下载高精度转写组件 (Qwen3-ASR)"}>
+              (transcript.before-*.json / speakers.before-*.json), 不会丢。装了高精度组件才多一步选哪种 */}
+          <span title={hqReady ? "选普通还是高精度" : `按新的说话人分法重新转一遍, 约 ${redoMins} 分钟; 原转写${edits ? ` (含改过的 ${edits} 句)` : ""}和起过的名字自动备份`}>
             <Btn kind="ghost" disabled={asr.transcribing}
-                 onClick={() => (hq?.installed ? void transcribeHq() : setHqSetup((v) => !v))}>
-              高精度重新转写
-            </Btn>
+                 onClick={() => (hqReady ? setRedoChoice((v) => !v) : void transcribe())}>重新转写</Btn>
           </span>
         </div>
-        {hqSetup && !hq?.installed && (
-          hq?.base_installed === false
-            ? <ErrorLine>先装会议组件包, 高精度组件要用到它</ErrorLine>
-            : <AsrSetup kind="hq" status={{ pack_ready: hq?.pack_ready ?? null, installing: !!hq?.installing,
-                                            transcribing: asr.transcribing }}
-                        onReady={() => { setHqSetup(false); loadHq(); }} />
+        {hqReady && redoChoice && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12, color: "var(--catfish-text-muted)", alignItems: "center" }}>
+            <Btn kind="ghost" disabled={asr.transcribing} onClick={() => { setRedoChoice(false); void transcribe(); }}>
+              普通 · 约 {redoMins} 分钟 · 重新分说话人
+            </Btn>
+            <Btn kind="ghost" disabled={asr.transcribing} onClick={() => { setRedoChoice(false); void transcribeHq(); }}>
+              高精度 · 约 {hqMins} 分钟 · 只把字认得更准, 说话人和名字不变
+            </Btn>
+            <span>原转写{edits ? ` (含改过的 ${edits} 句)` : ""}和名字都会自动备份</span>
+          </div>
         )}
         {open && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 8,

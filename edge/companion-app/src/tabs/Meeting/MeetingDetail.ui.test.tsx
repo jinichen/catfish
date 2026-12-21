@@ -165,22 +165,42 @@ describe("转写中的进度 (11/17 一直显示「准备中」)", () => {
 describe("高精度重新转写 (11/17, 可选组件)", () => {
   const segs = [{ spk: 0, start: 0, end: 2, text: "我们开始吧" }];
 
-  it("组件装了: 一点就转, 走高精度那条", async () => {
+  it("12/21 组件装了: 只有一个「重新转写」, 点开选高精度才走高精度", async () => {
     api.segments = segs;
+    api.transcribe.mockClear();
+    api.transcribeHq.mockClear();
     api.hq.mockResolvedValueOnce({ installed: { version: "1.0.0", python: "p", models: "m" }, pack_ready: null, installing: false, base_installed: true });
     await mount("transcribed");
-    await act(async () => { fireEvent.click(screen.getByText("高精度重新转写")); });
+    expect(screen.queryByText("高精度重新转写")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByText("重新转写")); });
+    expect(api.transcribe).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByText(/^高精度 · 约 \d+ 分钟/)); });
     expect(api.transcribeHq).toHaveBeenCalledWith("mtg_1");
     expect(api.transcribe).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^普通 · 约/)).toBeNull();
   });
 
-  it("没装: 点了出下载面板, 不转", async () => {
+  it("12/21 组件装了: 选普通就走普通转写", async () => {
     api.segments = segs;
+    api.transcribe.mockClear();
+    api.transcribeHq.mockClear();
+    api.hq.mockResolvedValueOnce({ installed: { version: "1.0.0", python: "p", models: "m" }, pack_ready: null, installing: false, base_installed: true });
+    await mount("transcribed");
+    await act(async () => { fireEvent.click(screen.getByText("重新转写")); });
+    await act(async () => { fireEvent.click(screen.getByText(/^普通 · 约 \d+ 分钟 · 重新分说话人/)); });
+    expect(api.transcribe).toHaveBeenCalledWith("mtg_1");
+    expect(api.transcribeHq).not.toHaveBeenCalled();
+  });
+
+  it("12/21 没装: 详情里没有高精度按钮也没有下载面板, 重新转写直接转", async () => {
+    api.segments = segs;
+    api.transcribe.mockClear();
     api.transcribeHq.mockClear();
     await mount("transcribed");
-    await act(async () => { fireEvent.click(screen.getByText("高精度重新转写")); });
+    expect(screen.queryByText(/高精度/)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByText("重新转写")); });
+    expect(api.transcribe).toHaveBeenCalledWith("mtg_1");
     expect(api.transcribeHq).not.toHaveBeenCalled();
-    expect(screen.getAllByText(/高精度转写组件/).length).toBeGreaterThan(0);
   });
 
   it("进度: 精细识别按送了几段算百分比", async () => {

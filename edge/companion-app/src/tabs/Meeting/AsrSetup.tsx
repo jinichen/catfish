@@ -17,7 +17,8 @@ import {
   type ComponentProgress,
 } from "../../lib/tauri_components";
 import {
-  meetingAsrInstall, meetingHqInstall, onAsrInstallProgress, onHqInstallProgress, type AsrStatus,
+  meetingAsrInstall, meetingHqInstall, meetingHqStatus, onAsrInstallProgress, onHqInstallProgress, type AsrStatus,
+  type HqStatus,
 } from "../../lib/tauri_meeting";
 import CentralComponentMissing from "../../components/CentralComponentMissing";
 import { Btn, cardStyle, ErrorLine } from "../Collab/roomLinkUi";
@@ -66,6 +67,32 @@ export function AsrUpgrade({ status, onReady }: { status: AsrStatus; onReady: ()
   return (
     <div style={{ ...cardStyle, ...COL_CARD }}>
       <AsrSetup status={status} onReady={onReady} upgradeFrom={from} />
+    </div>
+  );
+}
+
+/** 12/21: 高精度转写组件的下载入口, 从每场会议的详情挪到会议页左栏 (会议组件装好后才出)。
+ *  原来详情里一直挂着「高精度重新转写」, 没装也在, 跟「重新转写」并排分不清。装好了这张卡就不出了,
+ *  详情里的「重新转写」会多出普通 / 高精度的选择。 */
+export function AsrHqOffer({ transcribing }: { transcribing: boolean }) {
+  const [hq, setHq] = useState<HqStatus | null>(null);
+  const [open, setOpen] = useState(false);
+  const load = useCallback(() => void meetingHqStatus().then(setHq).catch(() => setHq(null)), []);
+  useEffect(load, [load]);
+  if (!hq || hq.installed || !hq.base_installed) return null;
+  return (
+    <div style={{ ...cardStyle, ...COL_CARD, gap: "var(--space-2)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ flex: 1, fontSize: 13 }}>
+          <div style={{ fontWeight: 500 }}>高精度转写 (可选)</div>
+          <div style={{ fontSize: 12, color: "var(--catfish-text-muted)" }}>要紧的会文字更准, 也能认日语、韩语等; 装好后在会议的「重新转写」里选</div>
+        </div>
+        {!open && <Btn kind="ghost" onClick={() => setOpen(true)}>下载</Btn>}
+      </div>
+      {(open || hq.pack_ready || hq.installing) && (
+        <AsrSetup kind="hq" status={{ pack_ready: hq.pack_ready, installing: hq.installing, transcribing }}
+                  onReady={() => { setOpen(false); load(); }} />
+      )}
     </div>
   );
 }
