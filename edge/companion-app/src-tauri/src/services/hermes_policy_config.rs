@@ -55,7 +55,7 @@ const TOOL_OVERRIDE_PLUGINS: [&str; 2] = ["catfish-xcatfish-user", "catfish-memo
 const TOOL_OVERRIDE_CAPABILITY: &str = "tools.override";
 
 /// 强制的布尔项: (路径, 值)
-const ENFORCED: [(&[&str], bool); 8] = [
+const ENFORCED: [(&[&str], bool); 9] = [
     (&["sessions", "auto_prune"], false),
     (&["auth", "adopt_external_logins"], false),
     (&["security", "allow_lazy_installs"], false),
@@ -64,6 +64,8 @@ const ENFORCED: [(&[&str], bool); 8] = [
     (&["webapp", "enabled"], false),
     (&["plugins", "auto_apply"], false),
     (&["delegation", "subagent_auto_approve"], false),
+    // 12/21: shell 钩子一键放行 —— 开了以后 config.yaml 里任何 hooks 条目都不经登记直接跑, 绕过审批
+    (&["hooks_auto_accept"], false),
 ];
 
 /// 出图 / 出视频的供应商名 (hermes 插件 catfish-xcatfish-user/media_gen.py 注册的)。
@@ -543,6 +545,9 @@ mod tests {
         assert_eq!(r3["delegation"]["gateway_mode"].as_str(), Some("inline"));
         assert_eq!(r3["delegation"]["subagent_auto_approve"].as_bool(), Some(false));
         assert_eq!(r3["delegation"]["max_concurrent_children"].as_u64(), Some(5), "运维调过的帮手数不动");
+        let p4 = cfg(&tmp, "hooks_auto_accept: true\n");
+        ensure_at(&p4).unwrap();
+        assert_eq!(root(&p4)["hooks_auto_accept"].as_bool(), Some(false), "钩子一键放行改回关");
     }
 
     #[test]

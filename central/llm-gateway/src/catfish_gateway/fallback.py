@@ -26,6 +26,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 import logging
 from collections.abc import Iterable
 from typing import Any
@@ -459,7 +461,19 @@ def _is_transient_network_error(exc: BaseException) -> bool:
     return any(s in msg for s in _TRANSIENT_MSG_SUBSTRINGS)
 
 
-async def _call_with_transient_retry(invoke_one, model: ModelConfig):
+# 12/21: 后台调用 (定时任务) 连不上时多等一会儿再试同一个模型 (不是换模型兜底)。
+# 本机网关早上常撞 DNS / 网络抖, 立刻重试 1 次还是失败, 定时任务就整个失败了 ——
+# hermes 自己的「连不上 5/15/30 分钟后重跑」只认网络类异常, 我们回的是 HTTP 错误, 它不认。
+# 合计约 95 秒, 低于 hermes 流式「没字节就判卡住」的 180 秒。员工在对话里等的请求不走这条。
+_PATIENT_NETWORK_DELAYS = (5.0, 15.0, 30.0, 45.0)
+
+
+def is_background_source(source: str | None) -> bool:
+    """X-Catfish-Source 是后台调用 (hermes 定时任务)。"""
+    return (source or "").strip().startswith("hermes:cron")
+
+
+async def _call_with_transient_retry(invoke_one, model: ModelConfig, patient: bool = False):
     """对 invoke_one(model) 加 1 次 transient 重试 — 6/2 BL-TRANSIENT-NETWORK-RETRY.
 
     设计:
@@ -479,7 +493,24 @@ async def _call_with_transient_retry(invoke_one, model: ModelConfig):
             model.name, type(e).__name__, str(e)[:120],
         )
         # 第 2 次 — 新连接, 残连必好. 仍失败说明真上游挂了, 抛上去让 fallback chain 决定
-        return await invoke_one(model)
+        try:
+            return await invoke_one(model)
+        except Exception as e2:
+            if not (patient and _is_transient_network_error(e2)):
+                raise
+            last = e2
+        for delay in _PATIENT_NETWORK_DELAYS:
+            logger.warning(
+                "后台调用连不上: model=%s %s, %.0f 秒后再试同一个模型", model.name, str(last)[:120], delay,
+            )
+            await asyncio.sleep(delay)
+            try:
+                return await invoke_one(model)
+            except Exception as e3:
+                if not _is_transient_network_error(e3):
+                    raise
+                last = e3
+        raise last
 
 
 async def with_fallback(
@@ -488,6 +519,7 @@ async def with_fallback(
     invoke_one,  # async (model: ModelConfig) -> Any
     prompt_estimate: int = 0,  # BL-FALLBACK-PROMPT-CAP (5/14): caller 传的 prompt 估算
     attempts_out: list[str] | None = None,
+    patient_network: bool = False,  # 12/21: 后台调用连不上时多等几次 (见 _PATIENT_NETWORK_DELAYS)
 ) -> tuple[Any, ModelConfig, list[str]]:
     """跑 primary, 失败按 chain 重试。
 
@@ -529,7 +561,7 @@ async def with_fallback(
     # 6/2 BL-TRANSIENT-NETWORK-RETRY: invoke_one 包 transient retry — 残连第一次必撞,
     # 第二次新建必好. 业务错 (4xx/5xx) 不动, 仍原样抛走 fallback / 直抛.
     try:
-        result = await _call_with_transient_retry(invoke_one, primary)
+        result = await _call_with_transient_retry(invoke_one, primary, patient_network)
         attempts.append(f"{primary.name}=ok")
         return result, primary, attempts
     except Exception as e:
@@ -590,7 +622,7 @@ async def with_fallback(
         )
         try:
             # 6/2 BL-TRANSIENT-NETWORK-RETRY: candidate 也包 transient retry
-            result = await _call_with_transient_retry(invoke_one, candidate)
+            result = await _call_with_transient_retry(invoke_one, candidate, patient_network)
             attempts.append(f"{candidate.name}=ok")
             logger.info(
                 "fallback succeeded after %d hop(s): %s served (primary was %s)",

@@ -23,7 +23,7 @@ from .errors import (
     is_quota_or_rate_limit as _is_quota_or_rate_limit,
     localize_reset_hint as _localize_reset_hint,
 )
-from .fallback import with_fallback
+from .fallback import is_background_source, with_fallback
 from .llm_params import _extract_nested_usage, _raise_upstream_error
 from .tool_call_retry import ToolCallHold
 
@@ -264,7 +264,7 @@ async def _stream_chat_completion(
             # 下面 except 里也拿得到试过谁 (返回值那条路在 raise 时走不到)。
             (iterator, first_chunk), used_model, attempts_log = await with_fallback(
                 config, model, _start_stream, prompt_estimate=prompt_estimate,
-                attempts_out=attempts_log,
+                attempts_out=attempts_log, patient_network=is_background_source(source_hint),
             )
         finally:
             _first_chunk_watch.cancel()
@@ -640,7 +640,7 @@ async def _invoke_chat_completion(
         from .rate_limit_preflight import preflight_check_rate_limits  # noqa: PLC0415
         preflight_check_rate_limits(model, pe, config=config)
         resp, used, _attempts = await with_fallback(
-            config, model, _call, prompt_estimate=pe,
+            config, model, _call, prompt_estimate=pe, patient_network=is_background_source(source_hint),
         )
         used_model_holder[0] = used  # 续写跨次都记最新 used_model
         return resp

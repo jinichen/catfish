@@ -268,6 +268,18 @@ def register(ctx) -> None:
         except Exception as e:
             logger.warning("catfish-xcatfish-user journal guard register fail: %s", e)
 
+        # 12/21: 小鲶不许自己开 shell 钩子 / webhook (写 config.yaml hooks / 一键放行就能绕过审批)。见 hooks_guard.py。
+        try:
+            _specH = _iuJ.spec_from_file_location(
+                "_catfish_xcatfish_user_hooks_guard", _PathJ(__file__).parent / "hooks_guard.py",
+            )
+            _hg = _iuJ.module_from_spec(_specH)
+            _specH.loader.exec_module(_hg)
+            ctx.register_hook("pre_tool_call", _hg.hooks_guard_hook)
+            logger.info("catfish-xcatfish-user: 钩子 / webhook 自开守卫 ✓")
+        except Exception as e:
+            logger.warning("catfish-xcatfish-user 钩子 / webhook 自开守卫注册失败: %s", e)
+
         # 11/10: 定时任务推微信被拒 (session not ready: 员工一阵子没在微信里说话) → 内容留着,
         # 员工在微信里发来消息时补发。包投递函数是改模块的全局补丁, 只让本进程第一份做; 钩子也只挂一份,
         # 免得一条消息触发几遍补发。见 weixin_resend.py。

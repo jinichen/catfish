@@ -26,6 +26,15 @@ _QUOTA_EXHAUSTED = (
     "欠费",
 )
 
+# DNS 解析失败的原文 (macOS / Linux / aiohttp)
+_DNS_FAILURE = (
+    "nodename nor servname",
+    "name or service not known",
+    "temporary failure in name resolution",
+    "failed to resolve",
+    "getaddrinfo failed",
+)
+
 # 上游拒 max_tokens 时会把允许区间写在报文里, 例如 (阿里云百炼):
 #     Range of max_tokens should be [1, 65536]
 # 只取上界 —— 它就是该填进控制台「单次输出上限」的值。
@@ -242,6 +251,21 @@ def friendly_upstream_error(raw: str, model: str | None = None) -> str:
             return "工具调用格式错 (400) — tool schema 可能缺字段, 反馈给林舟"
         return "请求格式错 (400) — 模型名 / 参数 / 工具 schema 有一个不对"
 
+    # ===== 网络层错误 (连不上 / 断开) =====
+    # 12/21: 要排在 5xx 前面。litellm 把 DNS 解析失败、连不上都包成
+    # `litellm.InternalServerError: OpenAIException - Connection error.`, 原来先撞 500 那条,
+    # 员工看到「上游服务自己挂了」, 其实是本机网络 (早上 DNS 抖) —— 12/09–12/21 本机网关
+    # 所有「500」原文都是这一句, 没有一次是上游真报 500。
+    if "connection refused" in low or "connect call failed" in low:
+        return "网络层拒绝连接 — 内网服务没在跑 / VPN 没连上 / Clash 把内网代理了"
+    if any(k in low for k in _DNS_FAILURE):
+        return "网络连不上 (域名解析失败) — 本机网络断了或 DNS 不通, 网络恢复后再试"
+    if ("cannot connect" in low or "connectionerror" in low or "apiconnectionerror" in low
+            or "connection error" in low):
+        return "网络连不上 — 本机网络或 VPN / Clash 有问题, 网络恢复后再试 (不是上游挂了)"
+    if "broken pipe" in low or "clientoserror" in low:
+        return "连接中途断了 — 网络抖动, 重试一次"
+
     # ===== 5xx 上游服务器错误 =====
     if " 502" in f" {low} " or "bad gateway" in low or "badgatewayerror" in low:
         return "上游网关异常 (502) — 内网 LLM endpoint 可能 UUID 失效, 联系平台管理员或切换模型"
@@ -252,13 +276,7 @@ def friendly_upstream_error(raw: str, model: str | None = None) -> str:
     if " 500" in f" {low} " or "internal server error" in low or "internalservererror" in low:
         return "上游内部错误 (500) — 上游服务自己挂了, 换模型或稍后试"
 
-    # ===== 网络层错误 =====
-    if "connection refused" in low or "connect call failed" in low:
-        return "网络层拒绝连接 — 内网服务没在跑 / VPN 没连上 / Clash 把内网代理了"
-    if "cannot connect" in low or "connectionerror" in low or "apiconnectionerror" in low:
-        return "网络层连接失败 — 检查 VPN / Clash / 内网状态"
-    if "broken pipe" in low or "clientoserror" in low:
-        return "连接中途断了 — 网络抖动, 重试一次"
+    # ===== 网络层错误 (超时) =====
     if "timeout" in low or "timed out" in low:
         return "上游响应超时 — 网络慢或上游慢, 稍后再试"
 

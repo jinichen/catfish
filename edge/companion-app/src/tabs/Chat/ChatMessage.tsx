@@ -601,7 +601,7 @@ function AssistantBubble({
  * 跟 central/llm-gateway/src/catfish_gateway/errors.py 保持类别覆盖对齐, 不必
  * 100% 重复翻译 (那是双倍维护负担), 只 catch 最常撞的几类.
  */
-function friendlyError(err: string | undefined): string {
+export function friendlyError(err: string | undefined): string {
   // ⚠ 空错误就说"不知道", 别编一个具体原因。
   //
   // 8/1 这里一度改成了「请求被切换或重启中断，请稍等几秒后重发」——
@@ -613,6 +613,22 @@ function friendlyError(err: string | undefined): string {
   if (!err) return "未知错误 —— 可以重发一次；如果一直失败，把这条截图给 IT";
   if (err.includes("模型运行通道仍在切换")) {
     return "模型正在切换，请等下拉框恢复后重发";
+  }
+  // 网络层 —— 要排在 5xx 前面 (12/21): litellm 把 DNS 失败、连不上都包成
+  // "InternalServerError ... Connection error.", 原来先撞 500, 员工看到「上游服务自己挂了」。
+  if (
+    err.includes("Connection error") ||
+    err.includes("ServerDisconnected") ||
+    err.includes("APIConnectionError") ||
+    err.includes("ConnectionError")
+  ) {
+    return "网络连不上 — 本机网络或 VPN / Clash 有问题, 网络恢复后再试 (不是上游挂了)";
+  }
+  if (err.includes("ConnectionRefused") || err.includes("connection refused")) {
+    return "网络层拒绝连接 — 内网服务没在跑 / VPN 没连上";
+  }
+  if (err.includes("Broken pipe") || err.includes("ClientOSError")) {
+    return "连接中途断了 — 网络抖动, 重试一次";
   }
   // 5xx 上游异常
   if (err.includes("UNAVAILABLE") || err.includes("503") || err.includes("overloaded")) {
@@ -626,21 +642,6 @@ function friendlyError(err: string | undefined): string {
   }
   if (err.includes("500") || err.includes("InternalServerError") || err.includes("Internal Server Error")) {
     return "上游内部错误 (500) — 上游服务自己挂了, 换模型或稍后试";
-  }
-  // 网络层
-  if (
-    err.includes("Connection error") ||
-    err.includes("ServerDisconnected") ||
-    err.includes("APIConnectionError") ||
-    err.includes("ConnectionError")
-  ) {
-    return "上游连接失败 — 检查 VPN / Clash / 内网, 或换模型";
-  }
-  if (err.includes("ConnectionRefused") || err.includes("connection refused")) {
-    return "网络层拒绝连接 — 内网服务没在跑 / VPN 没连上";
-  }
-  if (err.includes("Broken pipe") || err.includes("ClientOSError")) {
-    return "连接中途断了 — 网络抖动, 重试一次";
   }
   // 4xx 客户端错误
   if (err.includes("rate limit") || err.includes("429")) {
