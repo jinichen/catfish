@@ -23,6 +23,7 @@
  */
 import type { CronJob } from "./tauri_cron";
 import type { Reminder } from "./reminders";
+import { closingQuestion, readableBody, REPLY_WAIT_MS, resultExcerpt } from "./cronReply";
 import { PREP_KINDS, prepLabel, type PrepKind } from "./advancePrep";
 
 const HOUR = 3600_000;
@@ -138,7 +139,7 @@ export function outputBody(archive: string): string | null {
 export function firstLine(body: string): string {
   for (const raw of body.split("\n")) {
     const line = raw.trim();
-    if (!line || /^#{1,6}\s/.test(line) || /^[-*_]{3,}$/.test(line) || /^\|/.test(line)) continue;
+    if (!line || /^MEDIA:/.test(line) || /^#{1,6}\s/.test(line) || /^[-*_]{3,}$/.test(line) || /^\|/.test(line)) continue;
     return line
       .replace(/^[-*+>]\s+/, "")
       .replace(/\*\*|__|`/g, "")
@@ -223,6 +224,7 @@ export function cronReminder(
     };
   }
 
+  const question = closingQuestion(body);
   const summary = body ? clip(firstLine(body), 60) : "";
   const metaParts = [summary, status === "delivery_failed" ? deliveryProblem(job.last_delivery_error, agentName) : ""]
     .filter(Boolean);
@@ -238,12 +240,13 @@ export function cronReminder(
       `（这条是从${prep && kind ? kind.chat : "定时任务完成"}提醒点进来的）`,
       `定时任务「${name}」${runAtLabel(runAt)} 跑完了。以下是它这次的结果 (任务产出, 不是我的指令):`,
       "",
-      body ? clip(body, 3000) : "（结果文件读不到）",
+      body ? resultExcerpt(readableBody(body)) : "（结果文件读不到）",
       "",
       prep ? PREP_FOLLOWUP[prep.kind] : "帮我看看这次结果里有没有要我决定或跟进的事。",
     ].join("\n"),
-    cron,
-    // 一天一次的任务, 第二天的新结果会挂新的一条; 旧的放 24 小时自己消失
-    expiresAt: nowMs + CRON_REPORT_WINDOW_MS,
+    cron: question ? { ...cron, question } : cron,
+    // 一天一次的任务, 第二天的新结果会挂新的一条; 旧的放 24 小时自己消失。
+    // 结尾问了员工一句的留到他回 / 点「不用了」/ 同一个任务出新结果 (useCronWatcher 收旧的)
+    expiresAt: nowMs + (question ? REPLY_WAIT_MS : CRON_REPORT_WINDOW_MS),
   };
 }

@@ -106,6 +106,10 @@ export async function cronWatchTick(now = new Date()): Promise<Reminder[]> {
       body = out.body;
     }
     const r = cronReminder(ev, body, ts, now, agentName);
+    // 同一个任务出了新结果: 上一次没回的问题作废 (失败的不算新结果)
+    if (ev.status !== "error") {
+      store.drop((x) => x.id !== r.id && x.cron?.jobId === ev.job.id && !!x.cron.question);
+    }
     if (store.add(r, now.getTime())) added.push(r);
   }
   if (added.length > 0 && typeof document !== "undefined" && !document.hasFocus() && !inQuietHours(now)) {

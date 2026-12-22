@@ -30,6 +30,10 @@ export interface ReminderCronRun {
   outputTs?: string;
   /** 会前准备任务 (hooks/useMeetingPrep.ts 建的) */
   prep?: boolean;
+  /** 12/22 结果结尾问员工的那句 (lib/cronReply.ts); 没回之前这条不收 */
+  question?: string;
+  /** 看过结果、还没回 */
+  awaiting?: boolean;
 }
 
 /** 11/09 发现的周期性事务, 问员工要不要托管 (kind=routine, lib/routines.ts) */
@@ -157,6 +161,7 @@ function rank(r: Reminder, now: number): number {
       return 1;
     case "cron":
       // 失败的跟急邮件一样要人管; 做完了的是好消息, 排在早安播报前面
+      if (r.cron?.awaiting) return 4;   // 看过了还没回: 留着, 但别挡住新的事
       return r.cron?.status === "error" ? 1 : 2;
     case "briefing":
       return 3;

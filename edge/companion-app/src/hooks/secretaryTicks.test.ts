@@ -107,6 +107,31 @@ describe("cronWatchTick", () => {
     expect(await cronWatchTick(NOW)).toEqual([]);
   });
 
+  it("上一次问了没回: 同一个任务出新结果才作废; 失败 / 没新东西 / 别的任务都不动它", async () => {
+    const waiting = () => useRemindersStore.getState().items.filter((r) => r.cron?.question).map((r) => r.cron?.runAt);
+    localStorage.setItem(CRON_SEEN_STORAGE_KEY, "{}");
+    t.cronJobsList.mockResolvedValue([job({})]);
+    t.cronJobOutputRead.mockResolvedValue(`${ARCHIVE}\n要不要我再抓一次开盘？\n`);
+    await cronWatchTick(NOW);
+    expect(waiting()).toEqual([iso(11, 9, 9, 34, 36)]);
+
+    const later = new Date(2026, 10, 9, 11, 0);
+    t.cronJobsList.mockResolvedValue([job({ last_run_at: iso(11, 9, 10, 30), last_status: "error", last_error: "超时" }), job({ id: "b", last_run_at: iso(11, 9, 10, 40) })]);
+    t.cronJobOutputs.mockResolvedValue([{ timestamp: "2026-11-09_10-39-00", size_bytes: 1, snippet: "" }]);
+    t.cronJobOutputRead.mockResolvedValue(ARCHIVE);
+    await cronWatchTick(later);
+    expect(waiting()).toHaveLength(1);
+    t.cronJobsList.mockResolvedValue([job({ last_run_at: iso(11, 9, 10, 50) })]);
+    t.cronJobOutputRead.mockResolvedValue("# Cron Job: x\n\n## Response\n\n[SILENT]");
+    await cronWatchTick(later);
+    expect(waiting()).toHaveLength(1);
+
+    t.cronJobsList.mockResolvedValue([job({ last_run_at: iso(11, 9, 10, 55) })]);
+    t.cronJobOutputRead.mockResolvedValue(ARCHIVE);
+    await cronWatchTick(later);
+    expect(waiting()).toEqual([]);
+  });
+
   it("最新存档跟这次运行对不上 (旧的): 照样报, 但不给「看结果」", async () => {
     localStorage.setItem(CRON_SEEN_STORAGE_KEY, "{}");
     t.cronJobsList.mockResolvedValue([job({})]);

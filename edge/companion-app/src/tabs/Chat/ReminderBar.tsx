@@ -17,6 +17,7 @@
  * - 11/09 小鲶秘书:
  *     ✅ 「AI六巨头日报」做完了 · 一句话定性：… · 没发到微信：…      [看结果] ✕     (弹窗看全文, 不开对话)
  *     ⚠️ 「资质邮件周扫描」没做成 · 模型超时                     [让小鲶看看] [重跑] ✕
+ *     ✅ 小鲶在等你回话：「AI六巨头日报」 · 要不要我 22:00 再抓一次…   [回一句] [不用了] ✕   (12/22 看过没回的)
  *     📋 会务安排准备好了：周例会（11/10 10:00）                  [看结果] ✕
  *     🔁 「汇总周报」你每周一都会找我做 · 10/19、10/26、11/2 · 以后每周一 8:00 先替你做好？
  *                                            [好，交给小鲶] [改一改] [不用] ✕
@@ -115,7 +116,7 @@ export default function ReminderBar() {
   const [index, setIndex] = useState(0);
   const [menu, setMenu] = useState<null | "snooze" | "more">(null);
   const [done, setDone] = useState<DoneState | null>(null);
-  /** 「看结果」弹窗开着的那条 (打开时已经从提醒条上收掉了, 所以单独存) */
+  /** 「看结果」弹窗开着的那条 (打开时可能已经从提醒条上收掉了, 所以单独存) */
   const [viewing, setViewing] = useState<Reminder | null>(null);
   const agentName = useAgentStore((s) => s.name) || "小鲶";
   const closeMenu = () => setMenu(null);
@@ -136,6 +137,12 @@ export default function ReminderBar() {
       onClose={() => setViewing(null)}
       onContinue={() => {
         useUIStore.getState().startReminderChat(viewing.prompt, viewing.chatTitle);
+        useRemindersStore.getState().markDone(viewing.id);
+        setViewing(null);
+      }}
+      onReply={(prompt) => {
+        useUIStore.getState().startReminderChat(prompt, viewing.chatTitle);
+        useRemindersStore.getState().markDone(viewing.id);
         setViewing(null);
       }}
     />
@@ -153,14 +160,17 @@ export default function ReminderBar() {
   const routine = current.routine ?? null;
   const invitee = current.ctask?.role === "invitee" ? current.ctask : null;
   const ask = current.ask ?? null;
-  const hasSecondary = snoozes.length > 0 || canDone || !!owner || !!cronFailed || !!routine || !!invitee || !!ask;
+  const awaiting = !!current.cron?.awaiting;
+  const hasSecondary = awaiting || snoozes.length > 0 || canDone || !!owner || !!cronFailed || !!routine || !!invitee || !!ask;
   const busy = done?.phase === "saving" || done?.phase === "done";
 
   const startChat = () => {
-    // 定时任务做完了: 弹窗看结果全文, 不开对话 (要接着处理在弹窗里点)
+    // 定时任务做完了: 弹窗看结果全文, 不开对话 (要接着处理在弹窗里回一句)
     if (current.kind === "cron" && current.cron?.status !== "error" && current.cron?.outputTs) {
       setViewing(current);
-      store.markStarted(current.id);
+      // 结尾问了一句的: 回了才收 (「连上内网回我一句」常常要过几小时才答得了)
+      if (current.cron.question) store.awaitReply(current.id, agentName);
+      else store.markStarted(current.id);
       setIndex(0);
       return;
     }
@@ -225,6 +235,11 @@ export default function ReminderBar() {
   const rerun = () => {
     if (!cronFailed) return;
     void act(() => cronJobRun(cronFailed.jobId).then(() => "开始重跑了，跑完再告诉你"));
+  };
+  const skipReply = () => {
+    setMenu(null);
+    store.markDone(current.id);
+    setIndex(0);
   };
   const tweakRoutine = () => {
     setMenu(null);
@@ -362,6 +377,12 @@ export default function ReminderBar() {
               重跑
             </button>
           )}
+          {awaiting && (
+            <button type="button" className="reminder-bar__secondary reminder-bar__wide-only" onClick={skipReply} disabled={busy}
+              title="不回了, 收起这条">
+              不用了
+            </button>
+          )}
           {routine && (
             <button type="button" className="reminder-bar__secondary reminder-bar__wide-only" onClick={tweakRoutine} disabled={busy}
               title="先跟小鲶商量时间、范围、格式, 再建">
@@ -475,6 +496,11 @@ export default function ReminderBar() {
                   {cronFailed && (
                     <button type="button" role="menuitem" onClick={() => { setMenu(null); rerun(); }}>
                       重跑
+                    </button>
+                  )}
+                  {awaiting && (
+                    <button type="button" role="menuitem" onClick={skipReply}>
+                      不用了
                     </button>
                   )}
                   {routine && (

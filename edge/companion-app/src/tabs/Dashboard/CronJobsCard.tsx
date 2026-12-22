@@ -22,6 +22,12 @@ import {
   type CronJob,
   type CronOutputMeta,
 } from "../../lib/tauri";
+import { closingQuestion, readableBody, replyPrompt } from "../../lib/cronReply";
+import { outputBody } from "../../lib/cronWatch";
+import { useAgentStore } from "../../store/agent";
+import { useRemindersStore } from "../../store/reminders";
+import { useUIStore } from "../../store/ui";
+import CronReplyBox from "../Chat/CronReplyBox";
 import { ArrowClockwise, CheckCircle, Circle, Pause, Play, Trash, XCircle } from "@phosphor-icons/react";
 
 const REFRESH_MS = 30_000;
@@ -518,7 +524,7 @@ function CronJobRow({ job, expanded, onToggle, onChanged }: RowProps) {
           ✗ {opError}
         </div>
       )}
-      {expanded && <OutputsExpansion jobId={job.id} />}
+      {expanded && <OutputsExpansion jobId={job.id} jobName={job.name.trim() || "定时任务"} />}
     </li>
   );
 }
@@ -535,7 +541,37 @@ const btnStyle: React.CSSProperties = {
   minWidth: 22,
 };
 
-function OutputsExpansion({ jobId }: { jobId: string }) {
+/** 存档名「2026-12-22_12-30-47」→「12/22 12:30」 */
+function tsLabel(ts: string): string {
+  const m = /^\d{4}-(\d{2})-(\d{2})_(\d{2})-(\d{2})/.exec(ts);
+  return m ? `${m[1]}/${m[2]} ${m[3]}:${m[4]}` : ts;
+}
+
+/** 12/22 翻历史结果时也能回小鲶一句 (跟「看结果」弹窗同一个输入框); 没有结果的运行不出 */
+function OutputReply({ jobId, jobName, ts, archive }: { jobId: string; jobName: string; ts: string; archive: string }) {
+  const agentName = useAgentStore((s) => s.name) || "小鲶";
+  const raw = outputBody(archive);
+  if (!raw) return null;
+  const question = closingQuestion(raw);
+  const send = (reply: string) => {
+    useUIStore.getState().startReminderChat(
+      replyPrompt({ jobId, jobName, when: tsLabel(ts), outputTs: ts, body: readableBody(raw), question }, reply),
+      `定时任务：${jobName.slice(0, 24)}`,
+    );
+    // 提醒条上挂着的是同一次结果: 已经回了, 收掉
+    const reminders = useRemindersStore.getState();
+    for (const r of reminders.items) {
+      if (r.cron?.jobId === jobId && r.cron.outputTs === ts) reminders.markDone(r.id);
+    }
+  };
+  return (
+    <div style={{ margin: "8px 0 8px 14px" }}>
+      <CronReplyBox draftKey={`${jobId}:${ts}`} agentName={agentName} question={question} onSend={send} />
+    </div>
+  );
+}
+
+function OutputsExpansion({ jobId, jobName }: { jobId: string; jobName: string }) {
   const [outputs, setOutputs] = useState<CronOutputMeta[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -625,6 +661,10 @@ function OutputsExpansion({ jobId }: { jobId: string }) {
               >
                 {o.snippet}
               </div>
+              {/* 放在原文上面: 列表是限高滚动的, 放下面要滚过整份存档才看得到 */}
+              {openTs === o.timestamp && openContent !== null && !openContent.startsWith("✗ 读失败") && (
+                <OutputReply jobId={jobId} jobName={jobName} ts={o.timestamp} archive={openContent} />
+              )}
               {openTs === o.timestamp && openContent !== null && (
                 <pre
                   style={{

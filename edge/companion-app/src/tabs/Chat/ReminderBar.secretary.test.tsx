@@ -78,15 +78,61 @@ describe("ReminderBar · 定时任务做完", () => {
     expect(useRemindersStore.getState().items).toHaveLength(0);
   });
 
-  it("弹窗里「让小鲶接着处理」才开对话, 带上结果", async () => {
+  it("没提问的结果: 也能写一句, 发了才开对话, 带上结果; 空的发不出", async () => {
     act(() => void useRemindersStore.getState().add(done()));
     render(<ReminderBar />);
     fireEvent.click(screen.getByText("看结果"));
-    fireEvent.click(await screen.findByText("让小鲶接着处理"));
+    const box = await screen.findByLabelText("回小鲶一句");
+    expect(screen.queryByText("让小鲶接着处理")).toBeNull();
+    expect((screen.getByText("发送") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "把英伟达那条展开讲" } });
+    fireEvent.click(screen.getByText("发送"));
     const chat = useUIStore.getState().pendingReminderChat as { prompt: string; title: string } | null;
+    expect(chat?.prompt.startsWith("把英伟达那条展开讲\n")).toBe(true);
     expect(chat?.prompt).toContain("一句话定性：周五是空头回补");
     expect(chat?.title).toBe("定时任务：AI六巨头日报");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  describe("结尾问了员工一句", () => {
+    const Q = "要不要我 22:00 再抓一次开盘？";
+    const asking = () => cronReminder({ job: job(), runAt: RUN_AT, status: "ok" }, `# 日报\n\n正文\n\n${Q}`, "2026-11-09_09-34-34", new Date());
+    const open = async () => {
+      cronJobOutputRead.mockResolvedValue(`${ARCHIVE}\n${Q}\n`);
+      act(() => void useRemindersStore.getState().add(asking()));
+      render(<ReminderBar />);
+      fireEvent.click(screen.getByText("看结果"));
+      return screen.findByLabelText("回小鲶一句");
+    };
+
+    it("看了没回就关: 条留着, 写着在等回话; 再打开写了一半的还在; 回车发出后收掉", async () => {
+      const box = await open();
+      expect(screen.getByText("小鲶问你：")).toBeTruthy();
+      fireEvent.change(box, { target: { value: "只抓英" } });
+      fireEvent.click(screen.getByText("关闭"));
+      expect(screen.getByText("小鲶在等你回话：「AI六巨头日报」")).toBeTruthy();
+      expect(useUIStore.getState().pendingReminderChat).toBeNull();
+
+      fireEvent.click(screen.getByText("回一句"));
+      const again = await screen.findByLabelText("回小鲶一句") as HTMLTextAreaElement;
+      expect(again.value).toBe("只抓英");
+      fireEvent.keyDown(again, { key: "Enter", isComposing: true });   // 输入法选字的回车不算发送
+      expect(useUIStore.getState().pendingReminderChat).toBeNull();
+      fireEvent.change(again, { target: { value: "只抓英伟达" } });
+      fireEvent.keyDown(again, { key: "Enter" });
+      const chat = useUIStore.getState().pendingReminderChat as { prompt: string } | null;
+      expect(chat?.prompt.startsWith("只抓英伟达\n")).toBe(true);
+      expect(chat?.prompt).toContain(`你当时问我的是：${Q}`);
+      expect(useRemindersStore.getState().items).toHaveLength(0);
+    });
+
+    it("不用了 → 收掉, 不再挂回来", async () => {
+      await open();
+      fireEvent.click(screen.getByText("关闭"));
+      fireEvent.click(screen.getByText("不用了"));
+      expect(useRemindersStore.getState().items).toHaveLength(0);
+      expect(useRemindersStore.getState().add(asking())).toBe(false);
+    });
   });
 
   it("没送到微信: 小字说清原因", () => {

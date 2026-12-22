@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 
+import { awaitingReminder } from "../lib/cronReply";
 import { nextLocalMidnight, visibleReminders, type Reminder } from "../lib/reminders";
 import { PROACTIVE_DISMISS_TS_KEY } from "../lib/triggers";
 
@@ -35,6 +36,8 @@ interface RemindersState extends Persisted {
   dismiss: (id: string, now?: number) => void;
   /** 点了主按钮 (已新开对话去处理): 今天不再提醒这条 */
   markStarted: (id: string, now?: number) => void;
+  /** 12/22 看过定时任务的结果、还没回小鲶的问题: 条留着, 改成「在等你回话」 */
+  awaitReply: (id: string, agentName?: string) => void;
   /** 「已完成」写回任务库成功之后 */
   markDone: (id: string, now?: number) => void;
   /** 11/09「不用了」(托管提议): until 之前不再提这件事 */
@@ -119,6 +122,10 @@ export const useRemindersStore = create<RemindersState>((set, get) => {
       handle(id, nextLocalMidnight(now), now);
     },
     markStarted: (id, now = Date.now()) => handle(id, nextLocalMidnight(now), now),
+    awaitReply: (id, agentName) => {
+      const s = snapshot();
+      commit({ ...s, items: s.items.map((r) => (r.id === id ? awaitingReminder(r, agentName) : r)) });
+    },
     markDone: (id, now = Date.now()) => handle(id, now + DONE_SUPPRESS_MS, now),
     decline: (id, until, now = Date.now()) => handle(id, until, now),
     drop: (pred) => {

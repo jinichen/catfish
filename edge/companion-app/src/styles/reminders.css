@@ -244,6 +244,12 @@
 }
 
 /* 「看结果」弹窗 (tabs/Chat/CronResultDialog.tsx) */
+/* 头和回复栏不动, 只有中间的结果滚 —— 结果再长, 问题和输入框都看得见 (85vh = ModalShell 上限, 减去它的内边距) */
+.cron-result {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(85vh - 58px);
+}
 .cron-result__head {
   margin-bottom: 12px;
 }
@@ -261,6 +267,9 @@
   color: var(--status-warn);
 }
 .cron-result__body {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
   font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -268,11 +277,59 @@
 .cron-result__muted {
   color: var(--catfish-text-muted);
 }
+.cron-result__foot {
+  flex: none;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--catfish-border);
+}
 .cron-result__actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--catfish-border);
+}
+
+/* 回小鲶一句 (tabs/Chat/CronReplyBox.tsx) */
+.cron-reply__question {
+  margin: 0 0 8px;
+  max-height: 6.4em;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--catfish-text);
+}
+.cron-reply__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.cron-reply__input {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 120px;
+  padding: 6px 10px;
+  border: 1px solid var(--catfish-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--catfish-bg);
+  color: var(--catfish-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  resize: none;
+}
+.cron-reply__input:focus-visible {
+  outline: 2px solid var(--catfish-cyan-bright);
+  outline-offset: 1px;
+}
+.cron-reply .reminder-bar__primary,
+.cron-reply .reminder-bar__secondary {
+  flex: none;
+  min-height: 32px;
+}
+.cron-reply .reminder-bar__primary:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
