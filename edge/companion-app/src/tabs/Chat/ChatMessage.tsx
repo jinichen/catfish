@@ -6,6 +6,7 @@ import { Ico } from "../../components/icons";
 import { internalMessage, splitUserBubbleText } from "../../lib/userBubbleText";
 import { Markdown } from "../../lib/markdown";
 import { parseSubmission, submissionLines, type CardSubmission } from "../../lib/a2uiCard";
+import CronResultTag from "./CronResultTag";
 import ToolCards from "./ToolCards";
 import type { ChatMessage as Msg } from "../../types/chat";
 import ChatToolSteps from "./ChatToolSteps";
@@ -195,7 +196,7 @@ function UserBubble({
     const trimmed = draft.trim();
     // UI 层 gate · 跟 send() 早退语义一致: trimmed 空 + 无附件不发.
     // useChat.editAndResendUserMsg 也有 fail-loud 兜底 (throw) · 双层保护.
-    if (!trimmed && !hasAttachments && !shown.hidden) return;
+    if (!trimmed && !hasAttachments && (!shown.hidden || shown.cronResult)) return;
     // 老会话读回来的消息附件材料在 content 里 (msg.attachments 里没有文件): 改完把它接回去,
     // 不然重发后模型就看不到那个附件了
     const keepHidden = shown.hidden && !(msg.attachments ?? []).some((a) => a.kind !== "image");
@@ -223,7 +224,8 @@ function UserBubble({
         display: "flex",
         justifyContent: "flex-end",
         alignItems: "center",
-        gap: "var(--space-2)",
+        flexWrap: shown.cronResult ? "wrap" : undefined,
+        gap: shown.cronResult ? 0 : "var(--space-2)",
         // BL-COMPANION-EDIT-RESEND-OVERLAY (7/24 林舟 catch "按钮太占空间"):
         // 按钮 group 从气泡左侧同一行 · 挪到 absolute overlay 气泡右下.
         //
@@ -409,6 +411,8 @@ function UserBubble({
           shown.text && <span>{shown.text}</span>
         )}
       </div>
+      {/* 12/22: 回定时任务结果的那句 —— 带给小鲶的结果收成一行小字, 占满下一行 */}
+      {shown.cronResult && <CronResultTag result={shown.cronResult} />}
       {/* BL-COMPANION-EDIT-RESEND-OVERLAY (7/24 林舟 catch "按钮太占空间"):
           编辑/重发按钮 group 从气泡左侧同一行 · 挪到 wrapper 右下角外 absolute
           定位. 老 flex 行内布局: hover 时按钮从 0 宽 → 130px · 挤动气泡位置 ·

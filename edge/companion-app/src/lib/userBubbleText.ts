@@ -30,6 +30,7 @@
  */
 
 import type { ChatMessage } from "../types/chat";
+import { findAttachedResult, type AttachedCronResult } from "./cronReply";
 
 // 附件材料: 认完整的标题行, 不要求前面有空行 —— 压缩摘要里换行会被吃掉 (10/13 第二张截图)
 const ATTACH_HEADER = /\s*=== (?:附件|微信聊天记录): .+? \(.*?\) ===/;
@@ -112,6 +113,8 @@ export interface UserBubbleText {
   fileNames: string[];
   /** 整条都是系统消息时: 给员工看的一句话; 否则 null */
   system: string | null;
+  /** 12/22 回定时任务结果的消息: 后面带的那份结果 (在 hidden 里), 气泡下面显示成小标签 */
+  cronResult?: AttachedCronResult;
 }
 
 export function splitUserBubbleText(content: string | null | undefined): UserBubbleText {
@@ -119,6 +122,11 @@ export function splitUserBubbleText(content: string | null | undefined): UserBub
   for (const [re, label] of SYSTEM_WHOLE) {
     const m = re.exec(raw);
     if (m) return { text: "", hidden: "", fileNames: [], system: label.replace("{skill}", m[1] ?? "") };
+  }
+  // 回定时任务结果的: 员工的话在最前面, 后面整段是给小鲶的资料 (结果正文里什么都可能有, 不再往下拆)
+  const cron = findAttachedResult(raw);
+  if (cron) {
+    return { text: raw.slice(0, cron.index).trim(), hidden: raw.slice(cron.index), fileNames: [], system: null, cronResult: cron.result };
   }
   let s = raw.replace(SYSTEM_PREFIX, "");
   s = s.replace(IMAGE_PATH_LINE, "").replace(/^\[screenshot\]$/gm, "🖼 截图");

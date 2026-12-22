@@ -41,7 +41,7 @@ describe("replyPrompt", () => {
     expect(p.startsWith("改两格，第三格先别动\n")).toBe(true);
     expect(p).toContain("你当时问我的是：要不要我改？");
     expect(p).toContain("正文");
-    expect(p).not.toContain("cron/output");
+    expect(p.indexOf("cron/output/abc/2026-12-22_12-30-47.md")).toBeLessThan(p.indexOf("正文"));
   });
   it("长结果: 头尾都在, 告诉小鲶完整的在哪", () => {
     const body = `开头${"x".repeat(20_000)}结尾要不要我改？`;

@@ -333,3 +333,52 @@
   cursor: default;
   opacity: 0.6;
 }
+
+/* 对话里: 回定时任务结果的那条消息下面的小标签 (tabs/Chat/CronResultTag.tsx) */
+.cron-result-tag {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: 0 0 100%;
+  min-width: 0;
+  margin-top: 4px;
+}
+.cron-result-tag__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--catfish-text-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.cron-result-tag__toggle svg {
+  flex: none;
+}
+.cron-result-tag__toggle:hover {
+  color: var(--catfish-text);
+}
+.cron-result-tag__toggle:focus-visible {
+  outline: 2px solid var(--catfish-cyan-bright);
+  outline-offset: 1px;
+}
+.cron-result-tag__body {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 360px;
+  margin-top: 4px;
+  padding: 12px 16px;
+  overflow: auto;
+  border: 1px solid var(--catfish-border);
+  border-radius: var(--radius-sm);
+  background: var(--catfish-bg-elevated);
+  color: var(--catfish-text);
+  font-size: 13px;
+  line-height: 1.6;
+}
