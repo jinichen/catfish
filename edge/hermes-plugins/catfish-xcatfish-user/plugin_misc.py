@@ -378,9 +378,9 @@ def _patch_p20_block_execute_code_permanent() -> None:
             for baseline in _approval_mod._permanent_baseline_by_home.values():
                 _clean(baseline)
 
-    def _wrapped_save_allowlist(patterns: set):
+    def _wrapped_save_allowlist(patterns: set, **kwargs):      # v1.1.0 起带 require_written=, 返回写没写进去
         # 存盘时会把磁盘上的整份并回内存 —— 员工手工加进 config 的 execute_code 也会被并进来
-        result = _orig_save_allowlist(_drop_blocked(patterns, "save_permanent_allowlist"))
+        result = _orig_save_allowlist(_drop_blocked(patterns, "save_permanent_allowlist"), **kwargs)
         try:
             _sweep()
         except Exception as e:  # noqa: BLE001

@@ -323,7 +323,7 @@ check_grep "agent/conversation_loop.py" "def _invalid_tool_name_error_content" \
     "P45 锚点 _invalid_tool_name_error_content 还在"
 check_grep "tools/tool_search.py" "def is_deferrable_tool_name" \
     "P45 判据来源 is_deferrable_tool_name 还在"
-check_grep "tools/tool_search.py" "^TOOL_CALL_NAME" \
+check_grep "tools/tool_search_catalog.py" "TOOL_CALL_NAME" \
     "P45 错误消息引用的 TOOL_CALL_NAME 还在"
 
 # 晚绑定检查: repair_tool_call 必须在函数体内 import (缩进的 from)
@@ -444,7 +444,7 @@ else
 fi
 
 check_grep "cron/jobs.py" "^def pause_job\(job_id: str, reason" "P26 cron.jobs.pause_job(job_id, reason)"
-check_grep "cron/jobs.py" "^def resume_job\(job_id: str\)" "P26 cron.jobs.resume_job(job_id)"
+check_grep "cron/jobs.py" "^def resume_job\(job_id: str" "P26 cron.jobs.resume_job(job_id)"
 check_grep "cron/jobs.py" "^def remove_job\(job_id: str\)" "P26 cron.jobs.remove_job(job_id)"
 check_grep "gateway/platforms/api_server.py" "def _check_auth\(" "P26 APIServerAdapter._check_auth (三个接口鉴权)"
 

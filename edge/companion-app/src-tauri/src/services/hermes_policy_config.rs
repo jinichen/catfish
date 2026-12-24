@@ -27,6 +27,7 @@
 //! | `compression.prepare_ahead` (v1.0.3) | **true** (1.0.1 是 false) | false (没配才补) | 12/13 hermes v1.0.3: 快到压缩阈值时后台先写一份摘要备用。鲶鱼的 P61 已经在员工空闲时压, 这条再开等于多一路后台摘要调用 (没用上就白花); 也是没在离线试验台跑到的新路, 先保持 1.0.1 的行为 (docs/HERMES-103-UPGRADE-ASSESSMENT.md) |
 //! | `goals.max_turns` (v1.0.4) | **250** (1.0.3 是 20) | 20 (没配才补) | 12/15 hermes v1.0.4: `/goal` 没达成时自动续跑的轮数上限。250 轮等于让一个判不出「已完成」的目标一直烧中央模型; 保持 1.0.3 的 20, 到了自动暂停, 员工 `/goal resume` 再续 (docs/HERMES-104-UPGRADE-ASSESSMENT.md) |
 //! | `agent.offline_wait_minutes` (v1.0.8) | **360** (新加) | 0 (没配才补) | 12/21 hermes v1.0.8: 连不上模型的第一跳时, 不报错而是等网络回来 (最多 6 小时) 再接着跑。鲶鱼的第一跳是本机 127.0.0.1 的 Companion 代理, 它连不上只说明 Companion 没开 / 卡了 —— 微信消息和定时任务会干等 6 小时没有回音。0 = 保持 1.0.7 的行为 (重试几轮后报错, 员工能看到) (docs/HERMES-108-UPGRADE-ASSESSMENT.md) |
+//! | `cron.proactive` (v1.1.0) | **true** (新加) | false (没配才补) | 12/24 hermes v1.1.0: 系统提示里加一段「员工一提到有时间的事就主动建定时任务」。员工随口说句「下周三出差」就会多出任务或确认卡, 每个任务到点还都要花中央模型的钱; 保持 1.0.8 的行为 —— 员工开口才建 (docs/HERMES-110-UPGRADE-ASSESSMENT.md) |
 //!
 //! 「强制」的几项每次启动都校正 (有人改回去也改回来) —— 都是安全 / 数据相关, 员工不该自己开;
 //! 「没配才补」的尊重已有值 (运维可能有意调过)。config.yaml 不存在 (hermes 没装) → 不凭空造文件。
@@ -282,6 +283,9 @@ fn ensure_with_home(path: &Path, version_home: &Path) -> Result<Vec<String>> {
     }
     if set_if_missing(map, &["agent", "offline_wait_minutes"], YamlValue::from(OFFLINE_WAIT_MINUTES)) {
         changed.push("agent.offline_wait_minutes".into());
+    }
+    if set_if_missing(map, &["cron", "proactive"], YamlValue::from(false)) {
+        changed.push("cron.proactive".into());
     }
     if set_if_different(map, &["delegation", "gateway_mode"], YamlValue::from(DELEGATION_GATEWAY_MODE)) {
         changed.push("delegation.gateway_mode".into());
@@ -573,6 +577,18 @@ mod tests {
         assert_eq!(approval_timeout_at(&cfg(&tmp, "approvals:\n  timeout: '900'\n")), 900, "写成字符串也认");
         assert_eq!(approval_timeout_at(&cfg(&tmp, "approvals:\n  timeout: abc\n")), 300);
         assert_eq!(approval_timeout_at(&cfg(&tmp, "model: [unclosed\n")), 300);
+    }
+
+    #[test]
+    fn cron_proactive_off_unless_operator_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = cfg(&tmp, "cron:\n  model: x\n");
+        assert!(ensure_at(&p).unwrap().contains(&"cron.proactive".to_string()));
+        assert_eq!(root(&p)["cron"]["proactive"].as_bool(), Some(false));
+        assert_eq!(root(&p)["cron"]["model"].as_str(), Some("x"), "同一节里别的设置不动");
+        let p2 = cfg(&tmp, "cron:\n  proactive: true\n");
+        assert!(!ensure_at(&p2).unwrap().contains(&"cron.proactive".to_string()));
+        assert_eq!(root(&p2)["cron"]["proactive"].as_bool(), Some(true), "运维调过的不动");
     }
 
     #[test]

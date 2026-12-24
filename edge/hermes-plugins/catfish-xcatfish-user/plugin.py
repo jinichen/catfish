@@ -191,6 +191,8 @@ _patch_p3_auxiliary_client = plugin_runtime._patch_p3_auxiliary_client  # noqa: 
 _patch_p5_p6_p11_api_server_create_agent_and_picker = plugin_runtime._patch_p5_p6_p11_api_server_create_agent_and_picker  # noqa: F401
 _patch_p10_apply_client_headers_localhost = plugin_runtime._patch_p10_apply_client_headers_localhost  # noqa: F401
 _patch_p64_hygiene_compression_user = plugin_runtime._patch_p64_hygiene_compression_user  # noqa: F401
+plugin_cron_consent = _import_sibling("plugin_cron_consent")
+_patch_p67_cron_consent = plugin_cron_consent._patch_p67_cron_consent  # noqa: F401
 plugin_api_turn = _import_sibling("plugin_api_turn")
 _patch_p65_api_turn_identity = plugin_api_turn._patch_p65_api_turn_identity  # noqa: F401
 _patch_p66_api_turn_display_kind = plugin_api_turn._patch_p66_api_turn_display_kind  # noqa: F401
@@ -447,6 +449,8 @@ def _apply_patches() -> None:
     _try_patch(_patch_p64_hygiene_compression_user, "P64: _patch_p64_hygiene_compression_user 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
     _try_patch(_patch_p65_api_turn_identity, "P65: _patch_p65_api_turn_identity 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
     _try_patch(_patch_p66_api_turn_display_kind, "P66: _patch_p66_api_turn_display_kind 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
+    # P67 (12/24 hermes v1.1.0): 聊天里建定时任务多了同意闸 —— 不收窄工具, 微信里亲口要的直接建, 其余弹中文卡。
+    _try_patch(_patch_p67_cron_consent, "P67: _patch_p67_cron_consent 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
     # P50 (10/6 林舟"中间有三次任务停下来了"): 模型回了一句"逐项目比对。"这种
     # 打算、没调工具、finish_reason=stop, 回合就结束了 —— 10/5 一晚三次。hermes
     # 没有"承诺了动作却没动作"的续跑 (v0.22 原生续跑只认英文 / 泰文), 这里替员工按最多两次「继续」。

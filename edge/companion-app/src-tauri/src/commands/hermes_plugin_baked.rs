@@ -179,6 +179,9 @@ const BAKED_APPROVAL_AUDIT: &str =
 // 10/14 P58: hermes v0.22 小鲶中文语言包 (见 plugin_locale_zh.py)
 const BAKED_PLUGIN_LOCALE_ZH: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_locale_zh.py");
+// 12/24 P67: hermes v1.1.0 建定时任务的同意闸 (见 plugin_cron_consent.py)
+const BAKED_PLUGIN_CRON_CONSENT: &str =
+    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_cron_consent.py");
 // 10/22 P62: 模型重试用尽的聊天提示改中文 (见 plugin_failure_copy_zh.py)
 const BAKED_PLUGIN_FAILURE_COPY_ZH: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_failure_copy_zh.py");
@@ -260,6 +263,7 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("plugin_slash_confirm_ux.py", BAKED_PLUGIN_SLASH_CONFIRM_UX),
     ("plugin_locale_zh.py", BAKED_PLUGIN_LOCALE_ZH),
     ("plugin_failure_copy_zh.py", BAKED_PLUGIN_FAILURE_COPY_ZH),
+    ("plugin_cron_consent.py", BAKED_PLUGIN_CRON_CONSENT),
     ("approval_audit.py", BAKED_APPROVAL_AUDIT),
     ("readonly_code.py", BAKED_READONLY_CODE),
     ("plugin_approval_always.py", BAKED_PLUGIN_APPROVAL_ALWAYS),

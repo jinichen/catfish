@@ -137,6 +137,24 @@ def format_approval_prompt(command: str, description: str) -> str:
     return "\n".join(lines)
 
 
+def _bound_kind() -> str:
+    """这条审批是批命令还是批定时任务 (v1.1.0 起: command / schedule / schedule_edit)。"""
+    try:
+        from gateway.platforms.base_exec_approval import approval_kind  # noqa: PLC0415
+        return str(approval_kind())
+    except Exception:  # noqa: BLE001 — v1.0.8 及以前没有, 都是批命令
+        return "command"
+
+
+def format_schedule_prompt(job_text: str, kind: str) -> str:
+    """建 / 改定时任务的确认 (正文由 P67 plugin_cron_consent 写成中文)。"""
+    global _LAST_SUMMARY, _PROMPT_SENT_AT
+    _PROMPT_SENT_AT = time.time()
+    what = "改一个定时任务" if kind == "schedule_edit" else "建一个定时任务"
+    _LAST_SUMMARY = what
+    return f"⏰ 小鲶要{what}，需要你同意：\n{job_text}\n\n回复 1 同意 · 2 不要"
+
+
 # ── 危险命令原因 (hermes tools/approval.py DANGEROUS_PATTERNS 等) → 中文 ──────────
 # 10/13 盘点: 审批「原因」全是 hermes 的英文描述。逐条译; 不认识的 (hermes 升级新加的)
 # 不再露英文, 给一句通用说明 + 打 log, 下次补表。
@@ -298,14 +316,16 @@ _HINT = build_hint(None, False)
 
 def wrap_format(orig):
     """包 gateway.run._format_exec_approval_fallback。smart_denied / 出错 → 原文。"""
-    def patched(command, description, command_prefix, *, allow_permanent=True,
-                allow_session=True, smart_denied=False):
-        kw = dict(allow_permanent=allow_permanent, allow_session=allow_session,
-                  smart_denied=smart_denied)
-        if smart_denied:
+    def patched(command, description, command_prefix, **kw):
+        # 关键字参数原样收下: v1.1.0 多传一个 audience, 写死参数表会 TypeError → 审批发不出去
+        if kw.get("smart_denied"):
             return orig(command, description, command_prefix, **kw)
         try:
-            return format_approval_prompt(str(command or ""), str(description or ""))
+            kind = _bound_kind()
+            text = format_schedule_prompt(str(command or ""), kind) if kind.startswith("schedule") \
+                else format_approval_prompt(str(command or ""), str(description or ""))
+            who = str(kw.get("audience") or "")        # 群里谁能批 (私聊是空的)
+            return f"{text}\n{who}" if who else text
         except Exception as e:  # noqa: BLE001 — 提示文字坏了也不能让审批发不出去
             logger.warning("P51: 生成中文审批提示失败, 用原文 (%s)", e)
             return orig(command, description, command_prefix, **kw)
