@@ -26,11 +26,17 @@ pub async fn email_search(query: String, folder: Option<String>, limit: Option<u
         .map_err(|e| format!("搜索没跑起来: {e}"))?
         .map_err(|e| format!("catfish-email 调用失败: {e}"))?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stderr = readable_error(&String::from_utf8_lossy(&out.stderr));
         return Err(if stderr.is_empty() { format!("搜索失败, 退出码 {:?}", out.status.code()) } else { stderr });
     }
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     Ok(if stdout.trim().is_empty() { "[]".to_string() } else { stdout })
+}
+
+/// catfish-email 把「没查成」的原因一行一条写成 `⚠ 原因`; 有就只给员工看这几行, 不带日志 (12/26)。
+fn readable_error(stderr: &str) -> String {
+    let reasons: Vec<&str> = stderr.lines().filter_map(|l| l.strip_prefix('⚠')).map(str::trim).collect();
+    if reasons.is_empty() { stderr.trim().to_string() } else { reasons.join("; ") }
 }
 
 fn search_args(query: &str, folder: &str, limit: u32) -> Vec<String> {
@@ -51,6 +57,12 @@ mod tests {
     fn args_keep_query_as_one_positional_after_double_dash() {
         let a = search_args("--盘点 通知", "Inbox", 50);
         assert_eq!(a, ["search", "--json", "--folder", "Inbox", "--limit", "50", "--", "--盘点 通知"]);
+    }
+
+    #[test]
+    fn error_keeps_only_the_reasons_for_the_employee() {
+        assert_eq!(readable_error("2026 WARNING x: y\n⚠ 「邮件」App 没开\n⚠ Foxmail 没查成\n"), "「邮件」App 没开; Foxmail 没查成");
+        assert_eq!(readable_error(" boom \n"), "boom");
     }
 
     #[tokio::test]

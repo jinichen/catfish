@@ -23,7 +23,9 @@ import sys
 from dataclasses import asdict
 from typing import Any
 
+from .adapters import apple_mail_probe
 from .adapters.base import (
+    ClientNotRunningError,
     DataNotFoundError,
     EmailAdapter,
     EmailAdapterError,
@@ -363,10 +365,31 @@ def _cmd_read(adapters: list[EmailAdapter], args) -> int:
     return 0
 
 
+_CLIENT_LABEL = {"apple_mail": "「邮件」App", "foxmail_mac": "Foxmail", "outlook_win": "Outlook", "imap": "IMAP 邮箱"}
+
+
+def _search_error(adapter_name: str, error: Exception) -> str:
+    """没查成的原因, 直接给员工看。"""
+    if adapter_name == "apple_mail" and isinstance(error, ClientNotRunningError):
+        return apple_mail_probe.not_searched_reason()
+    label = _CLIENT_LABEL.get(adapter_name, adapter_name)
+    if isinstance(error, PermissionError):
+        return f"{label} 的邮件没查成: 系统没给鲶鱼读它的权限"
+    return f"{label} 的邮件没查成: {error}"
+
+
 def _cmd_search(adapters: list[EmailAdapter], args) -> int:
-    """5/18 BL-EMAIL-MULTI-CLIENT: 跨所有 adapter 搜, 合并 + 按 date 排."""
+    """5/18 BL-EMAIL-MULTI-CLIENT: 跨所有 adapter 搜, 合并 + 按 date 排.
+
+    12/26: 「没查成」和「没有」分开。没查成的客户端一行一条 `⚠ 原因` 进 stderr; 一封都没搜到、
+    而且该查的没查成时退出码 1 —— 原来固定返 0 + 空列表, 「邮件」App 没开被小鲶说成「没找到邮件」。
+    """
     hits: list[tuple[str, Any]] = []  # 5/18 BL-EMAIL-LIST-ADAPTER-FIELD: 同 _cmd_list
-    errors: list[str] = []
+    # 「邮件」App 没开时它可能根本不在 adapters 里 (inbox 悄悄跳过了), 这里补上。--client 指定了别的就不管。
+    skipped = getattr(args, "mail_skipped", None)
+    errors: list[str] = [skipped] if skipped else []
+    mail_missed = bool(skipped)
+    succeeded: list[EmailAdapter] = []
     for adapter in adapters:
         try:
             hits.extend((adapter.name, m) for m in adapter.search(
@@ -375,20 +398,25 @@ def _cmd_search(adapters: list[EmailAdapter], args) -> int:
                 folder=args.folder,
                 limit=args.limit,
             ))
-        except EmailAdapterError as e:
-            errors.append(f"[{adapter.name}] 搜索失败: {e}")
-            continue
-        except (FileNotFoundError, OSError, sqlite3.Error) as e:  # noqa: PERF203
+        except (EmailAdapterError, OSError, sqlite3.Error) as e:  # noqa: PERF203
             # 5/18 BL-EMAIL-ACCOUNT-CROSS-ADAPTER-CRASH 同 _cmd_list 兜底
-            errors.append(f"[{adapter.name}] 搜索失败 ({type(e).__name__}): {e}")
+            errors.append(_search_error(adapter.name, e))
+            mail_missed = mail_missed or adapter.name == "apple_mail"
             continue
+        succeeded.append(adapter)
+        if getattr(adapter, "_use_emlx_fallback", False):
+            errors.append("「邮件」App 没开或没给权限, 只查了电脑上已存的邮件, 最新的可能没有")
 
     hits = _dedupe_messages(hits)
     hits.sort(key=lambda am: am[1].date or "", reverse=True)
     hits = hits[: args.limit]
 
     for err in errors:
-        print(f"⚠ {err}", file=sys.stderr)
+        print(f"⚠ {' '.join(err.split())}", file=sys.stderr)
+
+    # IMAP 直连查成了, 「邮件」App 没查成不算失败 (多半是同一个邮箱), 只提示。
+    imap_ok = any(getattr(a, "read_only", False) for a in succeeded)
+    not_searched = not hits and bool(errors) and (not succeeded or (mail_missed and not imap_ok))
 
     if args.json:
         print(json.dumps(
@@ -397,11 +425,11 @@ def _cmd_search(adapters: list[EmailAdapter], args) -> int:
         ))
     else:
         if not hits:
-            print(f"(没找到 '{args.query}')")
-            return 0
+            print("(没查成)" if not_searched else f"(没找到 '{args.query}')")
+            return 1 if not_searched else 0
         print(f"# 搜索 '{args.query}', 找到 {len(hits)} 封 (跨 {len(adapters)} 个客户端)")
         print()
         for (a, m) in hits:
             state = "○" if m.is_read else "●"
             print(f"- {state} [{a}] [{m.date[:16]}] {m.subject}  ← {m.sender}")
-    return 0
+    return 1 if not_searched else 0

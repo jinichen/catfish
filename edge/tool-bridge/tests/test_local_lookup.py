@@ -415,3 +415,13 @@ def test_table_rows_never_pairs_values_with_wrong_header():
     # CSV 带换行的引号格拆了行 (格数对不上) → 只列值, 不把值安到别的列头上
     broken = table_rows('id,姓名,说明\n7,崔冉,第一行\n第二行 备注,x', ["备注"], ".csv")
     assert broken == ["第二行 备注; x"]
+
+
+def test_mail_not_searched_reaches_the_answer(monkeypatch):
+    """12/26: 「邮件」App 没开时, 问小鲶要说邮件没查成, 不能说没有相关邮件。"""
+    from catfish_tool_bridge import email_search
+    monkeypatch.setattr(email_search, "tool_email_search", lambda a: {"ok": False, "matches": [], "error": "「邮件」App 没开"})
+    hits = ll._mails(["合同"])
+    assert hits == [] and hits.not_searched == "「邮件」App 没开"
+    assert "邮件没查成 (「邮件」App 没开)" in ll.prompt_block({"queries": ["合同"], "block": "", "mail_not_searched": hits.not_searched})
+    assert "没查成" not in ll.prompt_block({"queries": ["合同"], "block": ""})

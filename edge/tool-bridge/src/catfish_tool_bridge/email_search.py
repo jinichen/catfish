@@ -73,6 +73,11 @@ def _build_snippet(body: str, query: str) -> str:
     return prefix + body[start:end] + suffix
 
 
+def _not_searched(stderr: str) -> list[str]:
+    """CLI 说「没查成」的那几行 (`⚠ 原因`)。12/26 起跟「没有邮件」分开。"""
+    return [ln[1:].strip() for ln in (stderr or "").splitlines() if ln.startswith("⚠")]
+
+
 def _find_catfish_email() -> str | None:
     from .email_runtime import find_email_cli
     return find_email_cli()
@@ -151,6 +156,17 @@ def tool_email_search(args: dict[str, Any]) -> dict[str, Any]:
             "error": str(e),
         }
 
+    warnings = _not_searched(result.stderr)
+    if result.returncode != 0 and warnings:
+        why = "; ".join(warnings)[:500]
+        return {
+            "ok": False,
+            "matches": [],
+            "count": 0,
+            "summary": f"邮件没查成 (不是没有邮件, 照实告诉员工原因): {why}",
+            "error": why,
+        }
+
     if result.returncode != 0:
         stderr = (result.stderr or "").strip()[:500]
         return {
@@ -186,6 +202,14 @@ def tool_email_search(args: dict[str, Any]) -> dict[str, Any]:
     # 5/18 BL-EMAIL-SEARCH-TOOL: 空 list 单独走"没找到" 文案, 让 LLM 念出来
     # 自然 ("我搜了, 没找到 X 的邮件") 比 "找到 0 封 ..." 顺口.
     if not items:
+        if warnings:
+            return {
+                "ok": True,
+                "matches": [],
+                "count": 0,
+                "summary": f"能查到的邮件里没有含 '{query}' 的, 但没查全: {'; '.join(warnings)[:500]}",
+                "warnings": warnings,
+            }
         return {
             "ok": True,
             "matches": [],

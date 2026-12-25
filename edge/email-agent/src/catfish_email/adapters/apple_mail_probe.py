@@ -43,6 +43,7 @@ from __future__ import annotations
 import logging
 import subprocess
 
+from . import apple_mail_account_map as account_map
 from .apple_mail_emlx import _detect_mail_data_dir
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,27 @@ def apple_mail_available() -> bool:
         "—— 这台机器没在用 Apple Mail (或没给完全磁盘访问权限)"
     )
     return False
+
+
+MAIL_CLOSED = "「邮件」App 没开, 里面的邮件没查成。打开「邮件」App 后再查一次"
+MAIL_NO_PERMISSION = ("「邮件」App 开着, 但 macOS 没让鲶鱼控制它, 里面的邮件没查成 "
+                      "(系统设置 → 隐私与安全性 → 自动化, 勾上「邮件」)")
+
+
+def not_searched_reason() -> str:
+    """AppleScript 和本地缓存都走不通时, 告诉员工是没开还是没给权限 (12/26)。"""
+    return MAIL_NO_PERMISSION if mail_app_running() else MAIL_CLOSED
+
+
+def skipped_but_in_use() -> str | None:
+    """这轮候选里没有 apple-mail 时调: 员工平时在用「邮件」App、只是现在没开 → 说明; 从来不用 → None。
+
+    12/26: 电脑重启后「邮件」App 没开, 定时扫描搜什么都是 0 封, 还当成「没有邮件」报。原因是
+    apple_mail_available() 为了不打扰不用 Mail 的人, 会把它悄悄跳过 —— 这里把两种人分开。
+    """
+    if account_map.recently_used() and not mail_app_running():
+        return MAIL_CLOSED
+    return None
 
 
 def unavailable_reason() -> str:

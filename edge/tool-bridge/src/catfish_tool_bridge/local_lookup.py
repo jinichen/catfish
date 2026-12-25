@@ -353,6 +353,11 @@ def _words(queries: list[str]) -> list[str]:
     return list(dict.fromkeys(w for w in out if len(w) >= 2))
 
 
+class _MailHits(list):
+    """搜到的邮件; 没查成时 (「邮件」App 没开) not_searched 是原因 (12/26)。"""
+    not_searched = ""
+
+
 def _mails(queries: list[str]) -> list[dict[str, str]]:
     """catfish-email search 是整串匹配: 「ITSS 感谢」搜不到标题里两个词都有的那封。先整串, 再一个词一个词搜,
     按「标题 + 片段里有几个词」排 (11/20)。"""
@@ -362,9 +367,14 @@ def _mails(queries: list[str]) -> list[dict[str, str]]:
     words = _words(queries)
     terms = list(dict.fromkeys([*(q for q in queries if len(q.split()) > 1), *words]))[:MAIL_TERMS]
 
+    failed: list[str] = []
+
     def one(q: str) -> list[dict[str, Any]]:
         try:
-            return list(email_search.tool_email_search({"query": q, "limit": MAILS_PER_QUERY}).get("matches") or [])
+            res = email_search.tool_email_search({"query": q, "limit": MAILS_PER_QUERY})
+            if res.get("ok") is False:
+                failed.append(str(res.get("error") or res.get("summary") or ""))
+            return list(res.get("matches") or [])
         except Exception:  # noqa: BLE001
             return []
 
@@ -380,7 +390,10 @@ def _mails(queries: list[str]) -> list[dict[str, str]]:
                 out[mid] = (score, -order, {"kind": "邮件", "title": str(m.get("subject") or "(无主题)"), "where": mid,
                                             "text": f"{m.get('sender', '')} · {str(m.get('date') or '')[:16]}"
                                                     + (f" · {m['snippet']}" if m.get("snippet") else "")})
-    return [v[2] for v in sorted(out.values(), key=lambda v: (-v[0], -v[1]))[:MAILS_KEEP]]
+    hits = _MailHits(v[2] for v in sorted(out.values(), key=lambda v: (-v[0], -v[1]))[:MAILS_KEEP])
+    if failed and not hits:
+        hits.not_searched = failed[0][:200]
+    return hits
 
 
 def _chat_text(raw: str) -> str:
@@ -612,10 +625,17 @@ async def lookup(question: str, context: str, call_llm: LLM, llm_kw: dict[str, A
         more = pick(extra, FOLLOW_CHARS)
         found, used = [*found, *extra], [*used[:2], *more, *used[2:]]
     return {"queries": [*queries, *follow], "follow": follow, "found": found, "used": used,
+            "mail_not_searched": getattr(r1["mails"], "not_searched", ""),
             "block": "\n".join(_line(f) for f in used)}
 
 
 def prompt_block(res: dict[str, Any]) -> str:
+    why = res.get("mail_not_searched")
+    note = f"注意: 这次邮件没查成 ({why})。回答时说一句邮件没查成和原因, 不要说成没有相关邮件。\n" if why else ""
+    return _prompt_block(res) + note
+
+
+def _prompt_block(res: dict[str, Any]) -> str:
     if not res.get("block"):
         return (f"\n在我电脑上的知识库 / 文件 / 邮件 / 工作日志 / 工作台对话里搜了「{'」「'.join(res.get('queries') or [])}」, 没找到相关的。\n")
     from datetime import datetime  # noqa: PLC0415

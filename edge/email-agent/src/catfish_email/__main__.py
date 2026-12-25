@@ -154,6 +154,12 @@ def _main(argv: list[str] | None = None) -> int:
             adapters: list[EmailAdapter] = [get_adapter(selected_client)]
         else:
             adapters = get_all_adapters()
+            if args.cmd == "search" and all(a.name != "apple_mail" for a in adapters):
+                from .adapters.apple_mail_probe import skipped_but_in_use
+                args.mail_skipped = skipped_but_in_use()
+                if args.mail_skipped and not adapters:
+                    print(f"⚠ {args.mail_skipped}", file=sys.stderr)
+                    return 1
             if not adapters:
                 _err("找不到任何可用邮件客户端 (Mail.app 没开 / Foxmail 没装)")
                 return 1

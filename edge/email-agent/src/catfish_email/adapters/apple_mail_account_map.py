@@ -56,6 +56,14 @@ def load() -> dict[str, dict[str, str]]:
             for k, v in accounts.items() if isinstance(v, dict)}
 
 
+def recently_used(days: int = 30) -> bool:
+    """最近还通过「邮件」App 收过信 (12/26)。这张表只在 Mail 开着时更新; 30 天没更新当作已经不用它了。"""
+    try:
+        return bool(load()) and time.time() - map_path().stat().st_mtime < days * 86400
+    except OSError:
+        return False
+
+
 def save(accounts: dict[str, dict[str, str]]) -> None:
     p = map_path()
     try:

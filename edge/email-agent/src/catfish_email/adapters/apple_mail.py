@@ -591,6 +591,7 @@ class AppleMailAdapter(EmlxFallbackMixin, EmailAdapter):
             return self._search_as(query, account=None, folder=folder, limit=limit)
 
         all_hits: list[Message] = []
+        failed: list[EmailAdapterError] = []
         for acc in all_accs:
             if len(all_hits) >= limit:
                 break
@@ -604,7 +605,10 @@ class AppleMailAdapter(EmlxFallbackMixin, EmailAdapter):
                 logger.warning(
                     "search 跨账号 %s 失败 (skip): %s", acc.address, e,
                 )
+                failed.append(e)
                 continue
+        if failed and len(failed) == len(all_accs):
+            raise failed[-1]  # 12/26: 每个账号都没查成 ≠ 没有邮件
         # 按 date 倒序 (各账号 osascript 返序无保证)
         all_hits.sort(key=lambda m: m.date or "", reverse=True)
         return all_hits[:limit]

@@ -103,6 +103,25 @@ class TestEmailSearchTool(unittest.TestCase):
         self.assertIn("退出码 1", out["summary"])
         self.assertIn("something went wrong", out["error"])
 
+    def _search(self, **kw):
+        with patch.object(email_search, "_find_catfish_email", return_value="/fake/catfish-email"), \
+             patch("subprocess.run", return_value=_fake_run(**kw)):
+            return email_search.tool_email_search({"query": "x"})
+
+    def test_mail_closed_is_not_reported_as_no_mail(self):
+        """12/26: 「邮件」App 没开 → 说没查成, 不说没找到。"""
+        out = self._search(stdout="[]", stderr="2026 WARNING log\n⚠ 「邮件」App 没开\n", returncode=1)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "「邮件」App 没开")
+        self.assertIn("没查成", out["summary"])
+        self.assertNotIn("没找到", out["summary"])
+
+    def test_partly_searched_says_so(self):
+        out = self._search(stdout="[]", stderr="⚠ Foxmail 的邮件没查成\n")
+        self.assertTrue(out["ok"])
+        self.assertIn("没查全", out["summary"])
+        self.assertEqual(out["warnings"], ["Foxmail 的邮件没查成"])
+
     def test_subprocess_timeout_returns_friendly_error(self):
         with patch.object(email_search, "_find_catfish_email", return_value="/fake/catfish-email"), \
              patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="catfish-email", timeout=10)):
