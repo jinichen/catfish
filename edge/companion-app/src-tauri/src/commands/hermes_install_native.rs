@@ -550,7 +550,10 @@ raise SystemExit(1 if bad else 0)
         println!("升级 {:.1}s", started.elapsed().as_secs_f64());
         let after = version(&paths);
         println!("新版本: {after}");
-        assert_ne!(before, after, "装完版本没变 = 没升级");
+        // 两版 Companion 钉同一个 Hermes 时 (1.3.44 → 1.3.45) 版本号本来就不变, 只验下面的健康和数据
+        if old_commit.trim() != new_commit {
+            assert_ne!(before, after, "装完版本没变 = 没升级");
+        }
         assert!(after.contains(super::super::hermes_install_base::hermes_pinned_tag().trim_start_matches('v')), "{after}");
         let problems = super::super::hermes_install_health::core_health_problems(&paths, true);
         assert!(problems.is_empty(), "{problems:?}");
