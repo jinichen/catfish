@@ -495,3 +495,122 @@ def test_钩子_分发前记下员工说话的时间(env):
             await asyncio.sleep(0.02)
 
     asyncio.run(run())
+
+
+# ── 12/26 员工说一句话, 微信最多让连着发 10 条: 先回答, 再用剩下的条数补 ─────────────
+
+class _QuotaAdapter:
+    """按 100 字一条拆; _active_sessions 有这个微信号 = 还在回答。"""
+
+    def __init__(self):
+        self._active_sessions = {}
+
+    def format_message(self, text):
+        return text
+
+    def _split_text(self, text):
+        return [text[i:i + 100] for i in range(0, len(text), 100)]
+
+
+def _report(n=30, head="# 日报"):
+    return "\n\n".join([head, *(f"第 {i} 条要闻的正文内容写在这里" for i in range(n))])
+
+
+def _pending(env):
+    return json.loads(env.store.read_text())["pending"]
+
+
+def test_先回答再补发_回答完之前一条都不发(env, monkeypatch):
+    _fail_once(env, _job())
+    monkeypatch.setattr(env.wr, "REPLY_POLL_S", 0.01)
+    ad = _QuotaAdapter()
+    ad._active_sessions[f"agent:main:weixin:dm:{CHAT}"] = object()
+
+    async def run():
+        ev = types.SimpleNamespace(source=types.SimpleNamespace(platform=types.SimpleNamespace(value="weixin"), chat_id=CHAT))
+        await env.wr.pre_gateway_dispatch_hook(event=ev, gateway=types.SimpleNamespace(adapters={"weixin": ad}))
+        await asyncio.sleep(0.15)
+        assert env.sent == []
+        ad._active_sessions.clear()
+        for _ in range(100):
+            if not env.wr._tasks:
+                break
+            await asyncio.sleep(0.02)
+
+    asyncio.run(run())
+    assert len(env.sent) == 1
+
+
+def test_剩下的条数不够_这次不补_内容还在(env):
+    _fail_once(env, _job())
+    env.wr._quota().reset(CHAT)
+    env.wr._quota().add(CHAT, 8)   # 只剩留给审批和提醒的 2 条
+    assert env.wr.resend_for_chat(CHAT, {"weixin": _QuotaAdapter()}, None) == []
+    assert env.sent == [] and "j1" in _pending(env)
+    env.wr._quota().reset(CHAT)    # 他又说了一句
+    assert env.wr.resend_for_chat(CHAT, {"weixin": _QuotaAdapter()}, None) == ["j1"]
+
+
+def test_放不下的分段发_下次说话接着_拼起来一字不少(env):
+    body = _report(90)
+    _fail_once(env, _job(), body)
+    ad, got = _QuotaAdapter(), []
+    for _ in range(10):
+        env.wr._quota().reset(CHAT)
+        done = env.wr.resend_for_chat(CHAT, {"weixin": ad}, None)
+        text = env.sent[-1][1]
+        assert len(ad._split_text(text)) <= 8
+        got.append(text.split("\n\n", 1)[1].replace(env.wr.MORE_NOTE, ""))
+        if done:
+            break
+        assert text.endswith(env.wr.MORE_NOTE)
+    assert len(got) > 2 and "\n\n".join(got) == body
+    assert env.sent[0][1].startswith("【补发】") and env.sent[1][1].startswith("【接着发】「AI六巨头日报」")
+    assert env.wr.MORE_NOTE not in env.sent[-1][1] and _pending(env) == {}
+
+
+def test_日报和它的失败补推内容一样_只补一份_两边状态都清掉(env):
+    body = _report(20)
+    _fail_once(env, _job("daily"), body + "\n\n要不要我把存储那几家单独展开算一版？")
+    _fail_once(env, _job("watcher", name="日报-失败补推"), body)
+    assert env.wr.resend_for_chat(CHAT, {"weixin": _QuotaAdapter()}, None) == ["daily", "watcher"]
+    assert len(env.sent) == 1
+    assert {j for j, _ in env.updates} == {"daily", "watcher"} and _pending(env) == {}
+
+
+def test_内容不一样的不会被当成重复(env):
+    _fail_once(env, _job("a"), "\n".join(f"甲项目第 {i} 项进展正常推进" for i in range(8)))
+    _fail_once(env, _job("b", name="周扫描"), "\n".join(f"乙项目第 {i} 项等对方回复中" for i in range(8)))
+    _fail_once(env, _job("c", name="短的"), "没有新邮件")
+    _fail_once(env, _job("d", name="短的2"), "没有新邮件")
+    assert env.wr.resend_for_chat(CHAT, {"weixin": _QuotaAdapter()}, None) == ["a", "b", "c", "d"]
+    assert len(env.sent) == 4
+
+
+def test_补到一半员工又说话_停下先回答(env):
+    ad = _QuotaAdapter()
+    _fail_once(env, _job("a"), "甲")
+    _fail_once(env, _job("b", name="乙"), "乙")
+    env.wr._orig_deliver, orig = (lambda *a, **k: (ad._active_sessions.update({CHAT: 1}), orig(*a, **k))[1]), env.wr._orig_deliver
+    assert env.wr.resend_for_chat(CHAT, {"weixin": ad}, None) == ["a"]
+    assert list(_pending(env)) == ["b"]
+
+
+def test_正常推送发到一半被拒_只留没发出去的那段(env):
+    env.jobs.append(_job())
+
+    def half(job, content, *a, **k):
+        env.wr._quota()._partial = (time.time(), "后半段\n\nTo stop or manage this job, send me a new message (e.g. \"stop reminder x\").")
+        return "live adapter send to weixin:x delivered 3 of 7 chunks, then failed: " + NOT_READY
+
+    env.wr.wrap_deliver_result(half)(_job(), "前半段\n\n后半段", None, None)
+    assert _pending(env)["j1"]["content"] == "后半段" and _pending(env)["j1"]["continued"] is True
+
+
+def test_直连提醒也只用剩下的条数(env):
+    p = _direct(env, [{"text": f"提醒{i}", "chat_id": CHAT, "kind": "message", "saved_at": time.time()} for i in range(3)])
+    env.wr._quota().reset(CHAT)
+    env.wr._quota().add(CHAT, 8)
+    ad = _FakeAdapter([])
+    _run_with_loop(lambda loop: env.wr.resend_for_chat(CHAT, {"weixin": ad}, loop))
+    assert ad.got == [] and len(p.read_text(encoding="utf-8").splitlines()) == 3

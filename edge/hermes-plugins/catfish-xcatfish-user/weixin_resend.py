@@ -31,6 +31,10 @@ hermes 认定这种失败「重试没用」, 不重试也不进它的重投队�
    这几分钟最常见 (那时整机都没 DNS), 早上的日报正好落在这个窗口。这类不用等员工说话:
    后台每分钟试一次, 网络一恢复就补上 (期限同上)。
 
+7. 12/26: 员工说一句话, 微信最多让小鲶接着发 10 条 (weixin_quota.py)。以前补发抢在回答前面推,
+   两份日报就把额度用光, 他这句话的回答反而被拒。现在等这句话回答完再补; 只用剩下的条数, 还留 2 条;
+   放不下的分段发, 他下次说话接着发; 内容一样的 (日报和它的「失败补推」) 只补一份。
+
 限流 / 断线重连这类会自己好的失败不归这里, hermes 自己按时间重试 (delivery_ledger)。
 """
 from __future__ import annotations
@@ -69,20 +73,29 @@ _orig_deliver: Optional[Callable[..., Optional[str]]] = None
 _tasks: set = set()
 
 
-_invite_mod: Any = None
+_siblings: dict[str, Any] = {}
+
+
+def _sibling(name: str) -> Any:
+    """同目录的模块, 按文件路径装, 跟本模块一样。"""
+    if name not in _siblings:
+        import importlib.util  # noqa: PLC0415
+        spec = importlib.util.spec_from_file_location(
+            f"_catfish_xcatfish_user_{name}", Path(__file__).parent / f"{name}.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _siblings[name] = mod
+    return _siblings[name]
 
 
 def _invite() -> Any:
-    """同目录的 weixin_invite.py (推送结尾带一句下一步 + 推送内容进对话记录)。按文件路径装, 跟本模块一样。"""
-    global _invite_mod
-    if _invite_mod is None:
-        import importlib.util  # noqa: PLC0415
-        spec = importlib.util.spec_from_file_location(
-            "_catfish_xcatfish_user_weixin_invite", Path(__file__).parent / "weixin_invite.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _invite_mod = mod
-    return _invite_mod
+    """推送结尾带一句下一步 + 推送内容进对话记录。"""
+    return _sibling("weixin_invite")
+
+
+def _quota() -> Any:
+    """员工说一句话后还能发几条。"""
+    return _sibling("weixin_quota")
 
 
 def _with_session_context(job: dict) -> dict:
@@ -157,8 +170,10 @@ def _save(data: dict) -> None:
 
 # ── 1. 投递结果 → 记下 / 清掉 ──────────────────────────────────────────
 
-def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]) -> Optional[str]:
-    """记下没送到的一次。返回留下的原因 ("not_ready" / "network"), 没留返回 None。"""
+def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str],
+                  rest: Optional[str] = None) -> Optional[str]:
+    """记下没送到的一次。返回留下的原因 ("not_ready" / "network"), 没留返回 None。
+    rest: 长消息发到一半被拒时没发出去的那部分, 只留它。"""
     job_id = str((job or {}).get("id") or "")
     if not job_id:
         return None
@@ -177,11 +192,13 @@ def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]
             "name": job.get("name") or job_id,
             "run_at": datetime.now().astimezone().isoformat(),
             "saved_at": time.time(),
-            "content": content,
+            "content": rest or content,
             "for_failure": bool(for_failure),
             "failures": 0,
             "reason": reason,
         }
+        if rest:
+            data["pending"][job_id]["continued"] = True
         _save(data)
     if reason == "network":
         logger.info("微信补发: 「%s」因网络断了没推出去, 网络恢复后自动补发", job.get("name") or job_id)
@@ -193,9 +210,10 @@ def note_delivery(job: dict, content: str, for_failure: bool, err: Optional[str]
 def wrap_deliver_result(orig: Callable[..., Optional[str]]) -> Callable[..., Optional[str]]:
     @functools.wraps(orig)
     def _patched(job, content, adapters=None, loop=None, *, for_failure=False, **kwargs):
+        started = time.time()
         err = orig(_with_session_context(job), content, adapters, loop, for_failure=for_failure, **kwargs)
         try:
-            note_delivery(job, content, for_failure, err)
+            note_delivery(job, content, for_failure, err, _quota().take_partial(started) if err else None)
             # 这次断网的, 以及网关重启前留下的断网待补发: 后台接着试
             start_network_retry(adapters, loop)
         except Exception:  # noqa: BLE001 —— 记不下来只是少补一次, 不能影响投递
@@ -224,6 +242,10 @@ def install() -> bool:
     _orig_deliver = cur
     _sched._deliver_result = wrap_deliver_result(cur)
     logger.info("微信补发: 定时任务投递已包上 (session not ready 的内容会留着等补发) ✓")
+    try:
+        _sibling("weixin_compat").when_adapter_module(_quota().apply, "P68")
+    except Exception:  # noqa: BLE001
+        logger.warning("微信补发: 没数上发了几条 (补发照常, 只是可能占掉回答的额度)", exc_info=True)
     try:
         _invite().install()
     except Exception:  # noqa: BLE001
@@ -350,8 +372,56 @@ def _own_secret_scope():
 def _banner(entry: dict) -> str:
     ts = _entry_ts(entry)
     when = datetime.fromtimestamp(ts).strftime("%m/%d %H:%M")
+    if entry.get("continued"):
+        return f"【接着发】「{entry.get('name') or '推送'}」{when} 那份没发完的部分。\n\n"
     why = "电脑断网" if entry.get("reason") == "network" else "微信会话过期"
     return f"【补发】这条原定 {when} 推送，当时{why}没发出去，现在补上。\n\n"
+
+
+#: 一次发不完时结尾的说明
+MORE_NOTE = "\n\n（还没完：微信一次只让我连着发几条。回我一句话，我接着发。）"
+#: 剩的条数比这还少、又放不下整份, 就先不开头, 等下一句话 (额度又是满的)
+MIN_PART = 3
+#: 两份内容有这么多行一样就当同一份 (日报和它的「失败补推」只差开头结尾)
+SAME_LINES = 0.8
+
+
+def _left(chat_id: str) -> int:
+    """补发还能用几条。tool-bridge 直连推的不经过网关, 从它留的记录里数。"""
+    direct = 0
+    try:
+        for raw in (_home() / _invite().DIRECT_SENT_FILE).read_text(encoding="utf-8").splitlines():
+            direct += str(json.loads(raw).get("chat_id")) == str(chat_id)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return _quota().left_for_resend(chat_id, direct)
+
+
+def _busy(adapters: Any, chat_id: str) -> bool:
+    """小鲶正在处理这个微信号的消息 (还没回答完)。"""
+    active = getattr(_weixin_adapter(adapters), "_active_sessions", None) or {}
+    return any(str(chat_id) in str(key) for key in list(active))
+
+
+def _line_marks(text: str) -> list[str]:
+    import hashlib  # noqa: PLC0415
+    lines = {" ".join(line.split()) for line in text.splitlines()}
+    return sorted(hashlib.sha1(line.encode()).hexdigest()[:10] for line in lines if len(line) >= 8)
+
+
+def _already_sent(data: dict, chat_id: str, text: str, now: float) -> bool:
+    """24 小时内给他补过几乎一样的。太短的 (不到 5 行) 不判, 免得把两条相似的提醒当成一条。"""
+    marks = _line_marks(text)
+    if len(marks) < 5:
+        return False
+    return any(len(set(marks) & set(r.get("marks") or [])) >= SAME_LINES * len(marks)
+               for r in data.get("recent") or []
+               if r.get("chat") == str(chat_id) and now - float(r.get("at") or 0) <= RECURRING_MAX_AGE_S)
+
+
+def _remember_sent(data: dict, chat_id: str, text: str, now: float) -> None:
+    keep = [r for r in data.get("recent") or [] if now - float(r.get("at") or 0) <= RECURRING_MAX_AGE_S]
+    data["recent"] = [*keep, {"chat": str(chat_id), "at": now, "marks": _line_marks(text)}][-20:]
 
 
 def _weixin_adapter(adapters: Any) -> Any:
@@ -384,7 +454,8 @@ def _resend_direct(chat_id: str, adapters: Any, loop: Any, now: float, only: Opt
         if now - saved > DIRECT_MAX_AGE_S.get(item.get("kind"), RECURRING_MAX_AGE_S):
             continue
         if str(item.get("chat_id")) != str(chat_id) or adapter is None \
-                or (only is not None and item.get("reason", "not_ready") != only):
+                or (only is not None and item.get("reason", "not_ready") != only) \
+                or _left(chat_id) <= 0 or _busy(adapters, chat_id):
             keep.append(item)
             continue
         err: Optional[str]
@@ -449,13 +520,37 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
             except Exception:  # noqa: BLE001
                 logger.warning("微信补发: 解析「%s」的投递目标失败", entry.get("name"), exc_info=True)
                 continue
-            one = dict(job, deliver=f"weixin:{chat_id}")
-            one.pop("failure_deliver", None)
-            err = deliver(_with_session_context(one), _banner(entry) + entry["content"], adapters, loop,
-                          for_failure=bool(entry.get("for_failure")))
+            # 日报和它的「失败补推」是同一份: 补过一份, 另一份不再占条数
             with _lock:
                 data = _load()
-                if err is None:
+                same = not entry.get("continued") and _already_sent(data, chat_id, entry["content"], now)
+            text, rest, started = entry["content"], "", time.time()
+            if not same:
+                if _busy(adapters, chat_id):
+                    break  # 他又说话了: 先回答, 答完那次接着补
+                left, adapter = _left(chat_id), _weixin_adapter(adapters)
+                text, rest = _quota().fit(adapter, _banner(entry), text, MORE_NOTE, left) if left > 0 else ("", text)
+                if not text or (rest and left < MIN_PART):
+                    logger.info("微信补发: 这次能发的条数不够了, 「%s」等员工下次说话再补", entry.get("name"))
+                    break
+            one = dict(job, deliver=f"weixin:{chat_id}")
+            one.pop("failure_deliver", None)
+            err = None if same else deliver(
+                _with_session_context(one), _banner(entry) + text + (MORE_NOTE if rest else ""), adapters, loop,
+                for_failure=bool(entry.get("for_failure")))
+            undelivered = _quota().take_partial(started) if err else None
+            with _lock:
+                data = _load()
+                if not same and (err is None or undelivered):
+                    _remember_sent(data, chat_id, entry["content"], now)
+                if undelivered:  # 发到一半被拒: 下次从没发出去的地方接着
+                    undelivered = undelivered.replace(MORE_NOTE.strip(), "").strip()
+                    entry["content"] = "\n\n".join(p for p in (undelivered, rest) if p)
+                    entry["continued"] = True
+                if err is None and rest:
+                    entry.update(content=rest, continued=True)
+                    data["pending"][job_id] = entry
+                elif err is None:
                     data["pending"].pop(job_id, None)
                     # 记这次运行在 jobs.json 里的 last_run_at (取自运行记录的那条路按它判重)
                     data["sent"][job_id] = job.get("last_run_at") if _same_run(job, entry) else entry.get("run_at")
@@ -472,8 +567,12 @@ def resend_for_chat(chat_id: str, adapters: Any, loop: Any, now: Optional[float]
                     else:
                         data["pending"][job_id] = entry
                 _save(data)
+            if err is None and rest:
+                logger.info("微信补发: 「%s」先补了一部分, 剩下的等员工下次说话接着发", entry.get("name"))
+                break
             if err is None:
-                logger.info("微信补发: 「%s」已补发到微信", entry.get("name"))
+                logger.info("微信补发: 「%s」%s", entry.get("name"),
+                            "跟刚补过的一样, 不重复发" if same else "已补发到微信")
                 if _same_run(job, entry):
                     try:
                         update_job(job_id, {"last_delivery_error": None, "last_status": "ok"})
@@ -564,7 +663,39 @@ def _is_weixin(source: Any) -> bool:
     return str(getattr(platform, "value", platform) or "").lower() == "weixin"
 
 
+#: 多久看一次回答完了没有; 最多等多久 (他一直没理审批之类), 过了就等他下一句话
+REPLY_POLL_S = 1.0
+REPLY_WAIT_MAX_S = 1800
+
+
+def wait_until_answered(chat_id: str, adapters: Any) -> bool:
+    """等小鲶回答完这句话再补发。连着两次看都没在处理才算 (一条接一条说时中间会空一下)。"""
+    if getattr(_weixin_adapter(adapters), "_active_sessions", None) is None:
+        return True
+    end, idle = time.monotonic() + REPLY_WAIT_MAX_S, 0
+    while time.monotonic() < end:
+        time.sleep(REPLY_POLL_S)
+        idle = 0 if _busy(adapters, chat_id) else idle + 1
+        if idle >= 2:
+            return True
+    return False
+
+
+_waiting: set[str] = set()
+
+
 def _on_weixin_message(chat_id: str, adapters: Any, loop: Any) -> None:
+    with _lock:
+        if chat_id in _waiting:
+            return  # 上一句话那次还在等回答完, 等到了一起补
+        _waiting.add(chat_id)
+    try:
+        answered = wait_until_answered(chat_id, adapters)
+    finally:
+        with _lock:
+            _waiting.discard(chat_id)
+    if not answered:
+        return
     resend_for_chat(chat_id, adapters, loop)
     start_network_retry(adapters, loop)  # 员工说话了但别的号还在等网络: 接着试
 
@@ -580,6 +711,7 @@ async def pre_gateway_dispatch_hook(event: Any = None, gateway: Any = None, **_:
             return None
         loop = asyncio.get_running_loop()
         chat_id = str(source.chat_id)
+        _quota().reset(chat_id)
         try:
             # 分发前做完: 记下他说话的时间; tool-bridge 直连推过的提醒补进对话, 这一轮小鲶就看得到
             await asyncio.to_thread(_invite().on_inbound, chat_id)

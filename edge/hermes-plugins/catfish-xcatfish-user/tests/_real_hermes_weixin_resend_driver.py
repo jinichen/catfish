@@ -216,6 +216,81 @@ def main() -> None:
         finally:
             reset_multiplex_context(tok)
 
+    # 12/26 真机: 员工说一句话后微信只收 10 条, 补发两份日报把额度用光, 他这句话的回答被拒。
+    # 用网关真正用的微信适配器, 只把最底下的 HTTP 换成「第 11 条起拒绝」的假接口
+    mod = wr._sibling("weixin_compat").current_module()
+    report("条数统计装在网关真正用的微信模块上", getattr(mod._send_items, "_catfish_quota", False), mod.__name__)
+    from gateway.config import PlatformConfig
+    real = mod.WeixinAdapter(PlatformConfig(enabled=True, token="t", extra={"account_id": "a", "send_chunk_delay_seconds": "0"}))
+    real._send_session = object()
+    real._token = "t"
+    wire: list[str] = []
+    room = {"n": 10}
+
+    async def fake_post(session, **kw):
+        if kw.get("endpoint") != mod.EP_SEND_MESSAGE:
+            return {"ret": 0}
+        if room["n"] <= 0:
+            return {"ret": -2, "errmsg": "prepare failed"}
+        room["n"] -= 1
+        wire.append(kw["payload"]["msg"]["item_list"][0]["text_item"]["text"])
+        return {"ret": 0}
+
+    mod._api_post = fake_post
+    adapters3 = {WEIXIN: real}
+    paras = [f"## 第 {i} 节\n\n" + "\n".join(f"- 第 {i} 节第 {k} 条要闻, 数字 {i * 100 + k}, 后面是解释说明的文字" for k in range(30))
+             for i in range(9)]
+    body = "\n\n".join(paras)
+    room["n"] = 0
+    ids = []
+    for nm, txt in (("额度日报", body + "\n\n要不要我展开讲一条？"), ("额度日报-失败补推", body)):
+        j = cj.create_job(prompt="x", schedule="30 9 * * 1-5", name=nm, deliver=f"weixin:{CHAT}")
+        cj.update_job(j["id"], {"last_run_at": _dt.datetime.now().astimezone().isoformat()})
+        e = sched._deliver_result(cj.get_job(j["id"]), txt, adapters3, loop)
+        cj.update_job(j["id"], {"last_delivery_error": e, "last_status": "delivery_failed"})
+        ids.append(j["id"])
+    wr.REPLY_POLL_S = 0.05
+
+    def say_something() -> bool:
+        """员工发一句话, 小鲶答一句, 答完再补发。返回回答有没有送到。"""
+        room["n"] = 10
+        real._active_sessions[f"agent:main:weixin:dm:{CHAT}"] = asyncio.Event()
+        ev = types.SimpleNamespace(source=types.SimpleNamespace(platform=WEIXIN, chat_id=CHAT))
+        asyncio.run_coroutine_threadsafe(
+            wr.pre_gateway_dispatch_hook(event=ev, gateway=types.SimpleNamespace(adapters=adapters3)), loop).result(10)
+        _t.sleep(0.5)
+        before = len(wire)
+        ok = asyncio.run_coroutine_threadsafe(real.send(CHAT, "这是对员工这句话的回答"), loop).result(30).success
+        first = len(wire) == before + 1 and "回答" in wire[-1]
+        real._active_sessions.clear()
+        for _ in range(400):
+            if not wr._tasks:
+                break
+            _t.sleep(0.05)
+        return ok and first
+
+    rounds = []
+    for _ in range(4):
+        start = len(wire)
+        rounds.append((say_something(), len(wire) - start, room["n"]))
+        if not any(i in json.loads(Path(os.environ["CATFISH_HOME"], "weixin_resend.json").read_text())["pending"] for i in ids):
+            break
+    got = "\n".join(wire)
+    lines = [ln for ln in body.splitlines() if ln.startswith("- ")]
+    report("员工的回答每次都先送到, 补发后还剩 2 条以上", len(rounds) > 1 and all(a and left >= 2 for a, _, left in rounds), str(rounds))
+    missing = [ln for ln in lines if got.count(ln[2:]) != 1]
+    report("日报分几次补完, 每行正好一次, 失败补推那份不重复发", not missing and "接着发" in got, f"{rounds} {len(missing)} {missing[:2]}")
+    report("两个任务的没送达状态都清掉了", all(cj.get_job(i).get("last_delivery_error") is None for i in ids))
+    # 正常推送碰上额度用光: 只留没发出去的那几段
+    room["n"] = 3
+    j = cj.create_job(prompt="x", schedule="30 9 * * 1-5", name="半截日报", deliver=f"weixin:{CHAT}")
+    at = len(wire)
+    sched._deliver_result(cj.get_job(j["id"]), body, adapters3, loop)
+    kept = json.loads(Path(os.environ["CATFISH_HOME"], "weixin_resend.json").read_text())["pending"].get(j["id"], {}).get("content", "")
+    sent_part = "\n".join(wire[at:])
+    report("推到一半被拒: 只留没发出去的部分", len(wire) == at + 3 and bool(kept) and "To stop or manage" not in kept
+           and all((ln[2:] in sent_part) != (ln[2:] in kept) for ln in lines), f"{len(wire) - at} {len(kept)}")
+
     # 钩子名在 hermes 的合法清单里, 并且 hermes 会 await async 回调
     from hermes_cli.plugins import VALID_HOOKS
     report("pre_gateway_dispatch 是 hermes 认的钩子", "pre_gateway_dispatch" in VALID_HOOKS)
