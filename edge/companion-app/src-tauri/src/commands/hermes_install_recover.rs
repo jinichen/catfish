@@ -19,6 +19,17 @@ use super::hermes_install_state::{
     remove_any, write_transaction, BootstrapPaths, TransactionRecord,
 };
 
+#[cfg(not(target_os = "windows"))]
+fn retire_backup(paths: &BootstrapPaths, backup: &std::path::Path) -> Result<()> {
+    super::hermes_install_prune::retire(paths, backup);
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn retire_backup(_paths: &BootstrapPaths, backup: &std::path::Path) -> Result<()> {
+    remove_any(backup)
+}
+
 /// 崩溃恢复：staging 解压完成就复用；已经切换到半成品则恢复旧版本。
 pub(crate) fn recover_interrupted_transaction(paths: &BootstrapPaths) -> Result<Option<PathBuf>> {
     let Ok(bytes) = std::fs::read(&paths.transaction_file) else {
@@ -83,7 +94,7 @@ pub(crate) fn recover_interrupted_transaction(paths: &BootstrapPaths) -> Result<
             if preserve_backup {
                 log::warn!("现场残缺 Hermes 已保留用于诊断: {}", backup.display());
             } else {
-                remove_any(&backup)?;
+                retire_backup(paths, &backup)?;
             }
         }
         remove_any(&paths.transaction_file)?;

@@ -28,7 +28,7 @@ use super::hermes_install_base::{
     STAGE_READY_MARKER,
 };
 #[cfg(not(target_os = "windows"))]
-use super::hermes_install_health::{core_health_problems, installed_hermes_commit_at};
+use super::hermes_install_health::{is_complete_install, installed_hermes_commit_at};
 use super::hermes_install_state::remove_any;
 #[cfg(not(target_os = "windows"))]
 use super::hermes_install_state::BootstrapPaths;
@@ -244,9 +244,10 @@ pub(crate) fn activate_stage(
         None,
     );
     let backup = if paths.install_dir.exists() {
-        // 一个完整但版本较旧的安装只是普通 backup；缺 venv/.install_method 等
+        // 一个完整但版本较旧的安装只是普通 backup, 升级成功后就删 (12/26 之前拿 core_health_problems
+        // 判断, 版本不同也算有问题, 每次升级都多留 1 GB)；缺 venv/.install_method 等
         // 现场半成品则改名为 .broken-* 并保留，既不挡 fresh install，也不丢诊断线索。
-        let preserve = !core_health_problems(paths, false).is_empty();
+        let preserve = !is_complete_install(&paths.install_dir);
         let backup_path = paths.unique_sibling(if preserve { "broken" } else { "backup" });
         Some(PreviousInstall {
             path: backup_path,

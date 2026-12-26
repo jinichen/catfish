@@ -79,6 +79,8 @@ pub mod hermes_install_artifacts; // 离线安装包定位 (8/15 从 hermes_inst
 pub mod hermes_install_base;      // 常量 + 进度上报 + pinned 版本 (8/15 切出, 是其余几层的地基)
 pub mod hermes_install_health;    // 版本解析 + 健康检查 (8/15 切出)
 pub(crate) mod hermes_memory_plugin_refresh; // 11/30 Hermes 健康时单独换上安装包里新的 catfish-memory 插件
+#[cfg(not(target_os = "windows"))]
+pub mod hermes_install_prune;     // 12/26 升级换下来的旧 Hermes 清掉, 装坏的留最近一份
 pub mod hermes_install_recover;   // 中断事务恢复 + 装机锁 (8/15 切出)
 pub mod hermes_install_state;     // 落盘状态 + 原子写 (8/15 切出)
 pub mod hermes_install_steps;     // Unix 装机步骤 + Windows 共用的附加依赖安装

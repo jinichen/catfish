@@ -140,6 +140,21 @@ pub(crate) fn core_health_problems(paths: &BootstrapPaths, require_completion_ma
     problems
 }
 
+/// 这一份 (不管哪个版本) 装完整过、现在也没缺东西。跟 core_health_problems 的差别: 不要求是当前钉的版本。
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn is_complete_install(dir: &Path) -> bool {
+    let finished_commit = std::fs::read(dir.join(COMPLETION_MARKER))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<CompletionRecord>(&bytes).ok())
+        .map(|marker| marker.commit);
+    dir.join("pyproject.toml").is_file()
+        && executable_exists(&hermes_venv_python(dir))
+        && executable_exists(&hermes_venv_tool(dir, "hermes"))
+        && stamp_problem(dir).is_none()
+        && finished_commit.is_some()
+        && finished_commit == installed_hermes_commit_at(dir)
+}
+
 pub(crate) fn source_stage_ready(stage: &Path) -> bool {
     stage.join(STAGE_READY_MARKER).is_file()
         && stage.join("pyproject.toml").is_file()

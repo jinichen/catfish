@@ -44,7 +44,7 @@ use super::hermes_install_steps::{
     rollback_install,
 };
 #[cfg(not(target_os = "windows"))]
-use super::hermes_install_native;
+use super::{hermes_install_native, hermes_install_prune::{clean_old_installs, retire}};
 
 /// 一步装机: 报"进行中" → 做 → 报"完成"。失败原样往上抛, 由 bootstrap_locked 回滚。
 #[cfg(not(target_os = "windows"))]
@@ -295,6 +295,7 @@ pub(crate) fn bootstrap_locked(
         // 这个安装包里的那一份」(安装指纹, 跟 Windows 同一套): 文件在但版本旧, 一样
         // 要重装 —— 否则升级 Companion 带来的新 wheel 永远到不了老机器。
         refresh_addons(resource_dir, paths);
+        clean_old_installs(paths);
         // 11/06: 换过安装目录后 launchd 服务还指着老目录里的启动器 (1.2.79 升 hermes v0.23 撞到) → 重新生成
         #[cfg(target_os = "macos")]
         super::hermes_install_gateway::repair_launchd_launcher(paths);
@@ -424,10 +425,11 @@ pub(crate) fn bootstrap_locked(
         if backup.preserve {
             log::warn!("现场残缺 Hermes 已保留用于诊断: {}", backup.path.display());
         } else {
-            remove_any(&backup.path)?;
+            retire(paths, &backup.path);
         }
     }
     remove_any(&paths.transaction_file)?;
+    clean_old_installs(paths);
     let _ = remove_any(&paths.last_error_file);
     report(
         reporter,

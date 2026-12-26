@@ -550,14 +550,21 @@ raise SystemExit(1 if bad else 0)
         println!("升级 {:.1}s", started.elapsed().as_secs_f64());
         let after = version(&paths);
         println!("新版本: {after}");
-        // 两版 Companion 钉同一个 Hermes 时 (1.3.44 → 1.3.45) 版本号本来就不变, 只验下面的健康和数据
-        if old_commit.trim() != new_commit {
+        // 两版 Companion 钉同一个 Hermes 时 (1.3.44 → 1.3.45) 版本号本来就不变, 只验下面的健康和数据;
+        // 两边给同一个目录时 (没有老归档, 只验换版本的过程) 也一样
+        if old_commit.trim() != new_commit && std::env::var("CATFISH_TEST_RUNTIME_OLD") != std::env::var("CATFISH_TEST_RUNTIME") {
             assert_ne!(before, after, "装完版本没变 = 没升级");
         }
         assert!(after.contains(super::super::hermes_install_base::hermes_pinned_tag().trim_start_matches('v')), "{after}");
         let problems = super::super::hermes_install_health::core_health_problems(&paths, true);
         assert!(problems.is_empty(), "{problems:?}");
         assert!(!paths.install_dir.join(".git").exists());
+        // 12/26: 正常升级不留旧版 (原来每次留一份 1 GB 的 .catfish-hermes-broken-*)
+        let kept: Vec<String> = std::fs::read_dir(&paths.hermes_home).unwrap().flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".catfish-hermes-broken-") || n.starts_with(".catfish-hermes-backup-"))
+            .collect();
+        assert!(kept.is_empty(), "{kept:?}");
         assert_eq!(std::fs::read_to_string(paths.hermes_home.join("memories/MEMORY.md")).unwrap(), "爱用表格");
         let out = crate::services::process::background_command(paths.install_dir.join("venv/bin/python"))
             .args(["-c", "import PIL.Image, sqlcipher3, jieba, yaml, playwright.sync_api, gateway.run, run_agent"])
