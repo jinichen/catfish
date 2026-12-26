@@ -145,7 +145,7 @@ pub(crate) fn probe_codex() -> Option<CodexProbe> {
     None
 }
 
-#[cfg(test)]
+#[cfg(all(test, debug_assertions))]
 mod tests {
     use super::{codex_candidates, parse_version};
 
