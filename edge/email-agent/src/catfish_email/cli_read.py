@@ -163,7 +163,8 @@ def _cmd_list(adapters: list[EmailAdapter], args) -> int:
             try:
                 accs = adapter.list_accounts()
                 accounts_to_query = [a.address for a in accs] or [None]
-            except EmailAdapterError as e:
+            except (EmailAdapterError, OSError) as e:
+                # 12/26: 读不到 Foxmail 的目录 (PermissionError) 时整条命令崩掉, 「邮件」App 的信也列不出来
                 errors.append(f"[{adapter.name}] 列账号失败: {e}")
                 continue
 

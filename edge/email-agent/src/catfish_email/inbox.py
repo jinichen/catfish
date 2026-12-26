@@ -145,7 +145,25 @@ def get_all_adapters() -> list[EmailAdapter]:
         except (DataNotFoundError, ImportError, NotImplementedError, ClientNotRunningError) as e:
             logger.debug("adapter %s 不可用 (skip): %s", c, e)
             continue
-    return adapters
+    try:
+        return _without_unused_foxmail(adapters)
+    except Exception as e:  # noqa: BLE001 — 只为少说一句话的判断, 不许把收信弄坏
+        logger.warning("Foxmail 用没用过判断出错, 按原样处理: %s", e)
+        return adapters
+
+
+def _without_unused_foxmail(adapters: list[EmailAdapter]) -> list[EmailAdapter]:
+    """读不到、又早就不用的 Foxmail 不算进来, 免得每次都报「Foxmail 的邮件没查成」(12/26)。
+
+    只有它一个来源、「邮件」App 也不在用时留着: 那时去掉它, 员工就不知道为什么一封都没有了。
+    """
+    from .adapters import apple_mail_probe, foxmail_probe  # noqa: PLC0415
+
+    fox = [a for a in adapters if a.name == "foxmail_mac"]
+    if not fox or not foxmail_probe.unreadable(fox[0].profiles_dir) or foxmail_probe.recently_used():
+        return adapters
+    others = [a for a in adapters if a.name != "foxmail_mac"]
+    return others if others or apple_mail_probe.skipped_but_in_use() else adapters
 
 
 def _get_adapter_explicit(client: str) -> EmailAdapter:
