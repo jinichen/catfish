@@ -12,6 +12,8 @@ import importlib.util
 import re
 from pathlib import Path
 
+import pytest
+
 _DIR = Path(__file__).resolve().parent.parent
 _REPO = _DIR.parents[2]
 
@@ -58,7 +60,7 @@ def test_guards_recognize_the_lead():
 
 def test_every_hermes_notice_has_chinese():
     """钉上游原文: 改了措辞这里先红, 不要等员工再看到英文。"""
-    copy = importlib.import_module("agent.turn_failure_copy")
+    copy = pytest.importorskip("agent.turn_failure_copy", reason="要真 hermes")
     m = _mod()
     for name in ("FAILED_TURN_NOTICE", "PARTIAL_FAILED_TURN_NOTICE", "AUTOMATION_INTERRUPTED_NOTICE", "LOST_CHAT_TURN_NOTICE"):
         zh = m.notice_zh(getattr(copy, name))
@@ -68,6 +70,7 @@ def test_every_hermes_notice_has_chinese():
 
 
 def test_live_reply_notice_is_chinese(monkeypatch):
+    pytest.importorskip("agent.turn_failure_copy", reason="要真 hermes")
     from agent import i18n
     from agent.turn_failure_copy import PARTIAL_FAILED_TURN_NOTICE
     from gateway import session_unattended_unknown as lost
