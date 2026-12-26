@@ -30,6 +30,7 @@ import logging
 import re
 import time
 import unicodedata
+from contextvars import ContextVar
 from typing import Optional
 
 logger = logging.getLogger("catfish.xcatfish_user.plugin")
@@ -549,31 +550,87 @@ def _created_seconds(message) -> Optional[float]:
         return None
 
 
-def wrap_process_message(orig, extract_text):
-    """包 WeixinAdapter._process_message(self, message)。只在放行条件全满足时从去重缓存里删掉那一条。"""
-    import hashlib
+# 12/26 08:34: 员工给新审批回的「1」又被吞了 —— 微信适配器把指纹改成了 `content:v2:…`, 这里还按旧格式去缓存里
+# 找, 一直找不到 (测试用的假适配器也是旧格式, 没报)。现在自己记上一次同样的话, 不猜指纹格式; 该放行时让
+# 去重器忘掉这条内容指纹。普通的话 5 分钟内原样再发一遍也被悄悄丢掉, 员工以为小鲶没反应: 一起按「是不是新发的」判。
 
+#: 发送时间差这么多才算又发了一次 (通道重投带的是原来的发送时间)
+_RESENT_GAP_S = 2.0
+#: 跟适配器的去重时长一样 (MESSAGE_DEDUP_TTL_SECONDS)
+_SAME_TEXT_TTL_S = 300.0
+_same_text: dict = {}                        # (发送人, 文字) → (收到时间, 发送时间, client_id)
+_let_through: ContextVar[bool] = ContextVar("catfish_weixin_let_through", default=False)
+
+
+def is_sent_again(prev: tuple, created_s: Optional[float], client_id: str) -> bool:
+    """员工自己又发了一遍 (不是通道把同一条再投一次): 发送时间更晚, 而且不是同一个 client_id。"""
+    _, prev_created, prev_client = prev
+    if created_s is None or prev_created is None or (client_id and client_id == prev_client):
+        return False
+    return created_s - prev_created > _RESENT_GAP_S
+
+
+def _open_dedup(adapter) -> None:
+    """包这个适配器的内容去重器: 当前消息判定要放行时, 先忘掉它的内容指纹再查。"""
+    dedup = getattr(adapter, "_dedup", None)
+    orig = getattr(dedup, "is_duplicate", None)
+    if orig is None or getattr(orig, "_catfish_p56", False):
+        return
+
+    def is_duplicate(key):
+        if _let_through.get() and str(key).startswith("content:"):
+            dedup._seen.pop(key, None)
+        return orig(key)
+
+    is_duplicate._catfish_p56 = True
+    dedup.is_duplicate = is_duplicate
+
+
+def _allow_repeat(message: dict, text: str) -> bool:
+    """这条跟 5 分钟内的上一条一字不差时, 要不要放行。顺手记下这次。"""
+    now = time.time()
+    created = _created_seconds(message)
+    client = str(message.get("client_id") or "")
+    key = (str(message.get("from_user_id") or "").strip(), text)
+    for k in [k for k, v in _same_text.items() if now - v[0] >= _SAME_TEXT_TTL_S]:
+        _same_text.pop(k, None)
+    prev = _same_text.get(key)
+    allow = False
+    if prev is not None:
+        allow = is_sent_again(prev, created, client)
+        if parse_approval_reply(text):
+            # 审批回答: 发在当前审批提示之前的一律不放行, 不能替员工同意他没看见的事
+            allow = (allow and created >= _PROMPT_SENT_AT - _CLOCK_SLACK_S) \
+                or should_bypass_content_dedup(prev[0], created, _PROMPT_SENT_AT, _LAST_RESOLVED_AT)
+            if created is None:
+                logger.warning("P56 重复的审批回答 %r 没有 create_time_ms, 按重复丢弃 (宁可多问)", text)
+        logger.info("P56 %.0fs 内一样的话 (%d 字): %s", now - prev[0], len(text),
+                    "员工又发了一次, 放行" if allow else "通道重投, 丢弃")
+    if prev is None or allow:
+        _same_text[key] = (now, created, client)
+    return allow
+
+
+def wrap_process_message(orig, extract_text):
+    """包 WeixinAdapter._process_message(self, message)。"""
     async def patched(self, message):
         global _LOGGED_FIELDS
+        allow = False
         try:
             if not _LOGGED_FIELDS and isinstance(message, dict):
                 _LOGGED_FIELDS = True
                 logger.info("P56 微信入站消息字段 (只记字段名, 核对有没有发送时间): %s", sorted(message.keys()))
             text = extract_text(message.get("item_list") or []) if isinstance(message, dict) else ""
-            if text and parse_approval_reply(text):
-                sender = str(message.get("from_user_id") or "").strip()
-                key = f"content:{sender}:{hashlib.md5(text.encode()).hexdigest()}"   # 跟 weixin.py:1485 同式
-                seen = getattr(getattr(self, "_dedup", None), "_seen", None)
-                prev = seen.get(key) if isinstance(seen, dict) else None
-                created = _created_seconds(message)
-                if should_bypass_content_dedup(prev, created, _PROMPT_SENT_AT, _LAST_RESOLVED_AT):
-                    seen.pop(key, None)
-                    logger.info("P56 放行重复的审批回答 %r (上一次 %.0fs 前; 之后有新审批或当前审批还没回答)", text, time.time() - prev)
-                elif prev is not None and created is None:
-                    logger.warning("P56 重复的审批回答 %r 没有 create_time_ms, 按重复丢弃 (宁可多问)", text)
+            if text:
+                _open_dedup(self)
+                allow = _allow_repeat(message, text)
         except Exception as e:  # noqa: BLE001 — 判断出错就走原逻辑
-            logger.debug("P56 判断异常 (走原逻辑): %s", e)
-        return await orig(self, message)
+            logger.warning("P56 判断异常 (走原逻辑): %s", e)
+        token = _let_through.set(allow)
+        try:
+            return await orig(self, message)
+        finally:
+            _let_through.reset(token)
 
     patched._catfish_p56 = True
     return patched
@@ -594,4 +651,4 @@ def _apply_p56(_wx) -> None:
     if getattr(orig, "_catfish_p56", False):
         return
     cls._process_message = wrap_process_message(orig, extract)
-    logger.info("P56 微信连着回「1」不被去重吞掉 patched")
+    logger.info("P56 微信里一样的话再发一次 (含连着回「1」) 不被去重吞掉 patched")

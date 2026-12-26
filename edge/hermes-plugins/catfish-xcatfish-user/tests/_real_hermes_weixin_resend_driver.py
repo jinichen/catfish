@@ -291,6 +291,40 @@ def main() -> None:
     report("推到一半被拒: 只留没发出去的部分", len(wire) == at + 3 and bool(kept) and "To stop or manage" not in kept
            and all((ln[2:] in sent_part) != (ln[2:] in kept) for ln in lines), f"{len(wire) - at} {len(kept)}")
 
+    # 12/26 真机: 员工给新审批回的「1」、原样再发一遍的话都被适配器的内容去重悄悄丢掉
+    sys.path.insert(0, str(PLUGIN_DIR))
+    import plugin_approval_ux as ux
+    ux._apply_p56(mod)
+    seen_texts: list[str] = []
+    real._enqueue_text_event = lambda event: seen_texts.append(event.text)
+    real._is_dm_intake_allowed = lambda sender: True
+    real._is_dm_sender_approved = lambda sender, chat: True
+    real._poll_session = object()
+    real._typing_cache.set(CHAT, "ticket")
+    n_msg = [0]
+
+    def inbound(text, created, client=None):
+        n_msg[0] += 1
+        asyncio.run_coroutine_threadsafe(real._process_message({
+            "from_user_id": CHAT, "message_id": f"in{n_msg[0]}", "client_id": client or f"c{n_msg[0]}",
+            "create_time_ms": int(created * 1000), "context_token": "ct",
+            "item_list": [{"type": mod.ITEM_TEXT, "text_item": {"text": text}}]}), loop).result(10)
+
+    t0 = _t.time()
+    inbound("1", t0 - 30)
+    ux.format_approval_prompt("rm -r x", "recursive delete")
+    inbound("1", t0 - 30, "c1")
+    held = list(seen_texts)
+    inbound("1", _t.time() + 5)
+    report("真适配器: 新审批后再回的「1」收得到, 旧「1」重投不能替员工批准", held == ["1"] and seen_texts == ["1", "1"],
+           f"{held} {seen_texts}")
+    seen_texts.clear()
+    inbound("把测试文件删掉", t0, "s1")
+    inbound("把测试文件删掉", t0, "s1")
+    once = list(seen_texts)
+    inbound("把测试文件删掉", t0 + 12, "s2")
+    report("真适配器: 一样的话再发一次收得到, 通道重投照旧丢", len(once) == 1 and len(seen_texts) == 2, f"{once} {seen_texts}")
+
     # 钩子名在 hermes 的合法清单里, 并且 hermes 会 await async 回调
     from hermes_cli.plugins import VALID_HOOKS
     report("pre_gateway_dispatch 是 hermes 认的钩子", "pre_gateway_dispatch" in VALID_HOOKS)
