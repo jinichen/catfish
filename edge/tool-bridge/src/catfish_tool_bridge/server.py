@@ -185,6 +185,14 @@ async def _handle_request(req: Dict[str, Any]) -> Dict[str, Any]:
     if method == "wiki/guard_check":   # 11/08 界面建页 / 改关系前的校验 (相似名 / 关系类型 / 引用不存在的页)
         from . import wiki_guard  # noqa: PLC0415
         return _success(req_id, await asyncio.to_thread(wiki_guard.check, params))
+    if method in ("wiki/progress_list", "wiki/progress_resolve", "wiki/progress_check"):   # 12/26 进度过时的页, 员工点同意才改
+        from . import wiki_progress  # noqa: PLC0415
+        run = {"wiki/progress_list": wiki_progress.list_pending, "wiki/progress_resolve": wiki_progress.resolve,
+               "wiki/progress_check": lambda _p: wiki_progress.check_once(manual=True)}[method]
+        try:
+            return _success(req_id, await asyncio.to_thread(run, params))
+        except ValueError as e:
+            return _error(req_id, INVALID_PARAMS, str(e))
     if method in ("wiki/types", "wiki/type_entry", "wiki/props_propose", "wiki/props_apply"):
         from . import wiki_types  # noqa: PLC0415
         if method == "wiki/types":
@@ -495,14 +503,17 @@ async def serve_forever(socket_path: Path) -> None:
         alarm_task = asyncio.create_task(local_pim.alarm_loop())
 
     # 12/12: 记忆快满了 (过 90%) 小鲶自己先准备整理建议, 再提醒员工去批 (memory_auto_compact.py)。mac / Windows 都跑。
-    from . import memory_auto_compact  # noqa: PLC0415
+    from . import memory_auto_compact, wiki_progress  # noqa: PLC0415
     memory_task = asyncio.create_task(memory_auto_compact.watch_loop())
+    # 12/26: 对话里说了新进展, 知识库对应的页过时了 → 准备好改法等员工点头 (wiki_progress.py)
+    progress_task = asyncio.create_task(wiki_progress.watch_loop())
 
     try:
         async with server:
             await server.serve_forever()
     finally:
         memory_task.cancel()
+        progress_task.cancel()
         if alarm_task is not None:
             alarm_task.cancel()
         # 优雅关闭 mcp servers (subprocess 资源)

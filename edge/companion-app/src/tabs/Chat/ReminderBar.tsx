@@ -26,6 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import {
   Alarm,
+  Books,
   ChatCircle,
   Check,
   CheckCircle,
@@ -47,6 +48,7 @@ import { localIso, PREP_SOON_MS } from "../../lib/advancePrep";
 import { roomAskJobName, roomAskJobPrompt, roomAskTodo } from "../../lib/roomAsks";
 import { useRemindersStore, useVisibleReminders } from "../../store/reminders";
 import { useUIStore } from "../../store/ui";
+import { useWikiProgressStore } from "../../store/wikiProgress";
 import { useAgentStore } from "../../store/agent";
 import CronResultDialog from "./CronResultDialog";
 
@@ -60,6 +62,7 @@ const ICONS: Record<Reminder["kind"], Icon> = {
   cron: CheckCircle,
   routine: Repeat,
   ask: HandWaving,
+  wiki: Books,
 };
 
 /** 11/24 unslop: 原 emoji → Phosphor 线性图标; 没做成的托管任务用错误色 (跟这条的 --reminder-accent 一致) */
@@ -171,6 +174,14 @@ export default function ReminderBar() {
       // 结尾问了一句的: 回了才收 (「连上内网回我一句」常常要过几小时才答得了)
       if (current.cron.question) store.awaitReply(current.id, agentName);
       else store.markStarted(current.id);
+      setIndex(0);
+      return;
+    }
+    // 知识库进度过时: 去知识库打开核对弹窗
+    if (current.kind === "wiki") {
+      useWikiProgressStore.getState().setOpen(true);
+      useUIStore.getState().setActiveTab("wiki");
+      store.markStarted(current.id);
       setIndex(0);
       return;
     }

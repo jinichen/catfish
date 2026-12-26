@@ -268,6 +268,18 @@ def register(ctx) -> None:
         except Exception as e:
             logger.warning("catfish-xcatfish-user journal guard register fail: %s", e)
 
+        # 12/26: 知识库页只能走 catfish_wiki_update / create 改 (直接写文件没有备份)。见 wiki_file_guard.py。
+        try:
+            _specK = _iuJ.spec_from_file_location(
+                "_catfish_xcatfish_user_wiki_file_guard", _PathJ(__file__).parent / "wiki_file_guard.py",
+            )
+            _wg = _iuJ.module_from_spec(_specK)
+            _specK.loader.exec_module(_wg)
+            ctx.register_hook("pre_tool_call", _wg.wiki_file_guard_hook)
+            logger.info("catfish-xcatfish-user: 知识库页直接写文件守卫 ✓")
+        except Exception as e:
+            logger.warning("catfish-xcatfish-user 知识库页直接写文件守卫注册失败: %s", e)
+
         # 12/21: 小鲶不许自己开 shell 钩子 / webhook (写 config.yaml hooks / 一键放行就能绕过审批)。见 hooks_guard.py。
         try:
             _specH = _iuJ.spec_from_file_location(

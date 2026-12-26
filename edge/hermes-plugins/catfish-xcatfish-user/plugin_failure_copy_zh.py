@@ -15,6 +15,12 @@
 这里只负责外面那层: `agent.turn_failure_copy.exhausted_copy` 是写死的英文 (不走 t(), 语言包盖不到),
 display.language 是 zh 时换成中文, 原因原样放最后 —— 原因怎么说由网关决定, 这里不再猜。
 
+# 12/26 加: 「这一轮没做完」那句
+
+失败回复后面还跟着一句英文 (This turn did not complete. Some actions may already have run; …),
+员工看不懂, 也就不知道有些操作可能已经做了。微信 / 电话 / Companion 当场收到的都在发送前换成中文;
+库里存的那行仍是英文 (hermes 自己按原文认它), Companion 显示时换 (src/lib/failedTurn.ts)。
+
 # 只换 zh
 
 员工机 display.language 是 zh (Companion 写)。开发机切英文看到的还是上游原文。
@@ -43,7 +49,48 @@ def failure_copy_zh(attempts: int, summary: str, reset_text: Optional[str]) -> s
     return f"这次没能从模型拿到回复 (试了 {attempts} 次)。{nxt}\n\n原因: {summary}"
 
 
+#: hermes 原文开头 → 中文。按开头认, 上游后半句微调也还认得
+NOTICES_ZH = (
+    ("This turn did not complete.", "这一轮没做完。中断前有些操作可能已经做了：先看看做到哪一步，再决定要不要重发。"),
+    ("Your request was not processed.", "这条还没处理，什么都没做。需要的话再发一次。"),
+    ("An automated delivery was interrupted", "有一次自动任务中途断了，不会自动重跑。有些操作可能已经做了，请核对一下。"),
+    ("An earlier request in this chat was interrupted",
+     "前面有一条消息处理到一半断了，不会自动重跑。可能做了一部分：先看看做到哪一步，再决定要不要重发。后面的消息照常处理。"),
+)
+
+
+def notice_zh(notice: str) -> str:
+    text = str(notice or "").strip()
+    return next((zh for head, zh in NOTICES_ZH if text.startswith(head)), notice)
+
+
+def _patch_notices_zh() -> None:
+    """失败回复末尾那句、以及重启后补发给微信的那句, 发送前换中文。"""
+    from agent import i18n
+    from gateway import session_unattended_unknown as lost
+    from gateway.run_turn_persistence import GatewayTurnPersistenceMixin as mixin
+
+    add, tell = mixin._hmwa_add_failed_turn_notice, lost._tell_chat
+    if getattr(add, "_catfish_p62", False):
+        return
+
+    def add_zh(self, response, notice):
+        return add(self, response, notice_zh(notice) if i18n.get_language() == "zh" else notice)
+
+    async def tell_zh(authority, ref, row, notice):
+        return await tell(authority, ref, row, notice_zh(notice) if i18n.get_language() == "zh" else notice)
+
+    add_zh._catfish_p62 = True  # type: ignore[attr-defined]
+    mixin._hmwa_add_failed_turn_notice = add_zh
+    lost._tell_chat = tell_zh
+    logger.info("P62 「这一轮没做完」的提示改成中文")
+
+
 def _patch_p62_failure_copy_zh() -> None:
+    try:
+        _patch_notices_zh()
+    except (ImportError, AttributeError) as e:
+        logger.warning("P62: 「这一轮没做完」的提示没换成中文 (上游改名?): %s", e)
     try:
         from agent import i18n, turn_recovery
         from agent.retry_utils import format_reset_window

@@ -99,6 +99,16 @@ def tool_wiki_update(args: dict) -> dict[str, Any]:
         if err:
             return {"ok": False, "error": err}
         content = text
+    keep_status = False
+    if args.get("edits") and not content:   # 12/26: 小改动 —— 只给要换的几段, 不用整篇传
+        from .wiki_edits import apply_edits, status_untouched  # noqa: PLC0415
+        cur = wiki_files.read_wiki_file(rel)
+        if not cur.get("ok"):
+            return cur
+        content, err = apply_edits(str(cur["content"]), args["edits"])
+        if err:
+            return {"ok": False, "error": err}
+        keep_status = status_untouched(str(cur["content"]), content)
     missing: list[str] = []
     if isinstance(content, str) and rel.startswith(("wiki/entities/", "wiki/concepts/")):
         fm, _ = wiki_files._split_frontmatter(content)
@@ -110,7 +120,7 @@ def tool_wiki_update(args: dict) -> dict[str, Any]:
         if problems := _content_prop_problems(rel, fm):
             from . import wiki_constraints  # noqa: PLC0415
             return {"ok": False, "error": "属性不对, 改好再存: " + wiki_constraints.message(problems), "problems": problems}
-    r = wiki_files.tool_wiki_update(args)
+    r = wiki_files.update_wiki_file(rel, content, keep_status) if args.get("edits") and content else wiki_files.tool_wiki_update(args)
     return _plain(r, missing) if r.get("ok") else r
 
 

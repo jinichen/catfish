@@ -102,6 +102,25 @@ pub async fn wiki_constraints_fix(items: Value) -> Result<Value, String> {
     call_with_timeout("wiki/constraints_fix", json!({ "items": items }), Duration::from_secs(120)).await
 }
 
+/// 12/26「核对进度」: 你最近说过的新进展, 知识库哪几页还停在旧的 (tool-bridge wiki_progress.py)。同意才写, 改前备份。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn wiki_progress_list(auto: Option<bool>) -> Result<Value, String> {
+    ok_or_err(call_with_timeout("wiki/progress_list", json!({ "auto": auto }), Duration::from_secs(20)).await?, "读待核对的页失败")
+}
+
+/// accept = {改法 key: 改成什么}, 没列进来的算不要。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn wiki_progress_resolve(id: String, accept: Value) -> Result<Value, String> {
+    let params = json!({ "id": id, "accept": accept });
+    ok_or_err(call_with_timeout("wiki/progress_resolve", params, Duration::from_secs(60)).await?, "写入失败")
+}
+
+/// 现在看一批新日志 (请模型读, 一两分钟)。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn wiki_progress_check() -> Result<Value, String> {
+    ok_or_err(call_with_timeout("wiki/progress_check", json!({}), Duration::from_secs(900)).await?, "没查成")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

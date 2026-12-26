@@ -87,6 +87,9 @@ pub struct SessionMessage {
     /// 老库没这两列 / 没标 → None, 界面退回按正文认 (userBubbleText)。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_kind: Option<String>,
+    /// failed_turn 那条的失败原因 (display_metadata.error), 界面用中文说清是限流还是别的 (12/26)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_error: Option<String>,
     /// ISO-8601 UTC
     pub timestamp: String,
 }
@@ -397,11 +400,18 @@ fn display_kind_of(compressed_summary: bool, display_kind: Option<String>) -> Op
     display_kind.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+fn display_error_of(metadata: Option<String>) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(&metadata?).ok()?;
+    let error = v.get("error")?.as_str()?.trim();
+    (!error.is_empty()).then(|| error.chars().take(600).collect())
+}
+
 /// 拉某 session 的全部 messages, 给 resume 用。按 timestamp asc + rowid asc 稳定排序。
 fn messages_blocking(conn: &Connection, id: &str) -> Result<Vec<SessionMessage>, String> {
     // 10/16: 带上 hermes 自己的显示标记 (没这列的老库给常量, 列序不变)
     let compressed_col = if has_column(conn, "_compressed_summary") { "COALESCE(_compressed_summary, 0)" } else { "0" };
     let kind_col = if has_column(conn, "display_kind") { "display_kind" } else { "NULL" };
+    let meta_col = if has_column(conn, "display_metadata") { "display_metadata" } else { "NULL" };
     // 10/16 去重用的三列 (见 dedupe_rows); 老库没有 → 当作全是活的、没 uid
     let uid_col = if has_column(conn, "message_uid") { "message_uid" } else { "NULL" };
     let active_col = if has_column(conn, "active") { "COALESCE(active, 1)" } else { "1" };
@@ -411,7 +421,7 @@ fn messages_blocking(conn: &Connection, id: &str) -> Result<Vec<SessionMessage>,
             SELECT
                 rowid, role, COALESCE(content, ''),
                 tool_calls, tool_call_id, tool_name, timestamp,
-                {compressed_col}, {kind_col}, {uid_col}, {active_col}, {compacted_col}
+                {compressed_col}, {kind_col}, {uid_col}, {active_col}, {compacted_col}, {meta_col}
             FROM messages
             WHERE session_id = ?1
             ORDER BY timestamp ASC, rowid ASC
@@ -435,6 +445,7 @@ fn messages_blocking(conn: &Connection, id: &str) -> Result<Vec<SessionMessage>,
                     tool_call_id: row.get(4)?,
                     tool_name: row.get(5)?,
                     display_kind: display_kind_of(row.get::<_, i64>(7)? != 0, row.get::<_, Option<String>>(8)?),
+                    display_error: display_error_of(row.get::<_, Option<String>>(12)?),
                     timestamp: unix_to_iso(ts),
                 },
             })

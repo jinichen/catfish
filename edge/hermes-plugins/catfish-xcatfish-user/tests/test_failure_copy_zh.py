@@ -52,3 +52,29 @@ def test_guards_recognize_the_lead():
     block = block[: block.index(")\n")]
     pats = re.findall(r'"([^"]+)"', block)
     assert any(p in text for p in pats), "网关 _UPSTREAM_ERROR_AS_CONTENT_PATTERNS 认不出 P62 的中文提示"
+
+
+# ── 12/26「这一轮没做完」 ─────────────────────────────────────
+
+def test_every_hermes_notice_has_chinese():
+    """钉上游原文: 改了措辞这里先红, 不要等员工再看到英文。"""
+    copy = importlib.import_module("agent.turn_failure_copy")
+    m = _mod()
+    for name in ("FAILED_TURN_NOTICE", "PARTIAL_FAILED_TURN_NOTICE", "AUTOMATION_INTERRUPTED_NOTICE", "LOST_CHAT_TURN_NOTICE"):
+        zh = m.notice_zh(getattr(copy, name))
+        assert zh != getattr(copy, name) and not re.search(r"[A-Za-z]", zh), name
+    assert "可能已经做了" in m.notice_zh(copy.PARTIAL_FAILED_TURN_NOTICE)
+    assert m.notice_zh("别的话") == "别的话"
+
+
+def test_live_reply_notice_is_chinese(monkeypatch):
+    from agent import i18n
+    from agent.turn_failure_copy import PARTIAL_FAILED_TURN_NOTICE
+    from gateway import session_unattended_unknown as lost
+    from gateway.run_turn_persistence import GatewayTurnPersistenceMixin as mixin
+    monkeypatch.setattr(mixin, "_hmwa_add_failed_turn_notice", mixin._hmwa_add_failed_turn_notice)
+    monkeypatch.setattr(lost, "_tell_chat", lost._tell_chat)
+    monkeypatch.setattr(i18n, "get_language", lambda *a, **k: "zh")
+    _mod()._patch_notices_zh()
+    out = mixin._hmwa_add_failed_turn_notice(object(), "这次没能从模型拿到回复 (试了 3 次)。", PARTIAL_FAILED_TURN_NOTICE)
+    assert out.startswith("这次没能从模型拿到回复") and "这一轮没做完" in out and "This turn" not in out

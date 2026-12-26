@@ -27,6 +27,8 @@ import { useIgnoredDuplicates } from "../../lib/wikiDuplicateIgnored";
 import { customHierarchy, useRelationVocab } from "../../lib/wikiRelationVocab";
 import WikiRelationTypesModal from "./WikiRelationTypesModal";
 import WikiPropsReview from "./WikiPropsReview";
+import WikiProgressReview from "./WikiProgressReview";
+import { useWikiProgressStore } from "../../store/wikiProgress";
 import WikiTypeDefsModal from "./WikiTypeDefsModal";
 import WikiConstraintsModal from "./WikiConstraintsModal";
 import {
@@ -98,6 +100,12 @@ export default function WikiOrganizer({
   const loadRelationVocab = useRelationVocab((state) => state.load);
   const [showRelationTypes, setShowRelationTypes] = useState(false);
   const [showPropsReview, setShowPropsReview] = useState(false);
+  // 12/26: 最近说过的新进展还没跟上的页
+  const progressCount = useWikiProgressStore((state) => state.items.length);
+  const showProgress = useWikiProgressStore((state) => state.open);
+  const setShowProgress = useWikiProgressStore((state) => state.setOpen);
+  const loadProgress = useWikiProgressStore((state) => state.load);
+  useEffect(() => { void loadProgress(); }, [loadProgress]);
   const [showTypeDefs, setShowTypeDefs] = useState(false);
   const [showConstraints, setShowConstraints] = useState(false);
   useEffect(() => {
@@ -220,6 +228,14 @@ export default function WikiOrganizer({
         </button>
       </div>
 
+      {showProgress && <WikiProgressReview onClose={() => setShowProgress(false)} />}
+      {progressCount > 0 && mode !== "shared" && (
+        <button type="button" className="wiki-organizer__progress" onClick={() => setShowProgress(true)}>
+          <ClockCounterClockwise size={16} aria-hidden="true" />
+          <span>{progressCount} 页的进度跟你最近说的对不上</span>
+          <strong>核对</strong>
+        </button>
+      )}
       {mode === "shared" ? (
         <div className="wiki-organizer__shared-note">
           <p>同事分享到本部门、以及管理员通过后全公司都能看的知识页, 都在右边。</p>
@@ -368,6 +384,10 @@ export default function WikiOrganizer({
               <Tag size={16} aria-hidden="true" />
               <span><strong>关系类型{customRelations.length > 0 ? ` (含 ${customRelations.length} 个自定义)` : ""}</strong>
                 <small>「上级 / 负责人 / 合作方」这类关系有哪些、什么意思</small></span>
+            </button>
+            <button type="button" onClick={() => setShowProgress(true)}>
+              <ClockCounterClockwise size={16} aria-hidden="true" />
+              <span><strong>核对进度</strong><small>你最近在对话里说过的新进展，哪几页还停在旧的</small></span>
             </button>
             <button type="button" onClick={() => setShowPropsReview(true)}>
               <ListChecks size={16} aria-hidden="true" />

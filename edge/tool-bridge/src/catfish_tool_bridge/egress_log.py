@@ -113,6 +113,7 @@ _SOURCE_PURPOSE = {
     "plugin:toolbridge-workflow": "工作流 · 小鲶判断",
     "plugin:toolbridge-expert-builder": "专家 · 一句话搭专家",
     "plugin:toolbridge-wiki-props": "知识库 · 整理属性",
+    "plugin:toolbridge-wiki-progress": "知识库 · 找出进度过时的页",
     # 11/18 学习 (learning*.py, 按功能分开标) / 会中问小鲶 / 对话卡片 —— 原来没登记, 中央配额日志显示一串 plugin:toolbridge-…
     "plugin:toolbridge-learning": "学习 · 摸底 / 讲解",
     "plugin:toolbridge-learning-practice": "学习 · 练习",

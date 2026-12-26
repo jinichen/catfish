@@ -18,7 +18,7 @@
 import type { DueTask, TriggerResult } from "./triggers";
 import { calendarDaysUntil, QUIET_HOURS_END, QUIET_HOURS_START } from "./triggers";
 
-export type ReminderKind = "deadline" | "briefing" | "email" | "silence" | "focus" | "ctask" | "cron" | "routine" | "ask";
+export type ReminderKind = "deadline" | "briefing" | "email" | "silence" | "focus" | "ctask" | "cron" | "routine" | "ask" | "wiki";
 
 /** 11/09 定时任务的一次运行 (kind=cron, lib/cronWatch.ts) */
 export interface ReminderCronRun {

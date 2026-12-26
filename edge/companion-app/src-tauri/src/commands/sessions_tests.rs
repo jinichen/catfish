@@ -143,6 +143,19 @@ mod display_kind_tests {
         ]);
     }
 
+    #[test]
+    fn failed_turn_carries_its_reason() {
+        let conn = db(true);
+        conn.execute_batch(
+            "ALTER TABLE messages ADD COLUMN display_metadata TEXT; \
+             INSERT INTO messages (session_id, role, content, timestamp, display_kind, display_metadata) VALUES \
+             ('s', 'assistant', 'This turn did not complete.', 1.0, 'failed_turn', '{\"error\": \"调用频率超限 (429)\"}'), \
+             ('s', 'assistant', '好', 2.0, NULL, '坏的 json');",
+        ).unwrap();
+        let got: Vec<Option<String>> = messages_blocking(&conn, "s").unwrap().into_iter().map(|m| m.display_error).collect();
+        assert_eq!(got, vec![Some("调用频率超限 (429)".into()), None]);
+    }
+
     fn insert(conn: &Connection, sql: &str) { conn.execute_batch(sql).unwrap(); }
 
     fn full_db() -> Connection {

@@ -12,9 +12,11 @@
 import { advancePrepTick, cancelPendingPreps } from "../hooks/useAdvancePrep";
 import { cronWatchTick } from "../hooks/useCronWatcher";
 import { routineDiscoveryTick } from "../hooks/useRoutineDiscovery";
+import { wikiProgressTick } from "../hooks/useWikiProgress";
 import { useRemindersStore } from "../store/reminders";
 import { processRoomMentions } from "./roomAskFlow";
-import { MEETING_PREP_KEY, prefEnabled, ROOM_ASK_KEY, ROUTINE_OFFER_KEY, setPref } from "./secretaryPrefs";
+import { MEETING_PREP_KEY, prefEnabled, ROOM_ASK_KEY, ROUTINE_OFFER_KEY, setPref, WIKI_PROGRESS_KEY } from "./secretaryPrefs";
+import { wikiProgressList } from "./tauri_wiki_types";
 import type { RoomEvent } from "./tauri_colleague_rooms";
 
 export interface SecretaryAbility {
@@ -45,6 +47,19 @@ export const SECRETARY: SecretaryAbility[] = [
     label: "定时任务做完就报",
     prefKey: null,
     schedule: { tick: () => cronWatchTick(), everyMs: MIN, firstMs: 0 },
+  },
+  {
+    id: "wiki-progress",
+    icon: "📚",
+    label: "知识库的进度过时了就提醒",
+    hint: "拿你最近说过的新进展核对，改法准备好，点同意才改",
+    prefKey: WIKI_PROGRESS_KEY,
+    schedule: { tick: () => wikiProgressTick(), everyMs: 5 * MIN, firstMs: MIN },
+    // 关了后台也不再看日志 (那要请模型读, 花 token)
+    onDisable: async () => {
+      await wikiProgressList(false);
+      return dropReminders("wiki", "核对进度的提醒")();
+    },
   },
   {
     id: "routine-offer",

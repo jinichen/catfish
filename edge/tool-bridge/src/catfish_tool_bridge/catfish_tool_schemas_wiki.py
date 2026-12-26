@@ -296,10 +296,10 @@ WIKI_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "catfish_wiki_update",
         "description": (
-            "修改个人知识库已有条目 —— 整文件覆写, 不是追加. 必须先 catfish_wiki_read 取全文, "
-            "在其上修改后整篇传回, 否则原内容全丢. 新建条目用 catfish_wiki_create. "
-            "只改属性 (证书编号 / 有效期这类, catfish_wiki_read 返参 type_info.properties 里列着) 时只传 rel_path + props, 不传 content. "
-            "返参有 warning 说明覆写后会被 TAB 隐藏 (内容太短且无 frontmatter)."
+            "修改个人知识库已有条目 (自动备份; 用代码 / patch 直接改会被拦). 先 catfish_wiki_read. "
+            "改几处用 edits; 大改才传 content 整篇覆写. 新建用 catfish_wiki_create. "
+            "只改属性 (证书编号 / 有效期这类, 见 catfish_wiki_read 的 type_info.properties) 只传 props. "
+            "返参有 warning = 会被 TAB 隐藏 (太短且无 frontmatter)."
         ),
         "input_schema": {
             "type": "object",
@@ -310,19 +310,24 @@ WIKI_TOOLS: List[Dict[str, Any]] = [
                 },
                 "content": {
                     "type": "string",
-                    "description": "完整新内容 (含 frontmatter), 覆写",
+                    "description": "整篇新内容 (含 frontmatter)",
                 },
                 "content_file": {
                     "type": "string",
-                    "description": "完整新内容已存成本机文本文件时给路径 (代替 content, 长内容用这个)",
+                    "description": "新内容已存成本机文本文件时给路径 (代替 content)",
                 },
                 "base_mtime": {
                     "type": "number",
-                    "description": "catfish_wiki_read 返回的 mtime; 带上它, 这一页在你读过之后被别人改过就不会被你盖掉 (会把现在的内容交回来合并)",
+                    "description": "catfish_wiki_read 返回的 mtime; 带上它, 读过之后被别人改过的页不会被盖掉 (交回现在的内容来合并)",
                 },
                 "props": {
                     "type": "object",
-                    "description": "只改属性: {属性key: 值}, 值给空串表示清掉. 跟 content 二选一",
+                    "description": "{属性key: 值}, 空串 = 清掉. 跟 content 二选一",
+                },
+                "edits": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "[{old, new}]: old 照抄原文 (要唯一), new 换成什么. 状态变了就换掉旧句, 别在页尾加一段",
                 },
             },
             "required": ["rel_path"],

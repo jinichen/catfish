@@ -78,7 +78,8 @@ INTENTIONALLY_ADDED: dict[str, str] = {
         "改了什么: agent.turn_recovery.exhausted_copy 在 display.language=zh 时换成中文, 原因原样附后。\n"
         "影响面: 只有「重试用尽」那一句提示的措辞; 重试 / 退避 / 分类逻辑都不碰。非 zh 走原函数, 出错也退回原函数。\n"
         "跟已有的闸: 开头那句是 Companion upstreamErrorGuard.ts / 网关 app.py 的识别词, 已同步加上 "
-        "(tests/test_failure_copy_zh.py 钉住三处一致)。"
+        "(tests/test_failure_copy_zh.py 钉住三处一致)。\n"
+        "12/26 加: 失败回复末尾 / 重启后补发的英文「This turn did not complete…」发送前换中文; 库里存的原文不动。"
     ),
     "_patch_p61c_flat_tool_turns": (
         "11/27 加 (微信一直弹「Compression aborted: … returned empty content」, 11/23–11/27 共 40 次)。\n"

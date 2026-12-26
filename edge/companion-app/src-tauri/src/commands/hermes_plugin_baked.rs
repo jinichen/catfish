@@ -58,6 +58,9 @@ const BAKED_CARD_CHANNEL_GUARD: &str =
 // 11/10: 日志 / 长期记忆只许追加 (pre_tool_call 钩子, 拦 execute_code / terminal 的改写)
 const BAKED_JOURNAL_GUARD: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/journal_guard.py");
+// 12/26: 知识库页不许直接写文件, 只能走 catfish_wiki_update / create (有备份)
+const BAKED_WIKI_FILE_GUARD: &str =
+    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/wiki_file_guard.py");
 const BAKED_HOOKS_GUARD: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/hooks_guard.py");
 // 11/17: 小鲶出图 / 出视频 —— image_generate / video_generate 的「鲶鱼中央」供应商
@@ -221,6 +224,7 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("todo_collision_guard.py", BAKED_TODO_COLLISION_GUARD),
     ("card_channel_guard.py", BAKED_CARD_CHANNEL_GUARD),
     ("journal_guard.py", BAKED_JOURNAL_GUARD),
+    ("wiki_file_guard.py", BAKED_WIKI_FILE_GUARD),
     ("hooks_guard.py", BAKED_HOOKS_GUARD),
     ("media_gen.py", BAKED_MEDIA_GEN),
     ("skill_session.py", BAKED_SKILL_SESSION),

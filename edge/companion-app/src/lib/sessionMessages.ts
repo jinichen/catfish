@@ -121,6 +121,7 @@ export function dbMessageToChat(m: SessionMessage): ChatMessage {
     tool_calls: toolCalls,
     tool_call_id: m.toolCallId,
     displayKind: m.displayKind,
+    displayError: m.displayError,
     ts: m.timestamp,
     status: "done",
   };

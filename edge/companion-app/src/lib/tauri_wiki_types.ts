@@ -163,6 +163,24 @@ export interface TypeDefProperty {
   hidden: boolean;
 }
 
+/** 12/26 进度过时的页 (tool-bridge wiki_progress.py) */
+export interface WikiProgressItem {
+  id: string;
+  rel_path: string;
+  title: string;
+  /** 准备好的时刻 (秒) */
+  created_at: number;
+  edits: { key: string; old: string; new: string; why: string }[];
+}
+
+/** auto: 设置里「知识库的进度过时了就提醒」开着没有 —— 关了后台就不再看新日志 */
+export const wikiProgressList = (auto?: boolean) => invoke<{ items: WikiProgressItem[] }>("wiki_progress_list", { auto });
+/** accept = {改法 key: 改成什么}; 没列进来的算「不要」 */
+export const wikiProgressResolve = (id: string, accept: Record<string, string>) =>
+  invoke<{ applied: number; declined: number }>("wiki_progress_resolve", { id, accept });
+/** 现在看一批新日志 (要请模型读, 一两分钟); more = 还有没看完的 */
+export const wikiProgressCheck = () => invoke<{ entries: number; staged: number; more: boolean }>("wiki_progress_check");
+
 export interface TypeDefAction {
   id: string;
   label: string;

@@ -417,7 +417,7 @@ describe("小鲶秘书能力登记", () => {
     expect(localStorage.getItem(ROOM_ASK_KEY)).toBe("false");
   });
 
-  it("「做完就报」不设开关; 其余三项都有, 都能撤", async () => {
+  it("「做完就报」不设开关; 其余几项都有, 都能撤", async () => {
     const { SECRETARY } = await import("../lib/secretary");
     expect(SECRETARY.filter((a) => a.prefKey === null).map((a) => a.id)).toEqual(["cron-done"]);
     expect(SECRETARY.filter((a) => a.prefKey).every((a) => a.onDisable)).toBe(true);

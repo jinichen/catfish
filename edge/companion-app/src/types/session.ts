@@ -43,6 +43,8 @@ export interface SessionMessage {
   /** hermes 自己打的显示标记 (Rust sessions.rs SessionMessage.display_kind):
    *  "compaction" | "hidden" | "internal_notification" | "failed_turn"; 老库 / 没标 → undefined */
   displayKind?: string;
+  /** failed_turn 的失败原因 (display_metadata.error) */
+  displayError?: string;
   /** ISO-8601 UTC */
   timestamp: string;
 }

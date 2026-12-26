@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { ArrowClockwise, FastForward, Gear, Paperclip, PencilSimple } from "@phosphor-icons/react";
 import { Ico } from "../../components/icons";
 import { internalMessage, splitUserBubbleText } from "../../lib/userBubbleText";
+import { failedTurn } from "../../lib/failedTurn";
+import FailedTurnNote from "./FailedTurnNote";
 import { Markdown } from "../../lib/markdown";
 import { parseSubmission, submissionLines, type CardSubmission } from "../../lib/a2uiCard";
 import CronResultTag from "./CronResultTag";
@@ -50,6 +52,8 @@ export default function ChatMessage({
   // 先看 hermes 打的 displayKind, 没打的按正文认, user / assistant 两边都认 (lib/userBubbleText)
   const internal = internalMessage(msg);
   if (internal) return internal.hidden ? null : <SystemNote label={internal.label} raw={msg.content} />;
+  const failed = failedTurn(msg, friendlyError);
+  if (failed) return <FailedTurnNote turn={failed} />;
   if (msg.role === "user") {
     // 11/15: 点卡片按钮发回来的 (lib/a2uiCard.ts) —— 显示交了什么, 不显示给小鲶看的 JSON
     const submission = parseSubmission(msg.content ?? "");

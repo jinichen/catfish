@@ -5652,3 +5652,39 @@ button {
   border: none;
   box-shadow: none;
 }
+/* 12/26 核对进度 (WikiProgressReview) + 知识库左栏的横条 */
+.wiki-organizer__progress { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 12px; padding: 10px 12px; text-align: left; font-size: 13px; line-height: 1.5; color: var(--catfish-text); background: transparent; border: 1px solid var(--catfish-orange); border-radius: 8px; cursor: pointer; }
+.wiki-organizer__progress svg { flex: 0 0 auto; color: var(--catfish-orange); }
+.wiki-organizer__progress span { flex: 1 1 auto; min-width: 0; }
+.wiki-organizer__progress strong { flex: 0 0 auto; font-weight: 600; color: var(--catfish-cyan); }
+.wiki-progress { display: grid; gap: 12px; min-width: 0; color: var(--catfish-text); font-size: 13px; line-height: 1.5; }
+.wiki-progress header { display: flex; justify-content: space-between; align-items: center; }
+.wiki-progress h3 { margin: 0; font-size: 17px; }
+.wiki-progress header button { padding: 4px; border: 0; background: transparent; color: var(--catfish-text-muted); cursor: pointer; }
+.wiki-progress__lead, .wiki-progress__empty, .wiki-progress__note { margin: 0; color: var(--catfish-text-muted); white-space: pre-wrap; }
+.wiki-progress__note[data-bad="true"] { color: var(--status-err); }
+.wiki-progress__list { display: grid; gap: 12px; max-height: 54vh; overflow-y: auto; }
+.wiki-progress__list section { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--catfish-border); border-radius: 8px; background: var(--catfish-bg); }
+.wiki-progress__title { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--catfish-text); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.wiki-progress__title:hover { color: var(--catfish-cyan); }
+.wiki-progress__edit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+.wiki-progress__edit + .wiki-progress__edit { padding-top: 12px; border-top: 1px solid var(--catfish-border); }
+.wiki-progress__edit[data-off="true"] > :not(footer) { opacity: 0.5; }
+.wiki-progress__edit > div, .wiki-progress__edit > label { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.wiki-progress__edit span { font-size: 12px; color: var(--catfish-text-muted); }
+.wiki-progress__edit blockquote { margin: 0; padding: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; color: var(--catfish-text-muted); }
+.wiki-progress__edit textarea { width: 100%; box-sizing: border-box; padding: 8px; resize: vertical; font: inherit; color: var(--catfish-text); background: var(--catfish-bg-elevated); border: 1px solid var(--catfish-border); border-radius: 6px; }
+.wiki-progress__edit footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.wiki-progress__edit footer label { display: inline-flex; align-items: center; gap: 4px; }
+.wiki-progress__edit small { font-size: 12px; color: var(--catfish-text-muted); }
+.wiki-progress__actions, .wiki-progress__foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.wiki-progress__actions button, .wiki-progress__foot button { padding: 6px 12px; font-size: 13px; color: var(--catfish-text); background: transparent; border: 1px solid var(--catfish-border); border-radius: 8px; cursor: pointer; }
+.wiki-progress__actions button:first-child { border-color: var(--catfish-cyan); color: var(--catfish-cyan); }
+.wiki-progress__foot .wiki-progress__primary { border-color: var(--catfish-cyan); background: var(--catfish-cyan); color: #fff; }
+.wiki-progress button:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 720px) { .wiki-progress__edit { grid-template-columns: minmax(0, 1fr); } }
+/* 12/26 对话里「这一轮没做完」 */
+.failed-turn { display: flex; gap: 8px; margin: 0 0 var(--space-4) 40px; padding: 12px; font-size: 14px; line-height: 1.6; color: var(--catfish-text); border: 1px solid var(--catfish-border); border-radius: 8px; }
+.failed-turn svg { flex: 0 0 auto; margin-top: 2px; color: var(--catfish-orange); }
+.failed-turn strong { font-weight: 600; }
+.failed-turn p { margin: 4px 0 0; color: var(--catfish-text-muted); }

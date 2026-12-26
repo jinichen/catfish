@@ -99,6 +99,8 @@ export interface ChatMessage {
    *  ChatMessage 组件先看它再看 role: "compaction" → 一行「整理成了摘要」, "hidden" → 不显示,
    *  "internal_notification" → 一行系统说明。没标的照旧按正文认 (lib/userBubbleText)。 */
   displayKind?: string;
+  /** 12/26 displayKind = "failed_turn" 时的失败原因 (lib/failedTurn.ts) */
+  displayError?: string;
   // P3.5.20.1 (6/17 林舟): _steered 字段砍 — BL-HERMES013-RED-1B (5/13) 设计
   // 意图 (LLM 看 partial 接力) 未实现, 跟 cancelAndSend 实测同效. 砍整链.
   // 8/13 砍 _promise_check —— BL-TASK-ASSESS (5/15) 嘴炮 badge 整套。

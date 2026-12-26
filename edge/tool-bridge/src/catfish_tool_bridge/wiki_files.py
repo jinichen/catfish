@@ -657,8 +657,8 @@ def read_wiki_file(rel_path: str) -> dict[str, Any]:
     }
 
 
-def update_wiki_file(rel_path: str, content: str) -> dict[str, Any]:
-    """整文件覆写。
+def update_wiki_file(rel_path: str, content: str, keep_status: bool = False) -> dict[str, Any]:
+    """整文件覆写。keep_status: 小改动没碰类型 / 关系, 「待确认」状态照旧不重算。
 
     只允许改已存在的文件 —— 建新的走 create, 那条路有重名检测。
     """
@@ -682,7 +682,7 @@ def update_wiki_file(rel_path: str, content: str) -> dict[str, Any]:
         subtype = _parse_field(fm, "entity_type") or _parse_field(fm, "concept_type") or ""
         related = _parse_related(fm)
         status, reasons = _ontology_status_for_create(home, "entity" if rel_path.startswith("wiki/entities/") else "concept", subtype, related)
-        content = _upsert_ontology_status(content, status)
+        content = content if keep_status else _upsert_ontology_status(content, status)
     else:
         status, reasons = "active", []
     content, _bak = wiki_guard.touch_updated(content), wiki_guard.snapshot(home, rel_path)
@@ -693,7 +693,7 @@ def update_wiki_file(rel_path: str, content: str) -> dict[str, Any]:
     fm, body = _split_frontmatter(content)
     size = len(content.encode("utf-8"))
     result = {"ok": True, "rel_path": rel_path, "bytes": size, "created": False}
-    if status == "pending":
+    if status == "pending" and not keep_status:
         result["warning"] = "条目已保存，但暂列为待确认，不进入关系图：" + ",".join(reasons)
     if kept_frontmatter:
         result["warning"] = (result.get("warning", "") + " " if result.get("warning") else "") + wiki_guard.KEPT_FRONTMATTER_NOTE
