@@ -17,5 +17,8 @@ def test_every_plugin_file_is_baked():
     text = BAKED_RS.read_text(encoding="utf-8")
     listed = set(re.findall(r'\(\s*"([^"]+)",\s*BAKED_', text))
     shipped = {p.name for p in PLUGIN.iterdir() if p.suffix in (".py", ".yaml") and p.is_file()}
-    missing = sorted(shipped - listed)
+    # 12/26: Codex 只留在开发机上, 这个文件故意不进包 —— 反过来守着它
+    dev_only = {"plugin_codex_session.py"}
+    assert not dev_only & listed, "Codex 会话文件不该随包发"
+    missing = sorted(shipped - listed - dev_only)
     assert not missing, f"这些文件没进 BAKED_FILES, 安装包里会缺: {missing}"

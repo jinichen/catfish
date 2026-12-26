@@ -110,7 +110,7 @@ export default function ChatModelPicker({ current, onChange, onNewChat }: Props)
       }
       // 普通 gateway 模型不依赖 Codex 运行时, 照切。但也不能当无事发生 ——
       // 对齐失败通常意味着上一次选的 Codex shim 还挂着。
-      setError(`已切到 ${next}，但 Codex 运行时没能同步：${detail}`);
+      setError(`已切到 ${next}，但后台没能同步：${detail}`);
     }
     savePickerState(next);
     onChange(next, true, true);

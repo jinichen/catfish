@@ -188,6 +188,7 @@ if not result.success:
 "#;
 
 #[derive(Debug, Deserialize, Default)]
+#[cfg_attr(not(debug_assertions), allow(dead_code))] // 正式包只看要不要新会话
 pub(crate) struct HermesState {
     #[serde(default)]
     pub(crate) runtime: String,
@@ -202,9 +203,8 @@ pub(crate) struct HermesState {
 }
 
 #[derive(Debug, Deserialize, Default)]
+#[cfg_attr(not(debug_assertions), allow(dead_code))] // 正式包只看要不要新会话
 pub(crate) struct HermesActionResult {
-    #[serde(default)]
-    pub(crate) success: bool,
     #[serde(default)]
     pub(crate) message: String,
     #[serde(default)]

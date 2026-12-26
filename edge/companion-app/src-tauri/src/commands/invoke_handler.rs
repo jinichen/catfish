@@ -21,11 +21,8 @@ pub(crate) fn handler(
             crate::services::hermes_skills_default::hermes_skills_set_enabled,
             // P50 (9/10): 横向协同握手要报的本机身份
             crate::commands::room_link::room_link_local_identity,
-            // Hermes 0.18 原生 Codex app-server runtime：检测 / 登录 / 一键切换.
-            crate::commands::codex_backend::codex_backend_status,
-            crate::commands::codex_backend::codex_backend_set_enabled,
+            // 换模型时对齐 Hermes 运行时 (正式包里只会切回普通模型, 见 codex_backend_off.rs)
             crate::commands::codex_backend::codex_backend_select_model,
-            crate::commands::codex_backend::codex_backend_open_login,
             // BL-CSP-PROXY (7/18 林舟): Rust reqwest HTTP 代理, 让前端 fetch 走 Rust,
             // CSP connect-src 保持严格 (无外网白名单). 达华 POC 员工输达华 IP 才能通 chat.
             crate::commands::http_proxy::http_proxy,

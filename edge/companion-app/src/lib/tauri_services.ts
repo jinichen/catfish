@@ -51,14 +51,8 @@ export interface CodexBackendStatus {
   message: string;
 }
 
-export const codexBackendStatus = () =>
-  rawInvoke<CodexBackendStatus>("codex_backend_status");
-export const codexBackendSetEnabled = (enabled: boolean) =>
-  rawInvoke<CodexBackendStatus>("codex_backend_set_enabled", { enabled });
 export const codexBackendSelectModel = (model: string) =>
   rawInvoke<CodexBackendStatus>("codex_backend_select_model", { model });
-export const codexBackendOpenLogin = () =>
-  rawInvoke<void>("codex_backend_open_login");
 
 // 教学流程凭据：密码只经 Tauri IPC 写入操作系统凭据库，不进入 shell 或聊天。
 //

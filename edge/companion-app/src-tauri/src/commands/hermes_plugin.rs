@@ -623,7 +623,7 @@ mod tests {
         let mut missing: Vec<String> = Vec::new();
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if !name.ends_with(".py") {
+            if !name.ends_with(".py") || name == "plugin_codex_session.py" { // Codex 只留在开发机, 不进包
                 continue;
             }
             if !baked.contains(&name.as_str()) {

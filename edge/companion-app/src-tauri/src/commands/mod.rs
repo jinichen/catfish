@@ -50,7 +50,12 @@ pub mod codex_gateway; // hermes 网关健康检查 + 重启 (8/15 从 codex_bac
 pub mod codex_helper;  // 内嵌 Python helper + JSON 解析 (8/15 从 codex_backend 切出)
 pub mod codex_probe;   // 路径解析 + codex 二进制探测 (8/15 从 codex_backend 切出)
 pub mod codex_shim;    // hermes codex shim 装卸 (8/15 从 codex_backend 切出)
+// 12/26: Codex 只留在开发机 (tauri dev = debug 构建); 正式包编的是 codex_backend_off.rs。
+#[cfg(debug_assertions)]
 pub mod codex_backend; // Hermes 原生 codex_app_server runtime 的 Companion UI 接入
+#[cfg(not(debug_assertions))]
+#[path = "codex_backend_off.rs"]
+pub mod codex_backend;
 pub mod a2ui_card; // 11/15 对话卡片 (A2UI): 按编号读 tool-bridge 存的卡片
 pub mod cron; // P3.5.105 (6/25 林舟 catch "定时任务跑没跑结果如何都看不到"): cron 监控 + 操作 (读 ~/.hermes/cron + 写 P26 endpoint)
 pub mod curator;

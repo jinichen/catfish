@@ -29,6 +29,7 @@ pub mod chrome_runtime;
 pub mod browser_paths;
 #[cfg(any(windows, test))]
 pub mod email_runtime;
+#[cfg(debug_assertions)] // 12/26: 正式包没有 Codex, 也就没有这个开关
 pub mod codex_gate;       // 8/8: Codex 后端总开关 (旁路能力, 默认关 — 见该文件头)
 pub mod curator_config;
 pub mod memory_provider_config;

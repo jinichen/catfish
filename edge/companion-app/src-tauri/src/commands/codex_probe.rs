@@ -6,10 +6,16 @@
 //! 这一层是另外三层 (helper / shim / gateway) 共同的地基: 它们都要问
 //! "hermes 装在哪、python 在哪"。
 
+#[cfg(debug_assertions)]
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+#[cfg(debug_assertions)]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(debug_assertions)]
 use std::process::{Output, Stdio};
 
+/// 找 Codex 的那几个函数只编进开发模式 (12/26, 见 codex_backend_off.rs)。
+#[cfg(debug_assertions)]
 #[derive(Debug, Clone)]
 pub(crate) struct CodexProbe {
     pub(crate) path: PathBuf,
@@ -48,6 +54,7 @@ pub(crate) fn hermes_python() -> Result<PathBuf, String> {
         .ok_or_else(|| "Hermes 运行时尚未安装".to_string())
 }
 
+#[cfg(debug_assertions)]
 fn codex_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(value) = std::env::var_os("CODEX_BINARY") {
@@ -59,11 +66,14 @@ fn codex_candidates() -> Vec<PathBuf> {
         }
     }
     candidates.extend([
+        // ChatGPT 26.12 起 Codex 挪进了 codex-cli/bin/; 旧位置留着给没更新的
+        PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"),
         PathBuf::from("/Applications/ChatGPT.app/Contents/Resources/codex"),
         PathBuf::from("/opt/homebrew/bin/codex"),
         PathBuf::from("/usr/local/bin/codex"),
     ]);
     if let Ok(home) = home_dir() {
+        candidates.push(home.join("Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"));
         candidates.push(home.join("Applications/ChatGPT.app/Contents/Resources/codex"));
         candidates.push(home.join(".local/bin/codex"));
         candidates.push(home.join(".npm-global/bin/codex"));
@@ -77,6 +87,7 @@ fn codex_candidates() -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(debug_assertions)]
 fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     let re = regex::Regex::new(r"(\d+)\.(\d+)\.(\d+)").ok()?;
     let captures = re.captures(text)?;
@@ -87,6 +98,7 @@ fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     ))
 }
 
+#[cfg(debug_assertions)]
 fn command_output(binary: &Path, args: &[&str]) -> Option<Output> {
     crate::services::process::background_command(binary)
         .args(args)
@@ -95,6 +107,7 @@ fn command_output(binary: &Path, args: &[&str]) -> Option<Output> {
         .ok()
 }
 
+#[cfg(debug_assertions)]
 pub(crate) fn probe_codex() -> Option<CodexProbe> {
     for path in codex_candidates() {
         if !path.is_file() {
@@ -134,7 +147,17 @@ pub(crate) fn probe_codex() -> Option<CodexProbe> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_version;
+    use super::{codex_candidates, parse_version};
+
+    /// 12/26: ChatGPT 更新把 Codex 挪了位置, Companion 说「未找到 Codex CLI」。新旧位置都要找。
+    #[test]
+    fn looks_in_both_chatgpt_locations() {
+        let all = codex_candidates();
+        for rel in ["codex-cli/bin/codex", "codex"] {
+            let want = std::path::Path::new("/Applications/ChatGPT.app/Contents/Resources").join(rel);
+            assert!(all.contains(&want), "没找 {want:?}");
+        }
+    }
 
     #[test]
     fn parses_codex_version_with_suffix() {

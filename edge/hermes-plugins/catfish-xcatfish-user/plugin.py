@@ -227,17 +227,28 @@ _patch_p30_wechat_qr_endpoints = plugin_wechat_qr._patch_p30_wechat_qr_endpoints
 #
 # 换个说法: _import_sibling 只能由 plugin.py 调, 拆出去的模块靠注入拿依赖。
 # 这是本仓第一次出现这种需求, 后面再拆到需要兄弟的块时按同一套来。
-plugin_codex_session = _import_sibling("plugin_codex_session")
-plugin_codex_session.resolver = resolver
-plugin_codex_session.model_authority = model_authority
-# 在**加载期**验, 不是等到 patch 跑的时候 —— P39 的 patch 要到第一次
-# _resolve_runtime_agent_kwargs 才执行, 那时候报错已经在请求路径上了。
-# 这跟文件头的 fail-loud 原则一致: 不允许 plugin 半推半就加载。
-plugin_codex_session._require_wiring()
-_patch_p39_codex_app_server_auth_bypass = plugin_codex_session._patch_p39_codex_app_server_auth_bypass  # noqa: F401  (re-export · 见 plugin_codex_session.py)
-_p39_close_all_codex_sessions = plugin_codex_session._p39_close_all_codex_sessions  # noqa: F401  (re-export)
-_p39_prune_codex_cache = plugin_codex_session._p39_prune_codex_cache  # noqa: F401  (re-export)
-_P39_CODEX_CACHE = plugin_codex_session._P39_CODEX_CACHE  # noqa: F401  (re-export · 注意是同一个 dict 对象)
+#
+# 12/26: Codex 直连 OpenAI, 只留在开发机上。安装包不带 plugin_codex_session.py;
+# 老版本留在员工机器上的那份也不加载 —— 判据是「插件是不是从源码仓库里跑的」。
+def _in_source_checkout() -> bool:
+    from pathlib import Path
+    parents = Path(__file__).resolve().parents  # resolve: 开发机的插件目录是指向仓库的软链
+    return len(parents) > 3 and (parents[3] / ".git").exists()
+
+
+plugin_codex_session = _import_sibling("plugin_codex_session") if _in_source_checkout() else None
+_patch_p39_codex_app_server_auth_bypass = None
+if plugin_codex_session is not None:
+    plugin_codex_session.resolver = resolver
+    plugin_codex_session.model_authority = model_authority
+    # 在**加载期**验, 不是等到 patch 跑的时候 —— P39 的 patch 要到第一次
+    # _resolve_runtime_agent_kwargs 才执行, 那时候报错已经在请求路径上了。
+    # 这跟文件头的 fail-loud 原则一致: 不允许 plugin 半推半就加载。
+    plugin_codex_session._require_wiring()
+    _patch_p39_codex_app_server_auth_bypass = plugin_codex_session._patch_p39_codex_app_server_auth_bypass  # noqa: F401  (re-export · 见 plugin_codex_session.py)
+    _p39_close_all_codex_sessions = plugin_codex_session._p39_close_all_codex_sessions  # noqa: F401  (re-export)
+    _p39_prune_codex_cache = plugin_codex_session._p39_prune_codex_cache  # noqa: F401  (re-export)
+    _P39_CODEX_CACHE = plugin_codex_session._P39_CODEX_CACHE  # noqa: F401  (re-export · 注意是同一个 dict 对象)
 
 
 # cron 一族 (8/13 拆出): P21 picker / P26 REST (P27 重试 10/14 退役)。
@@ -553,7 +564,9 @@ def _apply_patches() -> None:
 
     # P39 (7/31): Codex App Server 模式在 provider credential resolver 之前
     # short-circuit。登录继续只由 Codex CLI 管，不复制 OAuth token 到 Hermes。
-    _try_patch(_patch_p39_codex_app_server_auth_bypass, "P39: Codex App Server auth bypass patch 失败: %s")
+    # 12/26: 正式包没有它 (见上面 _in_source_checkout)。
+    if _patch_p39_codex_app_server_auth_bypass is not None:
+        _try_patch(_patch_p39_codex_app_server_auth_bypass, "P39: Codex App Server auth bypass patch 失败: %s")
 
     # P40 (7/31): Companion 与 Hermes/Codex 共用 state.db 时，某些 runtime 会在
     # 请求开始和 turn 完成各写一次相同 user message。把防重放在 SessionDB 公共

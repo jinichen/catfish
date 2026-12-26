@@ -117,8 +117,7 @@ const BAKED_ROUTE_AUTH: &str =
 // 它没被接上这件事另记, 不在这个 commit 里动。
 const BAKED_PLUGIN_CORE_TOOLS: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_core_tools.py");
-const BAKED_PLUGIN_CODEX_SESSION: &str =
-    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_codex_session.py");
+// 12/26: plugin_codex_session.py 故意不进包 —— Codex 只留在开发机上。
 const BAKED_PLUGIN_CRON: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_cron.py");
 const BAKED_APPROVALS_BRIDGE: &str =
@@ -241,7 +240,6 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("model_authority.py", BAKED_MODEL_AUTHORITY),
     ("plugin_route_auth.py", BAKED_ROUTE_AUTH),
     ("plugin_core_tools.py", BAKED_PLUGIN_CORE_TOOLS),
-    ("plugin_codex_session.py", BAKED_PLUGIN_CODEX_SESSION),
     ("plugin_cron.py", BAKED_PLUGIN_CRON),
     ("approvals_bridge.py", BAKED_APPROVALS_BRIDGE),
     // 8/21 补 (8/15 大拆分 + 8/19 P45, 见上面那段注释)

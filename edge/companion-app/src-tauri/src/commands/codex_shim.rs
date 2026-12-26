@@ -5,12 +5,17 @@
 //! unix / 非 unix 两套实现整组搬过来了 —— 非 unix 那两个是空壳, 但必须跟着,
 //! 否则 Windows 上编译不过。
 
-use std::path::{Path, PathBuf};
+#[cfg(debug_assertions)]
+use std::path::Path;
+#[cfg(any(unix, debug_assertions))]
+use std::path::PathBuf;
 
 #[cfg(unix)]
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
-use super::codex_probe::{home_dir, hermes_python};
+use super::codex_probe::home_dir;
+#[cfg(all(unix, debug_assertions))]
+use super::codex_probe::hermes_python;
 
 #[cfg(unix)]
 #[derive(Debug, Serialize, Deserialize)]
@@ -23,7 +28,7 @@ struct ShimMarker {
 /// Hermes 的 launchd PATH 稳定包含它自己的 venv/bin。GUI 应用却经常
 /// 看不到 Homebrew/npm/ChatGPT.app 里的 Codex，因此在该目录创建一个
 /// 可追踪的 symlink。绝不覆盖现有文件。
-#[cfg(unix)]
+#[cfg(all(unix, debug_assertions))]
 pub(crate) fn ensure_hermes_codex_shim(codex_path: &Path) -> Result<Option<PathBuf>, String> {
     use std::os::unix::fs::symlink;
 
@@ -53,7 +58,7 @@ pub(crate) fn ensure_hermes_codex_shim(codex_path: &Path) -> Result<Option<PathB
     Ok(Some(shim))
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), debug_assertions))]
 pub(crate) fn ensure_hermes_codex_shim(_codex_path: &Path) -> Result<Option<PathBuf>, String> {
     Ok(None)
 }

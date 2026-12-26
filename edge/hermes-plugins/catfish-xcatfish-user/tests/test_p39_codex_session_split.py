@@ -11,6 +11,8 @@ plugin.py 4349 行越过 CLAUDE.md §1 的 800 行硬红线，P39 是拆的第�
 from __future__ import annotations
 
 import ast
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -79,7 +81,9 @@ def test_wiring_guard_is_actually_called_by_plugin():
     src = (_DIR / "plugin.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     called_at_module_level = False
-    for node in tree.body:
+    # 12/26: 装载挪进了模块层的 `if plugin_codex_session is not None:` (正式包没有这个文件)
+    body = [n for top in tree.body for n in (top.body if isinstance(top, ast.If) else [top])]
+    for node in body:
         if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
             continue
         f = node.value.func
@@ -180,3 +184,37 @@ def test_idle_session_is_closed():
         assert "k" not in pcs._P39_CODEX_CACHE
     finally:
         pcs._P39_CODEX_CACHE.clear()
+
+
+# ── 12/26: 只在开发机上有 ────────────────────────────────────────
+
+def _load_plugin_from(folder):
+    """另起一个进程装载 folder 里的 plugin.py, 报告 Codex 那块在不在。"""
+    code = (
+        "import importlib.util, sys\n"
+        "spec = importlib.util.spec_from_file_location('p', sys.argv[1])\n"
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+        "print('CODEX', m.plugin_codex_session is not None,"
+        " m._patch_p39_codex_app_server_auth_bypass is not None)\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code, str(folder / "plugin.py")],
+                       capture_output=True, text=True, cwd=folder, timeout=60)
+    assert r.returncode == 0, r.stderr[-1500:]
+    return r.stdout.strip().splitlines()[-1]
+
+
+@pytest.mark.parametrize("leftover", [False, True])
+def test_installed_copy_has_no_codex(tmp_path, leftover):
+    """员工机器上: 文件没随包来 / 老版本留下了一份, 两种都要能装载插件且没有 Codex。"""
+    dst = tmp_path / "home" / ".hermes" / "plugins" / "catfish-xcatfish-user"
+    shutil.copytree(_DIR, dst, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    if not leftover:
+        (dst / "plugin_codex_session.py").unlink()
+    assert _load_plugin_from(dst) == "CODEX False False"
+
+
+def test_source_checkout_keeps_codex(tmp_path):
+    """开发机: 插件目录是指向仓库的软链, Codex 还在。"""
+    link = tmp_path / "catfish-xcatfish-user"
+    link.symlink_to(_DIR, target_is_directory=True)
+    assert _load_plugin_from(link) == "CODEX True True"
