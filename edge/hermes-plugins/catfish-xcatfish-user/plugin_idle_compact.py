@@ -478,13 +478,27 @@ def wrap_typed_summary_messages(orig):
     return typed_summary_messages
 
 
+def _typed_input_modules() -> list:
+    """摘要请求真正用到 typed_summary_messages 的模块: v1.1.2 起在 agent.compaction.summary, 之前在 context_compressor。"""
+    import importlib  # noqa: PLC0415
+    out = []
+    for name in ("agent.compaction.summary", "agent.context_compressor"):
+        try:
+            mod = importlib.import_module(name)
+        except ImportError:
+            continue
+        if hasattr(mod, "typed_summary_messages") and hasattr(mod, "TYPED_TURNS_POINTER"):
+            out.append(mod)
+    return out
+
+
 def _patch_p61c_flat_tool_turns() -> None:
-    import agent.context_compressor as cc  # noqa: PLC0415
-    orig = getattr(cc, "typed_summary_messages", None)
-    if orig is None or not hasattr(cc, "TYPED_TURNS_POINTER"):
-        logger.warning("P61c: context_compressor.typed_summary_messages / TYPED_TURNS_POINTER 不在 (hermes 改了?), skip")
+    mods = _typed_input_modules()
+    if not mods:
+        logger.warning("P61c: typed_summary_messages / TYPED_TURNS_POINTER 不在 (hermes 改了?), skip")
         return
-    if not getattr(orig, "_catfish_p61c", False):
-        cc.typed_summary_messages = wrap_typed_summary_messages(orig)
-    cc.TYPED_TURNS_POINTER = FLAT_TYPED_TURNS_POINTER
+    for mod in mods:
+        if not getattr(mod.typed_summary_messages, "_catfish_p61c", False):
+            mod.typed_summary_messages = wrap_typed_summary_messages(mod.typed_summary_messages)
+        mod.TYPED_TURNS_POINTER = FLAT_TYPED_TURNS_POINTER
     logger.info("P61c 摘要请求里的工具调用改成文字 patched (防摘要模型照着调工具、返回空内容)")

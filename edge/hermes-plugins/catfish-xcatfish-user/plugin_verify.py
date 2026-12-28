@@ -172,10 +172,10 @@ _PATCH_TARGETS = [
     ("persistence.conversation.messages", "ConversationRequest", "attr"),
     # P61b: 摘要篇幅上限 —— 包 ContextCompressor._build_summary_prompt
     ("agent.context_compressor", "ContextCompressor", "attr"),
-    # P61c: 摘要请求里的工具调用改成文字 —— 换 context_compressor 模块里的 typed_summary_messages / TYPED_TURNS_POINTER
-    # (context_compressor 里是 from-import 进来的, 静态检查看定义它的模块; 运行时 patch 再确认名字在 context_compressor)
-    ("agent.context_compressor_typed_input", "typed_summary_messages", "func"),
-    ("agent.context_compressor_typed_input", "TYPED_TURNS_POINTER", "attr"),
+    # P61c: 摘要请求里的工具调用改成文字 —— 换 typed_summary_messages / TYPED_TURNS_POINTER
+    # (定义它的模块 v1.1.2 搬了家, context_compressor 新旧版都从顶层导入它们, 认这里; 换在哪见 _typed_input_modules)
+    ("agent.context_compressor", "typed_summary_messages", "attr"),
+    ("agent.context_compressor", "TYPED_TURNS_POINTER", "attr"),
     # P66: api 对话的员工消息别存成 internal_notification —— 包 display_kind_for_event
     # (run_turn 里是 from-import, 静态检查看不到; 运行时 patch 两处都换)
     ("gateway.response_filters", "display_kind_for_event", "func"),

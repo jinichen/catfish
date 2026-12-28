@@ -85,7 +85,7 @@ INTENTIONALLY_ADDED: dict[str, str] = {
         "11/27 加 (微信一直弹「Compression aborted: … returned empty content」, 11/23–11/27 共 40 次)。\n"
         "  hermes v0.23.4 (#146750) 把要压的对话按原角色发给摘要模型, 带 tool_calls / role=tool 但不给 tools;\n"
         "  qwen-flash 照着「再调一个工具」, finish_reason=tool_calls、content 为空, 摘要失败 + 冷却, 对话超线压不下去。\n"
-        "  改: 换 context_compressor 模块里的 typed_summary_messages —— 工具调用 / 工具结果写成 assistant 文字\n"
+        "  改: 换发摘要请求那个模块 (v1.1.2 起 agent.compaction.summary, 之前 context_compressor) 里的 typed_summary_messages —— 工具调用 / 工具结果写成 assistant 文字\n"
         "      ([Tool calls: …] / [TOOL RESULT]: …), 用户的话仍只在 role=user (保住 #146750 防工具输出冒充用户批准);\n"
         "      TYPED_TURNS_POINTER 跟着改说法, 加一句「不要调工具」。影响面: 所有压缩的摘要请求; 只改请求形状, 不改压哪些。"
     ),

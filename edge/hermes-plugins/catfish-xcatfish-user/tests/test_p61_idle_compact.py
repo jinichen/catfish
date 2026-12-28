@@ -247,6 +247,39 @@ def test_P61c_patch_换掉context_compressor里的引用和指引(monkeypatch):
     assert cc.TYPED_TURNS_POINTER == p61.FLAT_TYPED_TURNS_POINTER and "Do not call any tool" in cc.TYPED_TURNS_POINTER
 
 
+def test_P61c_patch_v112起换在真正发摘要请求的模块里(monkeypatch):
+    """12/28: hermes v1.1.2 把压缩搬进 agent.compaction, context_compressor 只剩转出口 —— 只换那里没用也不报错。"""
+    typed = [{"role": "tool", "tool_call_id": "x", "content": "r"}]
+    names = ("agent", "agent.context_compressor", "agent.compaction", "agent.compaction.summary")
+    mods = {n: types.ModuleType(n) for n in names}
+    for n in ("agent.context_compressor", "agent.compaction.summary"):
+        mods[n].typed_summary_messages = lambda *a, **k: typed
+        mods[n].TYPED_TURNS_POINTER = "old"
+    for n, m in mods.items():
+        monkeypatch.setitem(sys.modules, n, m)
+    p61._patch_p61c_flat_tool_turns()
+    summary = mods["agent.compaction.summary"]
+    assert summary.typed_summary_messages() == [{"role": "assistant", "content": "[TOOL RESULT]: r"}]
+    assert summary.TYPED_TURNS_POINTER == p61.FLAT_TYPED_TURNS_POINTER
+
+
+def test_P61c_真hermes上_发摘要请求用的就是换过的版本():
+    """不管上游把压缩挪到哪, 看 _generate_summary 实际取到的名字。"""
+    import subprocess  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+    pytest.importorskip("agent.context_compressor")
+    code = ("import sys, inspect; sys.path.insert(0, sys.argv[1]); import plugin_idle_compact as p; "
+            "p._patch_p61c_flat_tool_turns(); from agent.context_compressor import ContextCompressor as C; "
+            "f = next(getattr(C, n) for n in dir(C) if callable(getattr(C, n)) "
+            "and 'typed_summary_messages' in getattr(getattr(C, n), '__code__', compile('', '', 'exec')).co_names); "
+            "g = f.__globals__; assert g['typed_summary_messages']._catfish_p61c; "
+            "assert g['TYPED_TURNS_POINTER'] == p.FLAT_TYPED_TURNS_POINTER; print('OK')")
+    root = Path(sys.modules["agent.context_compressor"].__file__).parents[1]
+    r = subprocess.run([sys.executable, "-c", code, str(Path(p61.__file__).parent)], cwd=root,
+                       capture_output=True, text=True, timeout=90)
+    assert r.stdout.strip().endswith("OK"), r.stderr[-800:]
+
+
 
 # ── 12/04: 后台压缩期间员工发来下一句, 等压完再开跑 (不然按压缩前的历史跑, 撑爆上下文) ──
 
