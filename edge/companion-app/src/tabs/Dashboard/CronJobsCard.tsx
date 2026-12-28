@@ -23,6 +23,7 @@ import {
   type CronOutputMeta,
 } from "../../lib/tauri";
 import { closingQuestion, readableBody, replyPrompt } from "../../lib/cronReply";
+import { cronPhase, scheduleLabel } from "../../lib/cronState";
 import { outputBody } from "../../lib/cronWatch";
 import { useAgentStore } from "../../store/agent";
 import { useRemindersStore } from "../../store/reminders";
@@ -60,7 +61,10 @@ function fmtRelative(iso: string | null | undefined): string {
 }
 
 function statusIcon(job: CronJob): React.ReactNode {
-  if (!job.enabled) return <Pause size={14} weight="regular" />;
+  const phase = cronPhase(job);
+  if (phase === "paused") return <Pause size={14} weight="regular" />;
+  if (phase === "failed") return <XCircle size={14} weight="regular" />;
+  if (phase === "done") return <CheckCircle size={14} weight="regular" />;
   // P27 (6/25): 真重试中 (attempt 1-3, exhausted=false) → 黄色 ↻
   if (
     job.last_status === "error" &&
@@ -75,7 +79,9 @@ function statusIcon(job: CronJob): React.ReactNode {
 }
 
 function statusColor(job: CronJob): string {
-  if (!job.enabled) return "var(--catfish-text-muted)";
+  const phase = cronPhase(job);
+  if (phase === "failed") return "#d9534f";
+  if (phase !== "active") return "var(--catfish-text-muted)";
   // P27 重试中 → 黄
   if (
     job.last_status === "error" &&
@@ -133,17 +139,22 @@ export default function CronJobsCard() {
     () =>
       jobs.filter(
         (j) =>
-          j.enabled &&
+          cronPhase(j) === "failed" ||
+          (j.enabled &&
           j.last_status === "error" &&
           // 真重试中真不算硬失败 (黄色 retry badge 独立显)
           !(
             (j.catfish_retry_attempt ?? 0) > 0 && !j.catfish_retry_exhausted
-          ),
+          )),
       ).length,
     [jobs],
   );
   const pausedCount = useMemo(
-    () => jobs.filter((j) => !j.enabled).length,
+    () => jobs.filter((j) => cronPhase(j) === "paused").length,
+    [jobs],
+  );
+  const doneCount = useMemo(
+    () => jobs.filter((j) => cronPhase(j) === "done").length,
     [jobs],
   );
 
@@ -216,12 +227,18 @@ export default function CronJobsCard() {
               {pausedCount} 已暂停
             </span>
           )}
+          {doneCount > 0 && (
+            <span style={{ fontSize: 11, color: "var(--catfish-text-muted)" }}>
+              {doneCount} 已完成
+            </span>
+          )}
         </div>
         <button
           onClick={() => void refresh()}
           title="刷新"
           style={{
             background: "transparent",
+            color: "var(--catfish-text)",
             border: "1px solid var(--catfish-border)",
             borderRadius: 4,
             padding: "2px 8px",
@@ -369,13 +386,15 @@ function CronJobRow({ job, expanded, onToggle, onChanged }: RowProps) {
     }
   };
 
-  const schedule = job.schedule_display || job.schedule?.display || "—";
+  const schedule = scheduleLabel(job);
+  const phase = cronPhase(job);
+  const finished = phase === "done" || phase === "failed";
   const completed = job.repeat?.completed ?? 0;
-  const isError = job.enabled && job.last_status === "error";
+  const isError = phase === "failed" || (job.enabled && job.last_status === "error");
   // P27 (6/25): 真重试中 = 失败 + attempt > 0 + 未 exhausted
   const retryAttempt = job.catfish_retry_attempt ?? 0;
-  const isRetrying = isError && retryAttempt > 0 && !job.catfish_retry_exhausted;
-  const isRetryExhausted = isError && (job.catfish_retry_exhausted ?? false);
+  const isRetrying = job.enabled && isError && retryAttempt > 0 && !job.catfish_retry_exhausted;
+  const isRetryExhausted = job.enabled && isError && (job.catfish_retry_exhausted ?? false);
 
   return (
     <li
@@ -425,7 +444,7 @@ function CronJobRow({ job, expanded, onToggle, onChanged }: RowProps) {
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
-              color: !job.enabled ? "var(--catfish-text-muted)" : undefined,
+              color: phase === "paused" || phase === "done" ? "var(--catfish-text-muted)" : undefined,
             }}
           >
             {job.name}
@@ -437,8 +456,10 @@ function CronJobRow({ job, expanded, onToggle, onChanged }: RowProps) {
               marginTop: 2,
             }}
           >
-            {schedule} · 上次 {fmtRelative(job.last_run_at)}
-            {isError && (
+            {finished
+              ? `${schedule} · ${phase === "done" ? "已完成" : "没做成"} · ${fmtRelative(job.last_run_at)}`
+              : `${schedule} · 上次 ${fmtRelative(job.last_run_at)}`}
+            {isError && job.last_error && (
               <span
                 style={{
                   color: isRetrying ? "#d97706" : "#d9534f",
@@ -463,12 +484,12 @@ function CronJobRow({ job, expanded, onToggle, onChanged }: RowProps) {
                 · 重试 3 次都失败, 等下次 {fmtRelative(job.next_run_at)}
               </span>
             )}
-            {job.last_status === "ok" && (
+            {!finished && job.last_status === "ok" && (
               <span style={{ marginLeft: 6 }}>
                 · 下次 {fmtRelative(job.next_run_at)}
               </span>
             )}
-            {completed > 0 && (
+            {!finished && completed > 0 && (
               <span style={{ marginLeft: 6 }}>· {completed} 次</span>
             )}
           </div>
@@ -485,7 +506,7 @@ function CronJobRow({ job, expanded, onToggle, onChanged }: RowProps) {
             >
               <Pause size={12} weight="regular" />
             </button>
-          ) : (
+          ) : finished ? null : (
             <button
               onClick={handleResume}
               disabled={busy}
@@ -531,6 +552,7 @@ function CronJobRow({ job, expanded, onToggle, onChanged }: RowProps) {
 
 const btnStyle: React.CSSProperties = {
   background: "transparent",
+  color: "var(--catfish-text)", // 不写的话深色模式下是浏览器默认的黑
   border: "1px solid var(--catfish-border)",
   borderRadius: 3,
   padding: "1px 6px",
