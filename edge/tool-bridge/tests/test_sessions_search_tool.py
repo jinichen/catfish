@@ -69,6 +69,7 @@ def _seed_db(home: Path, sessions: list[dict], messages: list[dict]) -> None:
 @pytest.fixture
 def fake_home(tmp_path: Path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / ".hermes"))
     yield tmp_path
 
 

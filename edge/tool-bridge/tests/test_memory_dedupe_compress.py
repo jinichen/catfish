@@ -20,6 +20,7 @@ from catfish_tool_bridge import catfish_tools
 def hermes_home(tmp_path, monkeypatch):
     """造 ~/.hermes/memories/ tmp 结构."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / ".hermes"))
     mem_dir = tmp_path / ".hermes" / "memories"
     mem_dir.mkdir(parents=True)
     return mem_dir

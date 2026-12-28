@@ -8,6 +8,9 @@
 分支就拿真凭据去打本机 gateway 的真模型 (memory_dedupe 两条测试因此时过时不过 —— 模型每次答得不一样)。
 这里把常量默认指到不存在的临时路径: 要模型的分支走离线兜底, 结果固定; 真要凭据的测试自己打桩。
 新模块要是也在 import 时算凭据路径, 加进 _TOKEN_MODULES (test_conftest_guard 会提醒)。
+
+hermes 的数据目录也隔离 (12/28): 用带 hermes 的 python 跑时, 「接下同事任务」的测试真的往 ~/.hermes/cron/jobs.json
+建了任务, 网关到点就让小鲶去做, 做出一堆文件和邮件草稿 (11/25、12/26 各 22 条)。
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ def _isolate_catfish_home(tmp_path_factory, monkeypatch):
     base = tmp_path_factory.mktemp("catfish-home")
     monkeypatch.setenv("CATFISH_HOME", str(base))
     monkeypatch.setenv("CATFISH_TASK_LIBRARY_PATH", str(base / "task_library.db"))
+    monkeypatch.setenv("HERMES_HOME", str(base / "hermes"))
     fake_token = base / "no-login" / "id_token"
     for name in _TOKEN_MODULES:
         mod = importlib.import_module(f"catfish_tool_bridge.{name}")
