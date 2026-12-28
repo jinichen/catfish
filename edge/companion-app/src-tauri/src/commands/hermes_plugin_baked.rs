@@ -85,6 +85,9 @@ const BAKED_WEIXIN_INVITE: &str =
 /// 12/26: 员工说一句话后微信最多收 10 条, 补发按剩下的条数来
 const BAKED_WEIXIN_QUOTA: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_quota.py");
+/// 12/28: 微信里做得久的事, 中途说一声还在做
+const BAKED_WEIXIN_PROGRESS: &str =
+    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_progress.py");
 // 10/24 数据外发记录: hermes 出口挂钩, 带内容 / 发第三方的请求记进 outbound_log.db
 const BAKED_EGRESS_LOG: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/egress_log.py");
@@ -234,6 +237,7 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("weixin_resend.py", BAKED_WEIXIN_RESEND),
     ("weixin_invite.py", BAKED_WEIXIN_INVITE),
     ("weixin_quota.py", BAKED_WEIXIN_QUOTA),
+    ("weixin_progress.py", BAKED_WEIXIN_PROGRESS),
     ("egress_log.py", BAKED_EGRESS_LOG),
     ("central_tls.py", BAKED_CENTRAL_TLS),
     ("hermes_token_renewal.py", BAKED_HERMES_TOKEN_RENEWAL),

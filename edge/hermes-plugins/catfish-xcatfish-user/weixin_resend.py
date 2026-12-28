@@ -250,6 +250,10 @@ def install() -> bool:
         _invite().install()
     except Exception:  # noqa: BLE001
         logger.warning("微信推送: 结尾那一句没装上 (推送和补发照常)", exc_info=True)
+    try:
+        _sibling("weixin_progress").install(_quota)  # 要用同一份条数统计
+    except Exception:  # noqa: BLE001
+        logger.warning("微信进度提示没装上 (任务照常, 只是做得久时没有提示)", exc_info=True)
     return True
 
 

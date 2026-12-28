@@ -43,6 +43,12 @@ def add(chat_id: Any, n: int = 1) -> None:
         _used[str(chat_id)] = _used.get(str(chat_id), 0) + n
 
 
+def left(chat_id: Any) -> int:
+    """员工上一句话之后还能发几条。"""
+    with _lock:
+        return QUOTA - _used.get(str(chat_id), 0)
+
+
 def left_for_resend(chat_id: Any, extra_used: int = 0) -> int:
     with _lock:
         return QUOTA - RESERVE - _used.get(str(chat_id), 0) - extra_used
