@@ -32,6 +32,7 @@ import {
 } from "./roomLinkHandshake";
 import {
   approveInboxRequest,
+  noteMailboxActivity,
   startMailboxPolling,
   type InboxGrant,
   type InboxRequest,
@@ -207,6 +208,7 @@ export async function sendRequest(to: string, text: string): Promise<void> {
   const self = await fetchLocalIdentity();
   const req = newRoomLinkRequest(self, text);
   await postMailbox(target, "request", JSON.stringify(req));
+  noteMailboxActivity();
   emit({
     ...state,
     outgoing: [

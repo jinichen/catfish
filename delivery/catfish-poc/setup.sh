@@ -39,6 +39,14 @@
 #   # 内网服务器 + 公网映射 (NAT): 公网 203.0.113.7:8443 → 内网 192.168.100.50:443
 #   SERVER_IP=192.168.100.50 PUBLIC_HOST=203.0.113.7:8443,catfish.example.com bash setup.sh
 #
+#   # 大概多少人用 (12/29): 不写的话新装时会问一句; 写了就不问, 适合无人值守
+#   PEOPLE=300 SERVER_IP=192.168.100.50 bash setup.sh
+#
+#   PEOPLE: 按人数和这台机器的核数 / 内存自动选「试用」(50 人以内) 或「标准」模式, 进程数、内存、
+#     数据库参数都算好写进 .env (算法 tools/sizing.py)。机器不够会说差多少, 不拦装机。
+#     升级 / 重跑不写就原样保留现场的参数 (含手工调过的); 写了就按新人数重算。
+#   DEPLOY_MODE=trial|standard: 不按人数, 直接指定模式。
+#
 #   PUBLIC_HOST: 逗号分隔, 每项 域名或公网 IP [:外面实际打开的 https 端口, 默认同内部端口]。
 #     写进 .env (CATFISH_PUBLIC_HOSTS), 以后重跑 / UPGRADE=1 不写就沿用; PUBLIC_HOST=none 去掉。
 #   TLS_CERT / TLS_KEY: 只给域名用 (公网 CA 不给 IP 签证书); 校验后拷到 certs/official/,
@@ -83,6 +91,8 @@ LOCAL_ONLY="${LOCAL_ONLY:-0}"   # 1 = 单机模式: 服务器 IP 用 127.0.0.1, 
 IMAGE_TAR="${IMAGE_TAR:-}"   # 若未装 image · 指到 image tar 路径
 GATEWAY_WORKERS="${GATEWAY_WORKERS:-}"
 IDENTITY_WORKERS="${IDENTITY_WORKERS:-}"
+PEOPLE="${PEOPLE:-}"             # 12/29 大概多少人用 (见文件头); 空 = 新装时问, 升级时不动
+DEPLOY_MODE="${DEPLOY_MODE:-}"   # trial (试用) / standard (标准); 空 = 按人数自动
 PUBLIC_HOST="${PUBLIC_HOST:-}"   # 11/08 域名 / 公网映射 (见文件头); 空 = 沿用 .env, none = 去掉
 TLS_CERT="${TLS_CERT:-}"         # 11/08 域名的正式证书 (fullchain PEM), 跟 TLS_KEY 成对
 TLS_KEY="${TLS_KEY:-}"
@@ -603,6 +613,56 @@ fi
 #
 # 跑法: 优先容器 (镜像在 2.pre 已 load, 宿主机不用装 python), 宿主机有
 # python3 时直接跑 —— test_setup_env.sh 走的是后一条, CI 里不需要 docker。
+TOOL_WORK=/work
+docker image inspect "$IDENTITY_IMAGE" >/dev/null 2>&1 || TOOL_WORK="$SCRIPT_DIR"
+run_tool() {   # $1 = tools/ 下的脚本, 其余 = 它的参数 (装机目录写 "$TOOL_WORK")
+    local _t="$1"; shift
+    if [ "$TOOL_WORK" = "/work" ]; then
+        docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$SCRIPT_DIR:/work" \
+            -v "$SCRIPT_DIR/tools:/tools:ro" \
+            "$IDENTITY_IMAGE" \
+            python3 "/tools/$_t" "$@"
+    elif command -v python3 >/dev/null 2>&1; then
+        echo "  ⓘ 镜像还没 load, 用宿主机的 python3 跑 $_t" >&2
+        python3 "$SCRIPT_DIR/tools/$_t" "$@"
+    else
+        echo "❌ 既没有 load 好的 catfish-identity 镜像, 宿主机也没有 python3。"
+        echo "   .env 生成需要其中之一。正常装机路径会先 load 镜像 (见 2.pre),"
+        echo "   所以走到这里多半是 image tar 没放进 images/ 目录。"
+        return 1
+    fi
+}
+
+# >>> ask_people (test_sizing.py 直接取这一段来测)
+# ── 大概多少人用 (12/29) ──────────────────────────────────
+# 只有**新装 + 有人坐在终端前 + 没写 PEOPLE / DEPLOY_MODE** 才问, 就这一个问题。
+# 先把算出来的结果给人看, 回车确认, 或者换个人数重新算。单机模式不用问, 就是试用。
+if [ ! -f .env ] && [ "$REGEN_ENV_ONLY" != "1" ] && [ "$LOCAL_ONLY" != "1" ] \
+    && [ -z "$PEOPLE$DEPLOY_MODE" ] && [ -t 0 ]; then
+    echo ""
+    read -rp "→ 大概多少人用? (写个数字, 例如 300 · 回车 = 200): " PEOPLE || true
+    PEOPLE="${PEOPLE:-200}"
+    while :; do
+        _rc=0
+        run_tool sizing.py --people "$PEOPLE" --mode "$DEPLOY_MODE" --local-only "$LOCAL_ONLY" || _rc=$?
+        case "$_rc" in
+            0) _ask="  回车 = 就这样装 · 换个人数直接写数字 · n = 先不装: " ;;
+            3) _ask="  回车 = 仍然装在这台 · 换个人数直接写数字 · n = 先不装: " ;;
+            *) _ask="  重新写一个人数 (n = 先不装): " ;;
+        esac
+        _ans=""
+        read -rp "$_ask" _ans || true
+        case "$_ans" in
+            n|N) echo "  没有改动任何配置, 准备好再跑一次 setup.sh"; exit 1 ;;
+            "")  if [ "$_rc" = 0 ] || [ "$_rc" = 3 ]; then break; else PEOPLE=200; fi ;;
+            *)   PEOPLE="$_ans" ;;
+        esac
+    done
+fi
+# <<< ask_people
+
 ENVGEN_ARGS=(
     --server-ip "$SERVER_IP"
     --https "$ENABLE_HTTPS"
@@ -612,6 +672,8 @@ ENVGEN_ARGS=(
     --identity-workers "${IDENTITY_WORKERS:-}"
     --identity-url "${CATFISH_IDENTITY_URL:-}"
     --public-host "$PUBLIC_HOST"
+    --people "$PEOPLE"
+    --mode "$DEPLOY_MODE"
 )
 
 # 正在跑的 catfish 容器属于哪个 compose 项目 —— 升级时新容器必须接上它的卷。
@@ -631,22 +693,7 @@ else
 fi
 [ -n "$PG_VOL" ] && ENVGEN_ARGS+=(--pg-volume "$PG_VOL")
 
-if docker image inspect "$IDENTITY_IMAGE" >/dev/null 2>&1; then
-    docker run --rm \
-        --user "$(id -u):$(id -g)" \
-        -v "$SCRIPT_DIR:/work" \
-        -v "$SCRIPT_DIR/tools:/tools:ro" \
-        "$IDENTITY_IMAGE" \
-        python3 /tools/envgen.py --dir /work "${ENVGEN_ARGS[@]}"
-elif command -v python3 >/dev/null 2>&1; then
-    echo "  ⓘ 镜像还没 load, 用宿主机的 python3 生成 .env" >&2
-    python3 "$SCRIPT_DIR/tools/envgen.py" --dir "$SCRIPT_DIR" "${ENVGEN_ARGS[@]}"
-else
-    echo "❌ 既没有 load 好的 catfish-identity 镜像, 宿主机也没有 python3。"
-    echo "   .env 生成需要其中之一。正常装机路径会先 load 镜像 (见 2.pre),"
-    echo "   所以走到这里多半是 image tar 没放进 images/ 目录。"
-    exit 1
-fi
+run_tool envgen.py --dir "$TOOL_WORK" "${ENVGEN_ARGS[@]}"
 
 # .env 里的项目名导出给后面所有 docker compose 调用。compose 自己也会读 .env,
 # 但显式导出一遍: 这样"用哪套卷"这个决定只有一个来源, 不依赖 compose 的读法。

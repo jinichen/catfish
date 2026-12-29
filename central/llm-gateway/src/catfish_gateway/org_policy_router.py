@@ -64,8 +64,8 @@ def _pg():
     url = os.environ.get("CATFISH_DB_URL", "").strip()
     if not url:
         raise HTTPException(503, "公司设置需要 PostgreSQL (CATFISH_DB_URL 未配)")
-    import psycopg  # noqa: PLC0415
-    return psycopg.connect(url)
+    from . import pg_sync  # noqa: PLC0415
+    return pg_sync.connect(url)
 
 
 def read_policy() -> dict[str, Any]:

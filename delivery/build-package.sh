@@ -423,6 +423,7 @@ for ARCH in $ARCHES; do
     for must in "delivery/catfish-poc/setup.sh" \
                 "delivery/catfish-poc/setup.ps1" \
                 "delivery/catfish-poc/tools/envgen.py" \
+                "delivery/catfish-poc/tools/sizing.py" \
                 "delivery/catfish-poc/tools/seedgen.py" \
                 "delivery/catfish-poc/tools/certgen.py" \
                 "delivery/catfish-poc/tools/certcheck.py" \
@@ -436,6 +437,7 @@ for ARCH in $ARCHES; do
                 "delivery/catfish-poc/docker-compose.https.yml" \
                 "delivery/catfish-poc/docker-compose.http-redirect.yml" \
                 "delivery/catfish-poc/llm-gateway/config/models.yaml" \
+                "delivery/catfish-poc/identity-server/config/clients.yaml.example" \
                 "delivery/catfish-poc/images/catfish-poc-central-$ARCH-$STAMP.tar.gz" \
                 "delivery/catfish-poc/linux/install-docker.sh" \
                 "delivery/catfish-poc/linux/docker.tgz" \

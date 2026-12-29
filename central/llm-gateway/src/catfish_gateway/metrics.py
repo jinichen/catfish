@@ -96,9 +96,9 @@ def _use_pg() -> bool:
 
 
 def _pg_conn():
-    """psycopg sync 连接, 一次性. 五一 sprint 5/2 收尾加."""
-    import psycopg  # 懒 import
-    return psycopg.connect(os.environ["CATFISH_DB_URL"])
+    """借一条 psycopg 同步连接 (pg_sync 复用)."""
+    from . import pg_sync  # noqa: PLC0415
+    return pg_sync.connect(os.environ["CATFISH_DB_URL"])
 
 
 def _persist_record_pg(record: dict) -> bool:
@@ -178,10 +178,17 @@ def _persist_record(record: dict) -> None:
     PG 配置了走 PG; PG 失败 fallback jsonl 不丢数据; 没 PG 走 jsonl 老路径.
     """
     if _use_pg():
-        if _persist_record_pg(record):
-            return
-        # PG 失败 — 兜到 jsonl 别丢
-        logger.warning("metrics: PG 失败, fallback jsonl")
+        from . import pg_sync  # noqa: PLC0415
+        pg_sync.run_soon(_persist_pg_or_jsonl, record)   # 不让流式回答等这次写库
+        return
+    _persist_record_jsonl(record)
+
+
+def _persist_pg_or_jsonl(record: dict) -> None:
+    if _persist_record_pg(record):
+        return
+    # PG 失败 — 兜到 jsonl 别丢
+    logger.warning("metrics: PG 失败, fallback jsonl")
     _persist_record_jsonl(record)
 
 

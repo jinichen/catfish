@@ -626,8 +626,9 @@ SKILLS_HUB_TOKEN=xxx             # Skills 发布 token (manager+ 用)
 **可选**:
 ```bash
 # uvicorn 并发调优 (BL-F10 实测)
-GATEWAY_WORKERS=4            # 默认 4, 8 vCPU 机改 8
-IDENTITY_WORKERS=2           # 默认 2, 5000+ 员工改 4
+GATEWAY_WORKERS=4            # 约 400 人一个进程, 至少 2 个
+IDENTITY_WORKERS=2           # 默认 2, 500 人以上改 4
+# 其余 (GATEWAY_CPUS / GATEWAY_MEMORY / CATFISH_DB_THREADS / PG_*) 怎么配见 docs/CENTRAL-SCALING.md
 
 # 公网 LLM API key (可留空禁用)
 DASHSCOPE_API_KEY=           # 阿里云 dashscope

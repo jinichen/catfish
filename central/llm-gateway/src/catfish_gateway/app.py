@@ -45,7 +45,7 @@ from .auth import (  # noqa: E402
     is_service_principal,
     resolve_effective_user_email,
 )
-from . import quota as _quota_module  # noqa: F401  compatibility export
+from . import pg_sync, quota as _quota_module  # noqa: F401  compatibility export
 from .config import (  # noqa: E402
     Config,
     get_config,
@@ -636,7 +636,8 @@ async def handle_chat(request: Request, user: User, body: dict):
 
     body = harden_for_gemini(body, model)
 
-    enforce_quota(body, user, model_name, effective_user_email, is_internal_call)
+    # 12/29: 查配额要碰库, 挪到库线程里 —— 不让同一个 worker 上别人的流式回答等
+    await pg_sync.run(enforce_quota, body, user, model_name, effective_user_email, is_internal_call)
     is_stream = bool(body.get("stream", False))
 
     security_concern = (

@@ -19,6 +19,9 @@ class Central:
         self.has_keys_api = True
         monkeypatch.setattr(forms_net, "me", lambda: self.who)
         monkeypatch.setattr(forms_net, "_client_call", self.call)
+        monkeypatch.setattr(forms_net, "WAITING_FRESH_SECONDS", 0.0)
+        forms_net._waiting.clear()
+        forms_net._waiting_unsupported.clear()
         for d in (mc._cache, mc._registered):
             d.clear()
         mc._changes.clear()
@@ -41,6 +44,8 @@ class Central:
         if method == "POST":
             self.box.append({"from": self.who, **body})
             return 201, {"id": len(self.box)}
+        if path == forms_net.WAITING_PATH:
+            return 200, {"kinds": sorted({m["kind"] for m in self.box if m["to"] == self.who})}
         mine = [m for m in self.box if m["to"] == self.who and m["kind"] in params["kinds"].split(",")]
         for m in mine:
             self.box.remove(m)

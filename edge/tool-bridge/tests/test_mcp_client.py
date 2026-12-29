@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from catfish_tool_bridge import mcp_client
 
 
@@ -146,6 +148,39 @@ def test_python_type_without_module_skipped():
 
 TIME_MANIFEST = {"id": "time", "mcp_command": {
     "type": "python", "module": "catfish_tool_bridge.connectors.time_server"}}
+
+
+@pytest.fixture(autouse=True)
+def _own_share_file(tmp_path, monkeypatch):
+    """订阅结果会存到 ~/.catfish 给别的进程用: 测试里换到临时目录, 默认不共用。"""
+    monkeypatch.setenv("CATFISH_HOME", str(tmp_path))
+    monkeypatch.setattr(mcp_client, "SUBSCRIBED_SHARE_SECONDS", 0)
+
+
+def test_几个进程共用一次订阅结果_换人不共用(monkeypatch):
+    import base64  # noqa: PLC0415
+    import json  # noqa: PLC0415
+
+    def token(email, n):
+        body = base64.urlsafe_b64encode(json.dumps({"email": email, "exp": n}).encode()).decode().rstrip("=")
+        return f"h.{body}.s"
+
+    asked = []
+
+    def fake(path, _token, timeout=8):
+        asked.append(path)
+        return {"subscriptions": [{"connector_id": "time"}, {"connector_id": None}]}
+
+    monkeypatch.setattr(mcp_client, "_http_get_json", fake)
+    monkeypatch.setattr(mcp_client, "SUBSCRIBED_SHARE_SECONDS", 100)
+    assert mcp_client._subscribed_ids(token("a@example-corp.cn", 1)) == {"time"}
+    assert mcp_client._subscribed_ids(token("a@example-corp.cn", 2)) == {"time"}   # 换了新 token, 还是同一个人
+    assert len(asked) == 1
+    mcp_client._subscribed_ids(token("b@example-corp.cn", 1))
+    assert len(asked) == 2
+    mcp_client._subscribed_share().write_text("坏了", encoding="utf-8")
+    assert mcp_client._subscribed_ids(token("b@example-corp.cn", 1)) == {"time"}
+    assert len(asked) == 3
 
 
 def _fake_gateway(monkeypatch, subscribed: list[str]):

@@ -19,6 +19,7 @@ from typing import Any
 
 from fastapi import Depends, Header, HTTPException
 
+from . import pg_sync
 from .auth import User, get_current_user, resolve_effective_user_email
 
 
@@ -66,9 +67,9 @@ def register_audit_routes(app) -> None:
         now_ms = int(time.time() * 1000)
         day_cutoff = now_ms - 86_400_000
 
-        summary = quota.audit_summary_user_since(effective_email, day_cutoff)
+        summary = await pg_sync.run(quota.audit_summary_user_since, effective_email, day_cutoff)
         # 10/29: summary 只含扣配额的部分 (进度条用); 后台任务 (记忆插件等) 另给
-        summary.update(quota.background_totals(day_cutoff, user_email=effective_email))
+        summary.update(await pg_sync.run(quota.background_totals, day_cutoff, user_email=effective_email))
 
         # 6/2 BL-PRIVACY-CARD-QUOTA-PROGRESS (林舟 6/2 凌晨): PrivacyCard 把"今天用了
         # 7.99M"改成 quota 进度条. 这里加 quota_day_limit 字段, 客户端就能渲染
@@ -112,7 +113,7 @@ def register_audit_routes(app) -> None:
         hours = max(1, min(720, hours))  # 1h - 30d
         now_ms = int(time.time() * 1000)
         cutoff_ms = now_ms - hours * 3_600_000
-        summary = _metrics.query_perf_summary_user(effective_email, cutoff_ms)
+        summary = await pg_sync.run(_metrics.query_perf_summary_user, effective_email, cutoff_ms)
         return {
             "user_email": effective_email,
             "since_ms": cutoff_ms,
@@ -143,9 +144,9 @@ def register_audit_routes(app) -> None:
         now_ms = int(time.time() * 1000)
         day_cutoff = now_ms - 86_400_000
 
-        summary = quota.audit_summary_dept_since(department, day_cutoff)
+        summary = await pg_sync.run(quota.audit_summary_dept_since, department, day_cutoff)
         # 10/29: summary 含后台任务 (成本要算); 这里给出其中后台任务占多少
-        summary.update(quota.background_totals(day_cutoff, department=department))
+        summary.update(await pg_sync.run(quota.background_totals, day_cutoff, department=department))
         return {
             "department": department,
             "since_ms": day_cutoff,
@@ -190,15 +191,13 @@ def register_audit_routes(app) -> None:
             "filter_user": user_email or None,
         }
 
-        summary = quota.audit_summary_global_since(period_start_ms, **filter_kwargs)
+        summary = await pg_sync.run(quota.audit_summary_global_since, period_start_ms, **filter_kwargs)
         # 10/29: 后台任务 (员工本机记忆插件等, 不扣配额但上游照收钱) 原来整条不记, 成本漏算;
         # 现在记了, 含在上面的总量 / by_model 里, 这里单列其中多少。网关自己的 internal:*
         # 调用按模型拆三段, 前端给它算成本。
-        summary.update(quota.background_totals(period_start_ms, **filter_kwargs))
-        summary["internal_by_model"] = quota.internal_by_model(period_start_ms)
-        prev = quota.audit_period_totals(
-            prev_period_start_ms, period_start_ms, **filter_kwargs,
-        )
+        summary.update(await pg_sync.run(quota.background_totals, period_start_ms, **filter_kwargs))
+        summary["internal_by_model"] = await pg_sync.run(quota.internal_by_model, period_start_ms)
+        prev = await pg_sync.run(quota.audit_period_totals, prev_period_start_ms, period_start_ms, **filter_kwargs)
 
         return {
             "since_ms": period_start_ms,
@@ -244,7 +243,7 @@ def register_audit_routes(app) -> None:
         now_ms = int(time.time() * 1000)
         cutoff_ms = now_ms - hours * 3_600_000
 
-        summary = _metrics.query_perf_summary_global(
+        summary = await pg_sync.run(_metrics.query_perf_summary_global,
             cutoff_ms,
             model_filter=(model or None),
             dept_filter=(dept or None),

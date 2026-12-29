@@ -44,6 +44,7 @@ from pathlib import Path
 # 同目录的 publichosts.py: 当脚本跑时本来就在 sys.path[0]; 被别处按路径 import (测试) 时补上
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sizing
 from publichosts import PublicHostError, domains, normalize, origin, parse_list
 
 # 跨装机必须原样保留的值。换掉任何一个都会出事, 见文件顶部。
@@ -142,6 +143,8 @@ def main() -> int:
     ap.add_argument("--upgrade", default="0", choices=["0", "1"])
     ap.add_argument("--gateway-workers", default="")
     ap.add_argument("--identity-workers", default="")
+    ap.add_argument("--people", default="", help="大概多少人用; 空 = 沿用 .env, 新装按默认")
+    ap.add_argument("--mode", default="", help="trial (试用) / standard (标准); 空 = 按人数自动")
     ap.add_argument("--identity-url", default="", help="显式指定的 CATFISH_IDENTITY_URL")
     ap.add_argument(
         "--public-host", default="",
@@ -163,6 +166,7 @@ def main() -> int:
 
     work: Path = args.dir
     env_path, example = work / ".env", work / ".env.example"
+    env_exists = env_path.exists()
     # PUBLIC_HOST 先校验 —— 写错了在动 .env 之前就停, 不留半截配置
     want_public = args.public_host.strip()
     if want_public and want_public.lower() != "none":
@@ -171,6 +175,11 @@ def main() -> int:
         except PublicHostError as e:
             print(f"❌ {e}")
             return 1
+    try:
+        want_people, want_mode = sizing.parse_people(args.people), sizing.parse_mode(args.mode)
+    except ValueError as e:
+        print(f"❌ {e}")
+        return 1
 
     # ── 1. 先把旧值捞出来, 再动 .env ─────────────────────────
     #
@@ -181,6 +190,7 @@ def main() -> int:
     old: dict[str, str] = {}
     old_identity_url = ""
     old_public_hosts = ""
+    old_sizing: dict[str, str] = {}
     if env_path.exists():
         stamp = int(time.time())
         shutil.copy2(env_path, work / f".env.bak.{stamp}")
@@ -190,6 +200,7 @@ def main() -> int:
         old = {k: v for k, v in old.items() if v}
         old_identity_url = read_value(cur, "CATFISH_IDENTITY_URL")
         old_public_hosts = read_value(cur, "CATFISH_PUBLIC_HOSTS")
+        old_sizing = {k: v for k in sizing.KEYS if (v := read_value(cur, k))}
     else:
         old = recover_from_backups(work)
 
@@ -337,6 +348,29 @@ def main() -> int:
             text = del_value(text, k)
     text = set_value(text, "CATFISH_ENABLE_HTTPS", args.https)
     text = set_value(text, "CATFISH_HTTPS_PORT", port)
+
+    # ── 规模参数 (12/29): 人数 / 模式 → 进程数、内存、数据库参数, 算法在 sizing.py ──────────
+    #   · 现场已有 .env: 一个都不动 (含手工调过的; 不是 UPGRADE 的重跑也一样 —— 以前会被模板冲回 1),
+    #     只在明显有更合适的配法时说一句
+    #   · 新装, 或者这次明确给了人数 / 模式: 按机器重算
+    #   · 单独给了 GATEWAY_WORKERS / IDENTITY_WORKERS: 永远以它为准 (在下面最后写)
+    machine = sizing.detect()
+    if env_exists and want_people is None and not want_mode:
+        for k, v in old_sizing.items():
+            text = set_value(text, k, v)
+        note = sizing.hint(machine, old_sizing.get("GATEWAY_WORKERS", "4"), old_sizing.get(sizing.PEOPLE_KEY, ""))
+        if note and not args.gateway_workers:
+            print(note)
+    else:
+        local = args.server_ip.startswith("127.")
+        chosen = sizing.plan(machine, want_people, want_mode, local)
+        new = {sizing.MODE_KEY: chosen.mode, sizing.PEOPLE_KEY: str(chosen.people), **chosen.values}
+        for k, v in new.items():
+            text = set_value(text, k, v)
+        changed = [f"{k} {old_sizing[k]} → {v}" for k, v in new.items() if old_sizing.get(k, v) != v]
+        print(sizing.describe(machine, chosen))
+        if changed:
+            print(f"  改了: {', '.join(changed)}")
     if args.gateway_workers:
         text = set_value(text, "GATEWAY_WORKERS", args.gateway_workers)
     if args.identity_workers:

@@ -36,7 +36,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import room_link_db
+from . import pg_sync, room_link_db
 from .auth import User, get_current_user
 
 logger = logging.getLogger("catfish.gateway.room_link")
@@ -71,8 +71,8 @@ async def deliver(
     if to_sub == from_sub:
         raise HTTPException(400, "不能给自己投递")
     try:
-        msg_id = room_link_db.deliver(
-            from_sub=from_sub, to_sub=to_sub, kind=req.kind, payload=req.payload,
+        msg_id = await pg_sync.run(
+            room_link_db.deliver, from_sub=from_sub, to_sub=to_sub, kind=req.kind, payload=req.payload,
             ttl_seconds=req.ttl_seconds,
         )
     except Exception as e:
@@ -81,6 +81,17 @@ async def deliver(
     # 审计: 只有元数据, 绝不带 payload
     logger.info("room-link 投递 %s → %s kind=%s id=%s", user.sub, to_sub, req.kind, msg_id)
     return {"id": msg_id}
+
+
+@router.get("/room-link/mailbox/waiting")
+async def waiting(user: User = Depends(get_current_user)) -> dict[str, Any]:
+    """我的邮筒里有哪几种信在等 (不取走)。员工端每 20 秒问一次, 有才去取。"""
+    _require_pg()
+    try:
+        return {"kinds": await pg_sync.run(room_link_db.waiting_kinds, user.sub.strip().lower())}
+    except Exception as e:
+        logger.warning("room-link 邮筒查询失败 (%s): %s", user.sub, e)
+        raise HTTPException(503, "邮筒暂不可用") from None
 
 
 @router.get("/room-link/mailbox")
@@ -96,7 +107,7 @@ async def take_inbox(
         if unknown or not wanted:
             raise HTTPException(400, f"kinds 里有不认识的: {sorted(unknown)}")
     try:
-        messages = room_link_db.take_inbox(user.sub.strip().lower(), wanted)
+        messages = await pg_sync.run(room_link_db.take_inbox, user.sub.strip().lower(), wanted)
     except Exception as e:
         logger.warning("room-link 邮筒取件失败 (%s): %s", user.sub, e)
         raise HTTPException(503, "邮筒暂不可用") from None
@@ -127,7 +138,7 @@ async def put_key(req: KeyPutReq, user: User = Depends(get_current_user)) -> dic
         raise HTTPException(400, "device_id / pubkey 格式不对")
     sub = user.sub.strip().lower()   # 只能登记自己的: 身份来自 JWT
     try:
-        room_link_db.put_key(sub, req.device_id, req.pubkey)
+        await pg_sync.run(room_link_db.put_key, sub, req.device_id, req.pubkey)
     except Exception as e:
         logger.warning("公钥登记失败 (%s): %s", sub, e)
         raise HTTPException(503, "公钥目录暂不可用") from None
@@ -143,7 +154,7 @@ async def get_keys(subs: str = Query(min_length=3, max_length=60 * 330),
     if not wanted or len(wanted) > MAX_KEY_LOOKUP:
         raise HTTPException(400, f"一次查 1 到 {MAX_KEY_LOOKUP} 人")
     try:
-        keys = room_link_db.get_keys(wanted)
+        keys = await pg_sync.run(room_link_db.get_keys, wanted)
     except Exception as e:
         logger.warning("公钥查询失败 (%s): %s", user.sub, e)
         raise HTTPException(503, "公钥目录暂不可用") from None

@@ -14,6 +14,7 @@ const approveInboxRequest = vi.fn();
 vi.mock("./roomLinkInbox", () => ({
   startMailboxPolling: (...a: unknown[]) => startMailboxPolling(...a),
   approveInboxRequest: (...a: unknown[]) => approveInboxRequest(...a),
+  noteMailboxActivity: vi.fn(),
 }));
 
 const p49 = {

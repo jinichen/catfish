@@ -48,10 +48,12 @@ MCP 协议 (Anthropic 开放标准, JSON-RPC 2.0 over stdio):
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
 import shutil
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("catfish.tool_bridge.mcp_client")
@@ -446,6 +448,47 @@ def command_for_manifest(manifest: dict) -> tuple[list[str], dict[str, str]] | N
     return None
 
 
+# 12/29: 一台电脑上三四个进程各自每 2 分钟问一次中央, 实测是员工端发得最多的请求。
+# 问到的结果 (只有连接器 id) 存一份, 别的进程在这么久以内直接用。
+SUBSCRIBED_SHARE_SECONDS = 100
+
+
+def _subscribed_share() -> Path:
+    return Path(os.environ.get("CATFISH_HOME") or Path.home() / ".catfish") / "mcp_subscribed.json"
+
+
+def _subscribed_ids(token: str) -> set[str]:
+    """员工当前 active 的连接器 id。换了人 / 换了中央 → 不用别人的那份。"""
+    import hashlib  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    who = token
+    try:   # token 每小时换一次, 按里面的人认
+        part = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        who = str(claims.get("email") or claims.get("sub") or token)
+    except (IndexError, ValueError):
+        pass
+    key = hashlib.sha256(f"{_gateway_url()}|{who}".encode()).hexdigest()
+    path = _subscribed_share()
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if saved["key"] == key and 0 <= time.time() - saved["at"] < SUBSCRIBED_SHARE_SECONDS:
+            return {str(x) for x in saved["ids"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    resp = _http_get_json("/v1/mcp/subscribed?status_filter=active", token)
+    ids = {s["connector_id"] for s in resp.get("subscriptions", []) if s.get("connector_id")}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"key": key, "at": time.time(), "ids": sorted(ids)}), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as e:
+        logger.debug("mcp 订阅结果没存下来: %s", e)
+    return ids
+
+
 async def sync_subscriptions() -> bool:
     """让本进程跑着的连接器 = 员工当前 active 订阅。返回工具列表有没有变。
 
@@ -458,12 +501,10 @@ async def sync_subscriptions() -> bool:
         logger.info("mcp 订阅同步: 没有员工登录令牌, 跳过")
         return False
     try:
-        resp = await asyncio.to_thread(_http_get_json, "/v1/mcp/subscribed?status_filter=active", token)
+        wanted = await asyncio.to_thread(_subscribed_ids, token)
     except Exception as e:  # noqa: BLE001
         logger.warning("mcp 订阅同步: 拉订阅失败 (%s), 保持现状", e)
         return False
-    wanted = {s.get("connector_id") for s in resp.get("subscriptions", []) if s.get("connector_id")}
-
     changed = False
     for cid in [c for c in _CLIENTS if c not in wanted]:
         client = _CLIENTS.pop(cid)

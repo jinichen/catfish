@@ -103,8 +103,9 @@ def _init_catfish_tool_bridge() -> None:
     logger.info("catfish-tool-bridge MCP server bootstrapped")
 
 
-# 隔多久对一次员工的 MCP 订阅 (订阅/退订后最多这么久生效)
-MCP_RESYNC_SECONDS = 120
+# 隔多久对一次员工的 MCP 订阅。本机同时有好几个进程要对 (对话 / 微信 / 界面), 问中央的结果
+# 大家共用 (mcp_client.SUBSCRIBED_SHARE_SECONDS), 订阅/退订后约 2 分钟内生效。
+MCP_RESYNC_SECONDS = 60
 
 
 async def amain() -> None:

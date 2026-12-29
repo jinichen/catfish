@@ -6,3 +6,4 @@ docker-stats-*.txt
 gateway-log-*.txt
 pg-quota-*.txt
 .stats.pid
+.capacity/

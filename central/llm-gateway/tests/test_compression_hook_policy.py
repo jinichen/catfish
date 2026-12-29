@@ -28,4 +28,4 @@ def test_chat_pipeline_keeps_deterministic_preparation_and_quota():
 
     assert "prepare_messages(" in app_src
     assert "sanitize_tools(" in app_src
-    assert "enforce_quota(" in app_src
+    assert "enforce_quota," in app_src   # await pg_sync.run(enforce_quota, …)

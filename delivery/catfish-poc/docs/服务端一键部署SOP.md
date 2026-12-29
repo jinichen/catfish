@@ -151,8 +151,7 @@ GEMINI_API_KEY=你的gemini key                   # 申请 https://aistudio.goog
 **默认可不改 3 项** (docker-compose.yml 已有 sensible default):
 
 ```env
-GATEWAY_WORKERS=1              # 交付默认 1; 内网可达且资源充足时再改 4/8
-IDENTITY_WORKERS=2             # 4 vCPU 用 2, 8 vCPU 改 4
+GATEWAY_WORKERS / IDENTITY_WORKERS   # 装机时按人数和机器自动写 (PEOPLE=300), 一般不用手改
 # setup.sh 会按 SERVER_IP / ENABLE_HTTPS 自动写 OIDC issuer, 不要保留 host.docker.internal
 ```
 
@@ -434,8 +433,8 @@ docker compose ps                # 再跑
 | `PG_USER` | postgres 用户名 | `catfish` | ⭕ |
 | `PG_PASSWORD` | postgres 密码 | 无 | ✅ **必填** |
 | `PG_DB` | postgres 数据库名 | `catfish` | ⭕ |
-| `GATEWAY_WORKERS` | gateway uvicorn worker 数 | `1` | ⭕ |
-| `IDENTITY_WORKERS` | identity uvicorn worker 数 | `2` | ⭕ |
+| `GATEWAY_WORKERS` | gateway uvicorn worker 数 | 装机时按人数算 | ⭕ |
+| `IDENTITY_WORKERS` | identity uvicorn worker 数 | 装机时按人数算 | ⭕ |
 | `INTERNAL_LLM_KEY` | 内网 qwen API key | 无 | ✅ **必填** |
 | `INTERNAL_LLM_BASE_QWEN_MAIN` | 内网 qwen chat 端点 | `http://127.0.0.1:9998/v1` | ✅ **必填** |
 | `INTERNAL_LLM_BASE_QWEN_VISION` | 内网 qwen vision 端点 | 同上 | ✅ **必填** |

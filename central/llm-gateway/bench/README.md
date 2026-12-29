@@ -3,6 +3,16 @@
 > 不烧 LLM token 测 catfish gateway 在 N 并发下的承载能力. mock upstream
 > 替代真 Anthropic/Groq, 全网络栈跑通但 0 上游成本.
 
+## 一台机器能撑多少人 (capacity.py, 12/29)
+
+上面这套测的是网关本身; `capacity.py` 测「N 个员工开着客户端 + 有人在聊天」时整套中央端的反应:
+真 PostgreSQL、真 OIDC token、按客户端实际的轮询节奏发请求 (`--profile old|new` 对比改前改后),
+库里先灌 14 天用量记录。结论和怎么换算成服务器配置见 `docs/CENTRAL-SCALING.md`。
+
+```bash
+python bench/capacity.py --help      # keys → jwks → seed → load
+```
+
 ## 快速跑
 
 ```bash

@@ -45,6 +45,13 @@
 .PARAMETER RegenEnvOnly
     1 = 只重生成 .env 就退出, 不碰 docker。改 IP 时用。
 
+.PARAMETER People
+    12/29 大概多少人用。按人数和这台机器的配置自动选「试用」(50 人以内) 或「标准」模式, 参数算好写进 .env。
+    不写: 新装时会问一句; 升级 / 重跑原样保留现场的参数。写了: 不问, 按这个人数重算。
+
+.PARAMETER DeployMode
+    trial = 试用 · standard = 标准。不写 = 按人数自动。
+
 .PARAMETER PublicHost
     11/08 IP + 域名同时用: IP 之外的对外地址, 逗号分隔, 每项 域名或公网 IP [:外面实际打开的 https 端口]。
     例 catfish.example.com  /  203.0.113.7:8443,catfish.example.com (公网映射换了端口时写对外端口)。
@@ -90,6 +97,8 @@ param(
     [string]$HttpsPort = $env:CATFISH_HTTPS_PORT,
     [string]$GatewayWorkers = $env:GATEWAY_WORKERS,
     [string]$IdentityWorkers = $env:IDENTITY_WORKERS,
+    [string]$People = $env:PEOPLE,
+    [ValidateSet('', 'trial', 'standard')][string]$DeployMode = $env:DEPLOY_MODE,
     [string]$PublicHost = $env:PUBLIC_HOST,
     [string]$TlsCert = $env:TLS_CERT,
     [string]$TlsKey = $env:TLS_KEY,
@@ -142,6 +151,8 @@ function Use-WslPath {
     if ($ServerIp) { $fw.ServerIp = $ServerIp }
     # 11/08 域名 / 正式证书原样转过去 (setup-wsl.ps1 把证书路径换算成 WSL 里的路径)
     if ($PublicHost) { $fw.PublicHost = $PublicHost }
+    if ($People) { $fw.People = $People }
+    if ($DeployMode) { $fw.DeployMode = $DeployMode }
     if ($TlsCert) { $fw.TlsCert = $TlsCert }
     if ($TlsKey) { $fw.TlsKey = $TlsKey }
     & $WslSetup @fw
@@ -400,6 +411,27 @@ function Invoke-Tool {
 # 全部判断在 tools/envgen.py 里 —— 跟 setup.sh 同一份实现。
 # 那里面几条不变量都是踩出来的: 先捞旧值再覆盖 / PG_PASSWORD 换了连不上
 # 已有的库 / CATFISH_SECRET_KEY 换了库里所有 API key 全部解不开。
+#
+# 大概多少人用 (12/29, 跟 setup.sh 同一套): 只有新装 + 没写 -People / -DeployMode 才问。
+# 无人值守 (没有交互终端) 不问, 按默认人数装。
+if (-not (Test-Path $EnvPath) -and $RegenEnvOnly -ne '1' -and $LocalOnly -ne '1' -and
+    -not $People -and -not $DeployMode -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    Say ""
+    $People = Read-Host "→ 大概多少人用? (写个数字, 例如 300 · 回车 = 200)"
+    if (-not $People) { $People = '200' }
+    while ($true) {
+        $rc = Invoke-Tool 'sizing.py' @('--people', $People, '--local-only', $LocalOnly)
+        $ask = if ($rc -eq 0) { "  回车 = 就这样装 · 换个人数直接写数字 · n = 先不装" }
+               elseif ($rc -eq 3) { "  回车 = 仍然装在这台 · 换个人数直接写数字 · n = 先不装" }
+               else { "  重新写一个人数 (n = 先不装)" }
+        $ans = Read-Host $ask
+        if ($ans -match '^[nN]$') { Die "没有改动任何配置, 准备好再跑一次 setup.ps1" }
+        if ($ans) { $People = $ans; continue }
+        if ($rc -eq 0 -or $rc -eq 3) { break }
+        $People = '200'
+    }
+}
+
 $envArgs = @(
     '--server-ip', $ServerIp,
     '--https', $EnableHttps,
@@ -408,6 +440,8 @@ $envArgs = @(
 )
 if ($GatewayWorkers)  { $envArgs += @('--gateway-workers', $GatewayWorkers) }
 if ($IdentityWorkers) { $envArgs += @('--identity-workers', $IdentityWorkers) }
+if ($People)          { $envArgs += @('--people', $People) }
+if ($DeployMode)      { $envArgs += @('--mode', $DeployMode) }
 if ($env:CATFISH_IDENTITY_URL) { $envArgs += @('--identity-url', $env:CATFISH_IDENTITY_URL) }
 # 11/08: 不传 = 沿用 .env 里的对外地址 (跟 setup.sh 传空串一个意思; PowerShell 5.1 传空串参数不可靠, 所以不传)
 if ($PublicHost) { $envArgs += @('--public-host', $PublicHost) }

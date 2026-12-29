@@ -123,7 +123,7 @@ export function useChat(_initialModel: string) {
   );
 
   // [5/28 林舟 21:30 disable] 这段 render-time 副作用是 picker 不生效的根因 —
-  // 任何重 render (useCatalog 15s polling / HMR / 别的 state 变) 都触发, model
+  // 任何重 render (useCatalog polling / HMR / 别的 state 变) 都触发, model
   // 一被某地方设回 "main" 就立刻覆盖成 catalog.default (= deepseek-flash 因为
   // main 内网挂 is_available=false). picker 切 Gemini 后下一次 render 这条 trigger,
   // 又把 store.model 覆盖回 deepseek. picker 看起来生效 (UI 一闪 Gemini) 实际 store 仍 deepseek.

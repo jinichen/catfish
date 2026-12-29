@@ -55,10 +55,10 @@ def is_enabled() -> bool:
 
 
 def _conn():
-    """一次性同步连接, caller 负责关 (用 with)."""
-    import psycopg  # 懒 import: 没装 PG 驱动也要能跑 yaml 模式
+    """借一条同步连接 (pg_sync 复用), 用 with."""
+    from . import pg_sync  # noqa: PLC0415
 
-    return psycopg.connect(_conninfo())
+    return pg_sync.connect(_conninfo())
 
 
 def revision() -> int | None:

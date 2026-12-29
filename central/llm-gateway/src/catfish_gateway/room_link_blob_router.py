@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from . import room_link_blobs_db as DB
+from . import pg_sync, room_link_blobs_db as DB
 from .auth import User, get_current_user
 
 logger = logging.getLogger("catfish.gateway.room_link_blobs")
@@ -45,9 +45,9 @@ def _guard(bid: str) -> None:
         raise HTTPException(404, "没有这个文件")
 
 
-def _call(fn, *args):
+async def _call(fn, *args):
     try:
-        return fn(*args)
+        return await pg_sync.run(fn, *args)   # 一块几 MB, 不占事件循环
     except DB.BlobError as e:
         raise HTTPException(e.status, str(e)) from None
     except HTTPException:
@@ -62,7 +62,7 @@ async def create(req: BlobCreateReq, user: User = Depends(get_current_user)) -> 
     _guard("")
     me = _me(user)
     to = sorted({r.strip().lower() for r in req.recipients if r.strip()} - {me})
-    bid = _call(DB.create, me, to, req.size, req.n)
+    bid = await _call(DB.create, me, to, req.size, req.n)
     logger.info("群文件暂存 建 %s → %d 人 size=%d n=%d id=%s", me, len(to), req.size, req.n, bid)
     return {"id": bid, "chunk_bytes": DB.CHUNK_BYTES}
 
@@ -71,14 +71,14 @@ async def create(req: BlobCreateReq, user: User = Depends(get_current_user)) -> 
 async def put_chunk(bid: str, i: int, request: Request, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(bid)
     body = await request.body()
-    _call(DB.put_chunk, _me(user), bid, i, body)
+    await _call(DB.put_chunk, _me(user), bid, i, body)
     return {"ok": True}
 
 
 @router.post("/room-link/blobs/{bid}/finish")
 async def finish(bid: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(bid)
-    _call(DB.finish, _me(user), bid)
+    await _call(DB.finish, _me(user), bid)
     logger.info("群文件暂存 传完 %s id=%s", _me(user), bid)
     return {"ok": True}
 
@@ -86,19 +86,19 @@ async def finish(bid: str, user: User = Depends(get_current_user)) -> dict[str, 
 @router.get("/room-link/blobs/{bid}")
 async def info(bid: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(bid)
-    return _call(DB.info, _me(user), bid)
+    return await _call(DB.info, _me(user), bid)
 
 
 @router.get("/room-link/blobs/{bid}/chunks/{i}")
 async def get_chunk(bid: str, i: int, user: User = Depends(get_current_user)) -> Response:
     _guard(bid)
-    data = _call(DB.get_chunk, _me(user), bid, i)
+    data = await _call(DB.get_chunk, _me(user), bid, i)
     return Response(content=data, media_type="application/octet-stream")
 
 
 @router.post("/room-link/blobs/{bid}/taken")
 async def taken(bid: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(bid)
-    everyone = _call(DB.taken, _me(user), bid)
+    everyone = await _call(DB.taken, _me(user), bid)
     logger.info("群文件暂存 取完 %s id=%s%s", _me(user), bid, " (都取完了, 已删)" if everyone else "")
     return {"everyone": everyone}

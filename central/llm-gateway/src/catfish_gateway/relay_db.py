@@ -110,9 +110,9 @@ class PgStore:
         self._url = url
 
     def _conn(self):
-        import psycopg  # noqa: PLC0415
+        from . import pg_sync  # noqa: PLC0415
 
-        return psycopg.connect(self._url)
+        return pg_sync.connect(self._url)
 
     def phones(self, sub: str) -> set[str]:
         with self._conn() as conn, conn.cursor() as cur:

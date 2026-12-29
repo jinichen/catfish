@@ -107,6 +107,11 @@ jobs:
       - name: 装机脚本两平台参数一致
         run: python3 delivery/catfish-poc/test_wrapper_parity.py
 
+      # 12/29: 按人数和机器配置选「试用 / 标准」模式。守: 算出来的参数一定装得起来 (CPU 上限不超过核数、
+      # 数据库连接数够用) / 机器不够说差多少 / 升级不动现场参数 / 没终端时不问。
+      - name: 装机按人数选模式
+        run: python3 delivery/catfish-poc/test_sizing.py
+
       # 10/22: Windows 自带 PowerShell 5.1 上, 重定向了 stderr 的外部命令在 'Stop' 下一写 stderr
       # 就抛错 —— Win11 现场装机崩在 `wsl.exe --version *> $null`。必须包 Invoke-Native。
       - name: 装机 .ps1 外部命令 stderr 不炸 (PowerShell 5.1)
@@ -294,7 +299,7 @@ jobs:
           CATFISH_TEST_PG_URL: postgresql://catfish:catfish@localhost:5432/catfish
         run: |
           PYTHONPATH=src python -m pytest tests/test_provider_split_real_pg.py tests/test_relay_real_pg.py \
-            tests/test_room_link_blobs_real_pg.py tests/test_device_transfer_real_pg.py -v \
+            tests/test_room_link_blobs_real_pg.py tests/test_device_transfer_real_pg.py tests/test_pg_sync_real_pg.py -v \
             -p no:cacheprovider
           # ⚠ 这个文件没设 CATFISH_TEST_PG_URL 时会整体 skip —— 而 skip 在
           # pytest 里是绿的。所以这里再确认一次它**真的跑了**, 否则哪天

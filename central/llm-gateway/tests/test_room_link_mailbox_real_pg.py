@@ -123,3 +123,16 @@ def test_公钥目录_登记更新_超过10台删最早(db):
     devs = {k["device_id"] for k in DB.get_keys(["a@x", "nobody@x"])["a@x"]}
     assert len(devs) == DB.MAX_DEVICES_PER_SUB and "dev00000001" not in devs
     assert "nobody@x" not in DB.get_keys(["a@x", "nobody@x"])
+
+
+def test_先问有没有信_只看不取(db):
+    DB = db
+    assert DB.waiting_kinds("b@x") == []
+    DB.deliver(from_sub="a@x", to_sub="b@x", kind="request", payload="1")
+    DB.deliver(from_sub="a@x", to_sub="b@x", kind="room_msg", payload="2")
+    DB.deliver(from_sub="a@x", to_sub="b@x", kind="room_msg", payload="3")
+    assert DB.waiting_kinds("b@x") == ["request", "room_msg"]
+    assert DB.waiting_kinds("b@x") == ["request", "room_msg"]   # 问几次都不会少
+    assert DB.waiting_kinds("a@x") == []
+    assert len(DB.take_inbox("b@x", frozenset({"room_msg"}))) == 2
+    assert DB.waiting_kinds("b@x") == ["request"]

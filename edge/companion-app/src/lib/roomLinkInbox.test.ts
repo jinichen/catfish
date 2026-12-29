@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * roomLinkInbox.ts —— 邮筒轮询的分拣 + B 侧「同意」的请求形态。
  *
@@ -33,6 +34,11 @@ import {
   approveInboxRequest,
   GRANT_TTL_SECONDS,
   hermesPortFrom,
+  MAILBOX_ACTIVE_FOR_MS,
+  MAILBOX_POLL_IDLE_MS,
+  MAILBOX_POLL_INTERVAL_MS,
+  mailboxInterval,
+  noteMailboxActivity,
   startMailboxPolling,
   type InboxRequest,
 } from "./roomLinkInbox";
@@ -169,5 +175,42 @@ describe("同意同事的请求", () => {
     expect(hermesPortFrom("http://127.0.0.1:8642")).toBe(8642);
     expect(hermesPortFrom("http://localhost:9000/x")).toBe(9000);
     expect(hermesPortFrom("http://localhost")).toBe(8642);
+  });
+});
+
+describe("邮筒轮询的快慢", () => {
+  it("平时 30 秒; 有来往后 10 分钟内 15 秒", () => {
+    const now = 1_000_000_000_000 * 5;
+    expect(mailboxInterval(now)).toBe(MAILBOX_POLL_IDLE_MS);
+    noteMailboxActivity(now);
+    expect(mailboxInterval(now + 1)).toBe(MAILBOX_POLL_INTERVAL_MS);
+    expect(mailboxInterval(now + MAILBOX_ACTIVE_FOR_MS)).toBe(MAILBOX_POLL_IDLE_MS);
+    noteMailboxActivity(-MAILBOX_ACTIVE_FOR_MS);
+  });
+
+  it("切回窗口马上取一次, 停了以后不再取", async () => {
+    vi.useFakeTimers();
+    try {
+      takeMailbox.mockResolvedValue([]);
+      const stop = startMailboxPolling(vi.fn(), vi.fn());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(takeMailbox).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      window.dispatchEvent(new Event("focus")); // 刚取过, 不重复
+      expect(takeMailbox).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      window.dispatchEvent(new Event("focus"));
+      expect(takeMailbox).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(MAILBOX_POLL_IDLE_MS - 1);
+      expect(takeMailbox).toHaveBeenCalledTimes(2); // 老的那个定时已取消
+      await vi.advanceTimersByTimeAsync(1);
+      expect(takeMailbox).toHaveBeenCalledTimes(3);
+      stop();
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(takeMailbox).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

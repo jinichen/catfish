@@ -78,13 +78,9 @@ def _pg_conninfo() -> str:
 
 
 def _pg_conn():
-    """开一个 psycopg sync 连接. 一次性, caller close.
-
-    不用池: quota 写量不大 (每个 LLM 请求 1 次 INSERT), 连接开销可接受.
-    后续要池化加 psycopg_pool.
-    """
-    import psycopg  # 懒 import, 没装 PG 也能跑 sqlite mode
-    return psycopg.connect(_pg_conninfo())
+    """借一条 psycopg sync 连接, 用 with (12/29 起 pg_sync 复用, 原来每次新建)."""
+    from . import pg_sync  # noqa: PLC0415
+    return pg_sync.connect(_pg_conninfo())
 
 
 def _quota_db_path() -> Path:

@@ -31,8 +31,22 @@ import {
   type RoomLinkRequest,
 } from "./roomLinkHandshake";
 
-/** 邮筒 10 分钟窗口, 15 秒一看; 中央 4 个 worker 顶几百人这个频率没问题。 */
+/** 平时 30 秒一看 (信在邮筒里留 10 分钟); 刚发出请求 / 刚收到信的 10 分钟里 15 秒一看, 切回窗口马上看。 */
+export const MAILBOX_POLL_IDLE_MS = 30_000;
 export const MAILBOX_POLL_INTERVAL_MS = 15_000;
+export const MAILBOX_ACTIVE_FOR_MS = 10 * 60 * 1000;
+const FOCUS_MIN_GAP_MS = 10_000;
+
+let activeUntil = 0;
+
+/** 正在跟同事来回: 接下来一阵看得勤一点 */
+export function noteMailboxActivity(now: number = Date.now()): void {
+  activeUntil = now + MAILBOX_ACTIVE_FOR_MS;
+}
+
+export function mailboxInterval(now: number = Date.now()): number {
+  return now < activeUntil ? MAILBOX_POLL_INTERVAL_MS : MAILBOX_POLL_IDLE_MS;
+}
 /** 签给同事的 grant 有效期。hermes 上限 86400, 一小时够干一件事。 */
 export const GRANT_TTL_SECONDS = 3600;
 
@@ -56,13 +70,16 @@ export interface InboxGrant {
 export function startMailboxPolling(
   onRequests: (items: InboxRequest[]) => void,
   onGrants: (items: InboxGrant[]) => void,
-  intervalMs: number = MAILBOX_POLL_INTERVAL_MS,
+  intervalMs?: number,
 ): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastAt = 0;
 
   const tick = async () => {
     if (stopped) return;
+    timer = null;
+    lastAt = Date.now();
     const messages = await takeMailbox();
     if (stopped) return;
     const requests: InboxRequest[] = [];
@@ -76,15 +93,24 @@ export function startMailboxPolling(
         if (grant) grants.push({ id: m.id, from: m.from, received_at: m.created_at, grant });
       }
     }
+    if (messages.length) noteMailboxActivity();
     if (requests.length) onRequests(requests);
     if (grants.length) onGrants(grants);
-    timer = setTimeout(tick, intervalMs);
+    timer = setTimeout(tick, intervalMs ?? mailboxInterval());
   };
 
+  // timer 为空 = 正在取, 不重复取
+  const onFocus = () => {
+    if (!timer || Date.now() - lastAt < FOCUS_MIN_GAP_MS) return;
+    clearTimeout(timer);
+    void tick();
+  };
+  if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
   void tick();
 
   return () => {
     stopped = true;
+    if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);
     if (timer) clearTimeout(timer);
   };
 }

@@ -10,6 +10,8 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -19,6 +21,11 @@ FORM_KINDS = ("form_invite", "form_response", "form_remind", "form_close")
 TASK_KINDS = ("task_invite", "task_reply", "task_remind", "task_cancel")
 ROOM_KINDS = ("room_invite", "room_join", "room_msg", "room_member", "room_leave")
 MAILBOX_PATH = "/api/room-link/mailbox"
+WAITING_PATH = "/api/room-link/mailbox/waiting"
+# 填表 / 任务 / 群聊三处各自每 20 秒来取一次, 前后脚到: 这么久以内只问中央一次
+WAITING_FRESH_SECONDS = 3.0
+# 老中央 (20261229 之前) 没有「有没有信」这个接口: 记住, 过这么久再试 (中途可能升级了)
+WAITING_RETRY_SECONDS = 600.0
 MAX_TTL_SECONDS = 30 * 24 * 3600
 MIN_RESPONSE_TTL_SECONDS = 3 * 24 * 3600   # 回填至少留 3 天: 发起人可能出差关机
 AFTER_DEADLINE_DAYS = 7
@@ -101,11 +108,43 @@ def post(to: str, kind: str, envelope: dict[str, Any], ttl: int, source: str | N
     return int(data.get("id") or 0)
 
 
+_waiting_lock = threading.Lock()
+_waiting: dict[str, tuple[float, set[str]]] = {}      # 中央地址|我 → (问的时刻, 有信的种类)
+_waiting_unsupported: dict[str, float] = {}           # 中央地址 → 什么时候发现它不认这个接口
+
+
+def _nothing_waiting(kinds: tuple[str, ...]) -> bool:
+    """中央说这几种信都没有 → True, 就不用取了。问不出来 (老中央 / 出错) → False, 照老办法直接取。"""
+    gw = skill_publish.GATEWAY_URL
+    key = f"{gw}|{me()}"
+    with _waiting_lock:   # 三处同时来: 后两个等第一个问完, 用同一个答案
+        now = time.monotonic()
+        if now - _waiting_unsupported.get(gw, -WAITING_RETRY_SECONDS) < WAITING_RETRY_SECONDS:
+            return False
+        asked, have = _waiting.get(key, (-WAITING_FRESH_SECONDS, set()))
+        if now - asked >= WAITING_FRESH_SECONDS:
+            code, data = _client_call("GET", WAITING_PATH)
+            if code in (404, 405):
+                _waiting_unsupported[gw] = now
+                return False
+            got = data.get("kinds") if isinstance(data, dict) else None
+            if code >= 400 or not isinstance(got, list):
+                return False
+            have = {str(k) for k in got}
+            _waiting[key] = (time.monotonic(), have)
+        if have.isdisjoint(kinds):
+            return True
+        have.difference_update(kinds)   # 这就去取了
+        return False
+
+
 def take(kinds: tuple[str, ...] = FORM_KINDS) -> list[dict[str, Any]]:
     """取走发给我的填表 / 任务 / 群聊邮件, 解开加密的 (v2)。解不开 / 发件人公钥对不上的丢掉 (中央已清空, 不会重复来);
     老版本发来的明文 (v1) 照收, 信封里标 `_plain: True` (界面显示「未加密」)。"""
     from . import mailbox_crypto  # noqa: PLC0415
     mailbox_crypto.ensure_registered()   # 升级后第一次取邮筒就把本机公钥登记上, 同事才发得过来
+    if _nothing_waiting(kinds):
+        return []
     code, data = _client_call("GET", MAILBOX_PATH, params={"kinds": ",".join(kinds)})
     if code >= 400:
         detail = data.get("detail") if isinstance(data, dict) else data

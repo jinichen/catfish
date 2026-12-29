@@ -82,23 +82,10 @@ def record_usage(
     cache_read = max(0, min(int(tokens_cache_read or 0), int(tokens_in)))
 
     if _use_pg():
-        try:
-            with _pg_conn() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "INSERT INTO quota_events (ts_ms, user_email, department, model, tokens_in, tokens_out, tokens_cache_read, background, media_units) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                        (ts_ms, user_email, department, model,
-                         int(tokens_in), int(tokens_out), cache_read, bool(background), float(media_units or 0)),
-                    )
-                conn.commit()
-        except Exception as e:
-            # BL-QUOTA-SQLITE-DEPRECATE (5/17): 不再 fallback sqlite. 丢这条
-            # audit 比写员工本机好. ops 应该把 PG 报警接监控.
-            logger.warning(
-                "record_usage PG 失败, 丢这条 audit (不再 fallback sqlite, "
-                "BL-CENTRAL-EDGE-BOUNDARY 规则): %s", e,
-            )
+        from . import pg_sync  # noqa: PLC0415
+        pg_sync.run_soon(_record_usage_pg, (
+            ts_ms, user_email, department, model,
+            int(tokens_in), int(tokens_out), cache_read, bool(background), float(media_units or 0)))
         return
 
     # 单测路径: CATFISH_QUOTA_DB env 显式配了, 走 tmp sqlite (test fixture 设的)
@@ -114,6 +101,23 @@ def record_usage(
         conn.close()
     except Exception as e:
         logger.warning("record_usage sqlite (test mode) 失败: %s", e)
+
+
+def _record_usage_pg(row: tuple) -> None:
+    try:
+        with _pg_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO quota_events (ts_ms, user_email, department, model, tokens_in, tokens_out, tokens_cache_read, background, media_units) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", row)
+            conn.commit()
+    except Exception as e:
+        # BL-QUOTA-SQLITE-DEPRECATE (5/17): 不再 fallback sqlite. 丢这条
+        # audit 比写员工本机好. ops 应该把 PG 报警接监控.
+        logger.warning(
+            "record_usage PG 失败, 丢这条 audit (不再 fallback sqlite, "
+            "BL-CENTRAL-EDGE-BOUNDARY 规则): %s", e,
+        )
 
 
 @dataclass

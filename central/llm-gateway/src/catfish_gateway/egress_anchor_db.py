@@ -29,9 +29,9 @@ def use_pg() -> bool:
 
 
 def _pg_conn():
-    import psycopg  # noqa: PLC0415
+    from . import pg_sync  # noqa: PLC0415
 
-    return psycopg.connect(os.environ["CATFISH_DB_URL"])
+    return pg_sync.connect(os.environ["CATFISH_DB_URL"])
 
 
 def _ensure(cur) -> None:

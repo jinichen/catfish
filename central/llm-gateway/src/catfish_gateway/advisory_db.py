@@ -64,10 +64,10 @@ def use_pg() -> bool:
 
 
 def _pg_conn():
-    """psycopg sync 连接. 跟 facts_db.py 同模板."""
-    import psycopg  # noqa: PLC0415
+    """借一条 psycopg 同步连接 (pg_sync 复用)."""
+    from . import pg_sync  # noqa: PLC0415
 
-    return psycopg.connect(os.environ["CATFISH_DB_URL"])
+    return pg_sync.connect(os.environ["CATFISH_DB_URL"])
 
 
 def _row_to_advisory(row: tuple[Any, ...], cols: list[str]) -> dict[str, Any]:

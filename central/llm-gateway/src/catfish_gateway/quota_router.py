@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import Depends, Header, HTTPException
 from pydantic import BaseModel as _BaseModel
 
+from . import pg_sync
 from .auth import User, get_current_user, resolve_effective_user_email
 # `api_quota_global` 用 admin 守卫 (不是 sysadmin) —— 那个函数跟审计那组
 # 一起搬去了 audit_router。共用一份而不是再抄一份: 它俩的 403 文案本来
@@ -121,13 +122,13 @@ def register_quota_routes(app) -> None:
         minute_cutoff = now_ms - 60_000
         day_cutoff = now_ms - 86_400_000
 
-        used_minute = quota.sum_tokens_user_since(effective_user, minute_cutoff)
-        used_day = quota.sum_tokens_user_since(effective_user, day_cutoff)
+        used_minute = await pg_sync.run(quota.sum_tokens_user_since, effective_user, minute_cutoff)
+        used_day = await pg_sync.run(quota.sum_tokens_user_since, effective_user, day_cutoff)
 
         dept_used_day = 0
         dept_limit_day = 0
         if user.department:
-            dept_used_day = quota.sum_tokens_dept_since(user.department, day_cutoff)
+            dept_used_day = await pg_sync.run(quota.sum_tokens_dept_since, user.department, day_cutoff)
             dept_q = config.department_quotas.get(user.department)
             if dept_q is not None:
                 dept_limit_day = dept_q.tokens_per_day
@@ -169,12 +170,12 @@ def register_quota_routes(app) -> None:
         now_ms = int(time.time() * 1000)
         day_cutoff = now_ms - 86_400_000
 
-        dept_used_day = quota.sum_tokens_dept_since(department, day_cutoff)
+        dept_used_day = await pg_sync.run(quota.sum_tokens_dept_since, department, day_cutoff)
         dept_q = config.department_quotas.get(department)
         dept_limit_day = dept_q.tokens_per_day if dept_q else 0
 
         # Top 员工 (按今日用量)
-        top_users = quota.top_users_in_department(department, day_cutoff, limit=10)
+        top_users = await pg_sync.run(quota.top_users_in_department, department, day_cutoff, limit=10)
 
         return {
             "department": department,
@@ -354,6 +355,6 @@ def register_quota_routes(app) -> None:
 
         return {
             "since_ms": day_cutoff,
-            "top_departments": quota.top_departments(day_cutoff, limit=10),
+            "top_departments": await pg_sync.run(quota.top_departments, day_cutoff, limit=10),
             "viewer_role": user.role,
         }

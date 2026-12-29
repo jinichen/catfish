@@ -248,3 +248,18 @@ def test_公钥格式和查询人数(keys):
 def test_密文放宽到128KB():
     from catfish_gateway import room_link_db as DB
     assert DB.MAX_PAYLOAD_BYTES == 128 * 1024
+
+
+def test_有没有信_按登录的人问_库挂了报503(client, monkeypatch):
+    from catfish_gateway import room_link_db as DB
+    c, box, as_user = client
+    asked = []
+    monkeypatch.setattr(DB, "waiting_kinds", lambda sub: asked.append(sub) or ["room_msg"])
+    as_user("Bob@x.com")
+    assert c.get("/api/room-link/mailbox/waiting").json() == {"kinds": ["room_msg"]}
+    assert asked == ["bob@x.com"]
+
+    def boom(_sub):
+        raise RuntimeError("库挂了")
+    monkeypatch.setattr(DB, "waiting_kinds", boom)
+    assert c.get("/api/room-link/mailbox/waiting").status_code == 503

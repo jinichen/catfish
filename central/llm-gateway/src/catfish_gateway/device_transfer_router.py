@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from . import device_transfer_db as DB
+from . import pg_sync, device_transfer_db as DB
 from .auth import User, get_current_user
 
 logger = logging.getLogger("catfish.gateway.device_transfer")
@@ -53,9 +53,9 @@ def _guard(tid: str) -> None:
         raise HTTPException(404, "没有这次直传")
 
 
-def _call(fn, *args):
+async def _call(fn, *args):
     try:
-        return fn(*args)
+        return await pg_sync.run(fn, *args)   # 一块几 MB, 不占事件循环
     except DB.TransferError as e:
         raise HTTPException(e.status, str(e)) from None
     except HTTPException:
@@ -68,7 +68,7 @@ def _call(fn, *args):
 @router.post("/device-transfer", status_code=201)
 async def create(req: CreateReq, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard("")
-    out = _call(DB.create, _me(user), req.recipient.strip(), req.to_device.strip())
+    out = await _call(DB.create, _me(user), req.recipient.strip(), req.to_device.strip())
     logger.info("换机直传 开 %s → %s id=%s", _me(user), req.to_device.strip()[:40], out["id"])
     return {**out, "chunk_bytes": DB.CHUNK_BYTES, "idle_seconds": DB.IDLE_SECONDS}
 
@@ -76,19 +76,19 @@ async def create(req: CreateReq, user: User = Depends(get_current_user)) -> dict
 @router.get("/device-transfer/by-code/{code}")
 async def lookup(code: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard("")
-    return _call(DB.lookup, _me(user), code)
+    return await _call(DB.lookup, _me(user), code)
 
 
 @router.get("/device-transfer/{tid}")
 async def info(tid: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(tid)
-    return _call(DB.info, _me(user), tid)
+    return await _call(DB.info, _me(user), tid)
 
 
 @router.post("/device-transfer/{tid}/start")
 async def start(tid: str, req: StartReq, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(tid)
-    _call(DB.start, _me(user), tid, req.size, req.n, req.from_device.strip())
+    await _call(DB.start, _me(user), tid, req.size, req.n, req.from_device.strip())
     logger.info("换机直传 开始传 %s id=%s size=%d n=%d", _me(user), tid, req.size, req.n)
     return {"ok": True, "chunk_bytes": DB.CHUNK_BYTES, "window_bytes": DB.window_bytes()}
 
@@ -97,28 +97,28 @@ async def start(tid: str, req: StartReq, user: User = Depends(get_current_user))
 async def put_chunk(tid: str, i: int, request: Request, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(tid)
     data = await request.body()
-    _call(DB.put_chunk, _me(user), tid, i, data)
+    await _call(DB.put_chunk, _me(user), tid, i, data)
     return {"ok": True}
 
 
 @router.get("/device-transfer/{tid}/chunks/{i}")
 async def get_chunk(tid: str, i: int, user: User = Depends(get_current_user)) -> Response:
     _guard(tid)
-    data = _call(DB.get_chunk, _me(user), tid, i)
+    data = await _call(DB.get_chunk, _me(user), tid, i)
     return Response(content=data, media_type="application/octet-stream")
 
 
 @router.post("/device-transfer/{tid}/chunks/{i}/ack")
 async def ack(tid: str, i: int, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(tid)
-    _call(DB.ack, _me(user), tid, i)
+    await _call(DB.ack, _me(user), tid, i)
     return {"ok": True}
 
 
 @router.post("/device-transfer/{tid}/done")
 async def done(tid: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(tid)
-    _call(DB.done, _me(user), tid)
+    await _call(DB.done, _me(user), tid)
     logger.info("换机直传 收齐 %s id=%s", _me(user), tid)
     return {"ok": True}
 
@@ -126,6 +126,6 @@ async def done(tid: str, user: User = Depends(get_current_user)) -> dict[str, An
 @router.post("/device-transfer/{tid}/cancel")
 async def cancel(tid: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
     _guard(tid)
-    _call(DB.cancel, _me(user), tid)
+    await _call(DB.cancel, _me(user), tid)
     logger.info("换机直传 取消 %s id=%s", _me(user), tid)
     return {"ok": True}

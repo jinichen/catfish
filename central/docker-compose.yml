@@ -26,6 +26,22 @@ services:
       POSTGRES_USER: ${PG_USER:-catfish}
       POSTGRES_PASSWORD: ${PG_PASSWORD}
       POSTGRES_DB: ${PG_DB:-catfish}
+    # 12/29 这几项装机时按人数和机器算好写进 .env (delivery/catfish-poc/tools/sizing.py);
+    # 没写就是 PostgreSQL 自己的默认值, 老现场升级后行为不变。
+    command:
+      - postgres
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-100}
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-128MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-4GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-4MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}
+    # Docker 默认只给 64MB 共享内存, 大查询并行时会报 could not resize shared memory segment
+    shm_size: 256mb
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
@@ -40,7 +56,7 @@ services:
     build:
       context: ./identity-server
       dockerfile: Dockerfile
-    image: catfish-identity:20261226-4fb10821
+    image: catfish-identity:20261229-27f2ddad
     container_name: catfish-identity
     restart: unless-stopped
     depends_on:
@@ -100,7 +116,7 @@ services:
     # 及 pyproject.toml orjson>=3.10 依赖. rebuild + docker save 分发达华 IT.
     # 9/12 0.1.2: P50 横向协同邮筒 (/api/room-link/mailbox + room_link_mailbox 表迁移);
     #   六个自造镜像版本从此一起走, 升版本只改 compose (setup.sh / build-package.sh 都从这读)。
-    image: catfish-gateway:20261226-4fb10821
+    image: catfish-gateway:20261229-27f2ddad
     container_name: catfish-gateway
     restart: unless-stopped
     depends_on:
@@ -116,7 +132,7 @@ services:
       # 11/01: 每人最多配几台手机 (手机中转站, docs/MOBILE-CLIENT-DESIGN.md); 0 = 不开放手机端
       CATFISH_MOBILE_MAX_DEVICES: ${CATFISH_MOBILE_MAX_DEVICES:-3}
       # 10/30: 门户顶栏显示的中央端版本号, 跟镜像 tag 同一个号 (scripts/central_version.sh --write 一起改)
-      CATFISH_CENTRAL_VERSION: "20261226-4fb10821"
+      CATFISH_CENTRAL_VERSION: "20261229-27f2ddad"
       # 6/9 BL-DOCKER-HOST: app.py 默认 127.0.0.1 (安全 P0 G1 dev 兜底), prod docker 必须 0.0.0.0
       HOST: 0.0.0.0
       PORT: 8999
@@ -133,6 +149,8 @@ services:
       # 6/9 BL-F10 真实测: 单 worker GIL 卡死, 1000 user P99=34s; 4 worker P99=15s
       # (2.2× 吞吐, 56% latency 降). 默认 4, 4 vCPU 客户机房刚好用满. 8 vCPU 改 8.
       UVICORN_WORKERS: ${GATEWAY_WORKERS:-4}
+      # 每个进程同时跑几个数据库查询 (= 数据库连接数上限); 改大要同时改 PG_MAX_CONNECTIONS
+      CATFISH_DB_THREADS: ${CATFISH_DB_THREADS:-8}
       # OIDC: 验真 SSO token, 不走 dev_token
       # 7/15 BL-OIDC-ISSUER fix: 跟 identity CATFISH_IDENTITY_ISSUER 一致.
       # 用 host.docker.internal 让浏览器 + gateway container 双向可达.
@@ -180,14 +198,15 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '4.0'
-          memory: 4G
+          # 不能超过机器的核数, 否则容器起不来 —— 装机时会按机器写 GATEWAY_CPUS
+          cpus: '${GATEWAY_CPUS:-4.0}'
+          memory: ${GATEWAY_MEMORY:-4G}
 
   skills-hub:
     build:
       context: ./skills-hub
       dockerfile: Dockerfile
-    image: catfish-skills-hub:20261226-4fb10821
+    image: catfish-skills-hub:20261229-27f2ddad
     container_name: catfish-skills-hub
     restart: unless-stopped
     environment:
@@ -212,7 +231,7 @@ services:
     build:
       context: ./web
       dockerfile: Dockerfile
-    image: catfish-web:20261226-4fb10821
+    image: catfish-web:20261229-27f2ddad
     container_name: catfish-web
     restart: unless-stopped
     # 10/21: nginx 只在启动时解析一次上游名字 (catfish-locations.conf 里字面写的 identity / gateway)。
@@ -269,7 +288,7 @@ services:
     build:
       context: ./mcp-registry
       dockerfile: Dockerfile
-    image: catfish-mcp-registry:20261226-4fb10821
+    image: catfish-mcp-registry:20261229-27f2ddad
     container_name: catfish-mcp-registry
     restart: unless-stopped
     depends_on:
@@ -302,7 +321,7 @@ services:
     build:
       context: ./wiki-hub
       dockerfile: Dockerfile
-    image: catfish-wiki-hub:20261226-4fb10821
+    image: catfish-wiki-hub:20261229-27f2ddad
     container_name: catfish-wiki-hub
     restart: unless-stopped
     depends_on:

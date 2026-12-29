@@ -25,6 +25,8 @@
 .PARAMETER Upgrade       1 = 升级: 用新包覆盖程序文件, 保留 .env / 证书 / 账号 / 数据库
 .PARAMETER InstallDir    WSL 磁盘、开机脚本、日志放哪 (默认 C:\CatfishCentral, 要有 20GB 以上空间)
 .PARAMETER AdminPassword 门户初始管理员密码 (默认 catfish_2026, 装完立刻改)
+.PARAMETER People        12/29 大概多少人用 (自动选试用 / 标准模式); 不传则新装时问一句, 升级时保留现场参数
+.PARAMETER DeployMode    trial = 试用 · standard = 标准; 不传 = 按人数自动
 .PARAMETER PublicHost    11/08 IP 之外的对外地址 (域名 / 公网 IP[:对外端口]), 逗号分隔; 见 setup.sh 文件头
 .PARAMETER TlsCert       域名的正式证书 (fullchain PEM, Windows 路径), 跟 -TlsKey 成对
 .PARAMETER TlsKey        正式证书的私钥 (PEM, 不带密码)
@@ -41,6 +43,8 @@ param(
     [ValidateSet('0', '1')][string]$LocalOnly = $(if ($env:LOCAL_ONLY) { $env:LOCAL_ONLY } else { '0' }),
     [string]$InstallDir = 'C:\CatfishCentral',
     [string]$AdminPassword = $(if ($env:ADMIN_PASSWORD) { $env:ADMIN_PASSWORD } else { 'catfish_2026' }),
+    [string]$People = $env:PEOPLE,
+    [ValidateSet('', 'trial', 'standard')][string]$DeployMode = $env:DEPLOY_MODE,
     [string]$PublicHost = $env:PUBLIC_HOST,
     [string]$TlsCert = $env:TLS_CERT,
     [string]$TlsKey = $env:TLS_KEY,
@@ -97,10 +101,12 @@ $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]:
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Say "→ 需要管理员权限, 正在请求提升 (弹出确认框点「是」)…"
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"",
-                 '-EnableHttps', $EnableHttps, '-Upgrade', $Upgrade, '-InstallDir', "`"$InstallDir`"", '-KeepOpen')
+                 '-EnableHttps', $EnableHttps, '-Upgrade', $Upgrade, '-LocalOnly', $LocalOnly, '-InstallDir', "`"$InstallDir`"", '-KeepOpen')
     if ($ServerIp) { $argList += @('-ServerIp', $ServerIp) }
     # 11/08 域名 / 正式证书也要带过去, 不然提权后的窗口里就丢了
     if ($PublicHost) { $argList += @('-PublicHost', $PublicHost) }
+    if ($People) { $argList += @('-People', $People) }
+    if ($DeployMode) { $argList += @('-DeployMode', $DeployMode) }
     if ($TlsCert) { $argList += @('-TlsCert', "`"$TlsCert`"") }
     if ($TlsKey) { $argList += @('-TlsKey', "`"$TlsKey`"") }
     Start-Process powershell.exe -Verb RunAs -ArgumentList $argList
@@ -138,6 +144,17 @@ SayOk "CPU 虚拟化已开"
 $freeGB = [math]::Floor((Get-PSDrive -Name ($InstallDir.Substring(0, 1))).Free / 1GB)
 if ($freeGB -lt 20) { Die "$($InstallDir.Substring(0,2)) 剩余空间 ${freeGB}GB, 至少要 20GB" @("换个盘: -InstallDir D:\CatfishCentral") }
 
+# 12/29 大概多少人用: 在重启之前问 (重启后自动接着装, 不再问)。机器够不够由 setup.sh 算完打出来。
+if (-not $People -and -not $DeployMode -and $Upgrade -ne '1' -and $LocalOnly -ne '1' -and -not $Resume -and
+    -not (Test-Path (Join-Path $InstallDir 'wsl')) -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    while ($true) {
+        $People = Read-Host "→ 大概多少人用? (写个数字, 例如 300 · 回车 = 200)"
+        if (-not $People) { $People = '200' }
+        if ($People -match '^[1-9]\d{0,5}$') { break }
+        SayWarn "写一个数字就行, 例如 300"
+    }
+}
+
 # ── 2. Windows 功能 (首次要重启) ─────────────────────────────
 $needReboot = $false
 foreach ($feat in @('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform')) {
@@ -151,9 +168,11 @@ foreach ($feat in @('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform
 if ($needReboot) {
     if ($Resume) { Die "重启过一次了, Windows 功能还是要求重启" @("手动重启一次, 再跑: powershell -ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`"") }
     # 重启后自动接着装 (登录后弹出这个窗口)
-    $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`" -Resume -KeepOpen -EnableHttps $EnableHttps -Upgrade $Upgrade -InstallDir `"$InstallDir`""
+    $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`" -Resume -KeepOpen -EnableHttps $EnableHttps -Upgrade $Upgrade -LocalOnly $LocalOnly -InstallDir `"$InstallDir`""
     if ($ServerIp) { $cmd += " -ServerIp $ServerIp" }
     if ($PublicHost) { $cmd += " -PublicHost $PublicHost" }
+    if ($People) { $cmd += " -People $People" }
+    if ($DeployMode) { $cmd += " -DeployMode $DeployMode" }
     if ($TlsCert) { $cmd += " -TlsCert `"$TlsCert`"" }
     if ($TlsKey) { $cmd += " -TlsKey `"$TlsKey`"" }
     Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'CatfishCentralSetup' -Value $cmd
@@ -358,6 +377,9 @@ function Q { param([string]$v) "'" + ($v -replace "'", "'\''") + "'" }
 $envs = "SERVER_IP=$(Q $ServerIp) ENABLE_HTTPS=$(Q $EnableHttps) UPGRADE=$(Q $Upgrade) LOCAL_ONLY=$(Q $LocalOnly) IMAGE_TAR=$(Q $ImageLinux) ADMIN_PASSWORD=$(Q $AdminPassword)"
 # 11/08 域名 / 正式证书: setup.sh 收 PUBLIC_HOST / TLS_CERT / TLS_KEY; 证书是 Windows 路径, 换算成发行版里的 /mnt/c/...
 if ($PublicHost) { $envs += " PUBLIC_HOST=$(Q $PublicHost)" }
+# 12/29 人数 / 模式: 没写就不传 (setup.sh 新装按默认人数、升级不动)。算的是 WSL 分到的核数和内存
+if ($People) { $envs += " PEOPLE=$(Q $People)" }
+if ($DeployMode) { $envs += " DEPLOY_MODE=$(Q $DeployMode)" }
 # (用有序哈希表, 不用嵌套数组 —— 嵌套数组在某些上下文会被摊平, 见 setup.ps1 里那段)
 $tls = [ordered]@{ TLS_CERT = $TlsCert; TLS_KEY = $TlsKey }
 foreach ($k in @($tls.Keys)) {

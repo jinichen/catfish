@@ -41,9 +41,9 @@ def use_pg() -> bool:
 
 
 def _pg_conn():
-    import psycopg  # noqa: PLC0415
+    from . import pg_sync  # noqa: PLC0415
 
-    return psycopg.connect(os.environ["CATFISH_DB_URL"])
+    return pg_sync.connect(os.environ["CATFISH_DB_URL"])
 
 
 def ttl_for(kind: str, ttl_seconds: int | None) -> int:
@@ -103,6 +103,17 @@ WITH picked AS (
 )
 SELECT id, from_sub, kind, payload, created_at FROM picked ORDER BY id
 """
+
+
+def waiting_kinds(to_sub: str) -> list[str]:
+    """有哪几种没取的信。只看一眼, 不取走: 客户端先问这个, 有才去取 (12/29, 原来每种信各取各的)。"""
+    with _pg_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT kind FROM room_link_mailbox"
+            " WHERE to_sub = %s AND payload IS NOT NULL AND expires_at >= now()",
+            (to_sub,),
+        )
+        return sorted(r[0] for r in cur.fetchall())
 
 
 def take_inbox(to_sub: str, kinds: frozenset[str] = ROOM_LINK_KINDS) -> list[dict]:
