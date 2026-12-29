@@ -348,10 +348,12 @@ oidc:
 同一个网关镜像的「只中转」模式(`CATFISH_ROLE=relay`):只有 `/relay/ws` 和 `/healthz`,不带模型、配额、审计等接口,不碰用户数据。
 
 1. DMZ 机器上导入跟中央同一个镜像包,解开本目录。
-2. `cp relay-dmz/relay.env.example relay-dmz/relay.env`,填中央数据库地址、登录服务地址(中央 `.env` 里 `CATFISH_OIDC_ISSUERS` 那一整串;中央装机时要带 `PUBLIC_HOST=<对外域名>`)、手机上限。
+2. `cp relay-dmz/relay.env.example relay-dmz/relay.env`,填中央数据库地址和中转站专用密码(见下)、登录服务地址(中央 `.env` 里 `CATFISH_OIDC_ISSUERS` 那一整串;中央装机时要带 `PUBLIC_HOST=<对外域名>`)、手机上限。
 3. 证书放到 `relay-dmz/certs/server.crt` 和 `server.key`(对外域名的证书)。
 4. 改 `relay-dmz/nginx.conf` 里的 `<中央内网地址>`。
 5. `docker compose -f docker-compose.relay.yml up -d`,`curl -k https://<对外域名>/healthz` 回 `{"status":"ok","role":"relay"}` 就好了。
+
+**数据库这一头**(中央服务器上做一次):数据库默认只有中央本机能连。在中央的 `.env` 里加一行 `PG_BIND=<中央内网IP>`,重跑 `UPGRADE=1 SERVER_IP=<IP> bash setup.sh`,并在防火墙上**只放 DMZ 那台机器**连 5432。中转站用自己的账号 `catfish_relay`,密码是中央 `.env` 里的 `PG_PW_RELAY`;这个账号只碰得到「手机配对」和「连接记录」两张表,DMZ 机器被攻破也看不到用户和其它数据。不要把 `PG_PASSWORD`(管理员)放到 DMZ 上 —— 12/29 以前按老说明这样配过的,升级后把 `relay.env` 换成新账号。
 
 网络规则:DMZ → 中央 PostgreSQL 5432、中央门户 443、identity 8998;员工电脑 → DMZ 443。
 员工电脑的「服务器配置」里网关地址仍填中央;手机通道会连**同一个网关地址**下的 `/relay/ws` ——
@@ -419,7 +421,9 @@ powershell -ExecutionPolicy Bypass -File .\windows\setup-wsl.ps1 -Upgrade 1
 |---|---|
 | 浏览器卡在「加载中…」不报错 | 用了 HTTP 裸 IP。前端登录需要安全上下文,必须 `ENABLE_HTTPS=1` |
 | 报 `email 或密码错误` | 重装时 `users.yaml` 已存在会跳过,密码不会再显示。找装机时记的那个,或让已有管理员改密 |
-| 四个服务都连不上数据库 | `.env` 里的 `PG_PASSWORD` 跟数据库里的对不上。数据库密码只在首次建库时写入,后来改 `.env` 无效。从 `.env.bak.*` 找回旧密码 |
+| 装机 / 升级停在「数据库账号那一步 (catfish-db-init)」,日志里有 `password authentication failed` | `.env` 里的 `PG_PASSWORD` 跟数据库里的对不上。它只在首次建库时写入,后来改 `.env` 无效。从 `.env.bak.*` 找回旧密码 |
+| `docker ps -a` 里 `catfish-db-init` 是 `Exited (0)` | 正常。它每次起服务时给各服务建数据库账号、分配权限,做完就退出 |
+| 日志里有 `permission denied for table …` | 某个服务在读不归它的表,或者有人手工恢复过数据库。重跑 `UPGRADE=1 SERVER_IP=<IP> bash setup.sh` 会把表的归属重新分好;还有就把那行日志发给我们 |
 | Companion 说门户连不上、浏览器却能开 | 没装 `ca.pem`,见第五节 |
 | 聊天报「上游 LLM Provider 鉴权挂了」 | 服务器 `.env` 的 `DASHSCOPE_API_KEY` 空或过期,见第三节。门户能登录不代表 key 已配 |
 | 员工机器装了 Clash / VPN | 内网地址被代理劫走。Companion 已默认绕过代理,浏览器需在代理软件里把服务器 IP 加进直连规则 |

@@ -947,7 +947,12 @@ fi
 
 echo ""
 echo "→ docker compose up --force-recreate ..."
-docker compose "${COMPOSE_FILES[@]}" up -d --force-recreate
+if ! docker compose "${COMPOSE_FILES[@]}" up -d --force-recreate; then
+    # 12/29: 各服务等 db-init 建好数据库账号才起; 它失败时 compose 只说一句 didn't complete, 原因在它的日志里
+    echo ""; echo "❌ 没起来。数据库账号那一步 (catfish-db-init) 的输出:"
+    docker logs --tail 20 catfish-db-init 2>&1 | sed 's/^/    /' || true
+    exit 1
+fi
 
 # ── 6. verify ─────────────────────────────────────────
 echo ""
@@ -986,6 +991,10 @@ wait_ready() {
 echo ""
 wait_ready "identity" "$ISSUER_URL/.well-known/openid-configuration" 180 || true
 wait_ready "gateway"  "http://$SERVER_IP:8999/healthz"                  180 || true
+# 新装时表是服务刚建的, 「网关能看员工部门」这类授权要等表在了才给得上 —— 再跑一次
+if ! docker start -a catfish-db-init | sed 's/^/  /'; then
+    echo "  ❌ 数据库授权没做完 (原因见上) · 修好后重跑本脚本"
+fi
 
 echo ""
 echo "── verify ──"

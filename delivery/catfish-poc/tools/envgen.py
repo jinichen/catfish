@@ -47,8 +47,11 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import sizing
 from publichosts import PublicHostError, domains, normalize, origin, parse_list
 
+#: 各服务自己的数据库密码 (12/29)。丢了重新生成也能用 (起服务时 dbroles.sh 按 .env 重设), 但 DMZ 中转站那边填着一份。
+SERVICE_PG_KEYS = ("PG_PW_IDENTITY", "PG_PW_GATEWAY", "PG_PW_MCP", "PG_PW_WIKI", "PG_PW_RELAY")
+
 # 跨装机必须原样保留的值。换掉任何一个都会出事, 见文件顶部。
-PERSISTENT = ("PG_PASSWORD", "JWT_SIGNING_KEY", "CATFISH_SECRET_KEY", "COMPOSE_PROJECT_NAME")
+PERSISTENT = ("PG_PASSWORD", *SERVICE_PG_KEYS, "JWT_SIGNING_KEY", "CATFISH_SECRET_KEY", "COMPOSE_PROJECT_NAME")
 
 #: compose 项目名的默认值。**必须钉死**, 不能让 compose 用目录名 —— 见 main 里那段。
 DEFAULT_PROJECT_NAME = "catfish"
@@ -304,6 +307,10 @@ def main() -> int:
             return 1
         text = set_value(text, "PG_PASSWORD", rand_hex(16))
         generated.append("PG_PASSWORD")
+    for key in SERVICE_PG_KEYS:
+        if not read_value(text, key):
+            text = set_value(text, key, rand_hex(16))
+            generated.append(key)
     if not read_value(text, "JWT_SIGNING_KEY"):
         text = set_value(text, "JWT_SIGNING_KEY", rand_hex(32))
         generated.append("JWT_SIGNING_KEY")

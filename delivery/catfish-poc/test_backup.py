@@ -31,9 +31,9 @@ sys.path.insert(0, str(HERE / "tools"))
 import backup as b  # noqa: E402
 
 V = "20261229-aaaaaaaa"
-ENV_OLD = ("PG_PASSWORD=old\nCATFISH_SECRET_KEY=KEY-OLD=\nJWT_SIGNING_KEY=J1\nCATFISH_OIDC_ISSUER=https://10.0.0.1\n"
+ENV_OLD = ("PG_PASSWORD=old\nPG_PW_GATEWAY=gw-old\nCATFISH_SECRET_KEY=KEY-OLD=\nJWT_SIGNING_KEY=J1\nCATFISH_OIDC_ISSUER=https://10.0.0.1\n"
            "GATEWAY_WORKERS=4\nDASHSCOPE_API_KEY=k1\n# 注释=1\n")
-ENV_NEW = ("PG_PASSWORD=new\nCATFISH_SECRET_KEY=KEY-NEW=\nJWT_SIGNING_KEY=J2\nCATFISH_OIDC_ISSUER=https://10.0.0.2\n"
+ENV_NEW = ("PG_PASSWORD=new\nPG_PW_GATEWAY=gw-new\nCATFISH_SECRET_KEY=KEY-NEW=\nJWT_SIGNING_KEY=J2\nCATFISH_OIDC_ISSUER=https://10.0.0.2\n"
            "GATEWAY_WORKERS=1\nDASHSCOPE_API_KEY=\n")
 
 
@@ -96,7 +96,7 @@ class Files(unittest.TestCase):
         got.close()
         self.assertEqual((new[0] / "certs/ca.pem").read_text(), "CA-old")
         env = (new[0] / ".env").read_text()
-        for line in ("PG_PASSWORD=new", "CATFISH_SECRET_KEY=KEY-OLD=", "JWT_SIGNING_KEY=J1", "GATEWAY_WORKERS=1",
+        for line in ("PG_PASSWORD=new", "PG_PW_GATEWAY=gw-new", "CATFISH_SECRET_KEY=KEY-OLD=", "JWT_SIGNING_KEY=J1", "GATEWAY_WORKERS=1",
                      "CATFISH_OIDC_ISSUER=https://10.0.0.2", "DASHSCOPE_API_KEY=k1"):
             self.assertIn(line + "\n", env)
         self.assertEqual({mode(p) for p in new[0].glob(".env*")}, {0o600})

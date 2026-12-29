@@ -17,6 +17,8 @@ services:
     container_name: catfish-relay
     restart: unless-stopped
     env_file: relay-dmz/relay.env
+    # 不走镜像默认命令: 那会先跑表结构升级, 而中转站的数据库账号只碰得到两张登记表 (12/29)
+    command: ["python", "-m", "catfish_gateway.app"]
     environment:
       CATFISH_ROLE: relay
       CATFISH_ENV: prod

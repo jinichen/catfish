@@ -112,7 +112,7 @@ while IFS= read -r line; do
                  if [ -n "$cur_ctx" ] && [ -d "$CENTRAL/$cur_ctx" ]; then
                      BUILD_LIST="$BUILD_LIST$cur_svc|$cur_img|$cur_ctx"$'\n'
                  else
-                     PULL_LIST="$PULL_LIST$cur_img"$'\n'
+                     case $'\n'"$PULL_LIST" in *$'\n'"$cur_img"$'\n'*) ;; *) PULL_LIST="$PULL_LIST$cur_img"$'\n' ;; esac
                  fi
                  cur_ctx="" ;;
     esac
@@ -442,6 +442,7 @@ for ARCH in $ARCHES; do
                 "delivery/catfish-poc/restore.ps1" \
                 "delivery/catfish-poc/tools/backup.py" \
                 "delivery/catfish-poc/tools/pgwork.sh" \
+                "delivery/catfish-poc/tools/dbroles.sh" \
                 "delivery/catfish-poc/tools/build_component_manifest.py" \
                 "delivery/catfish-poc/docker-compose.yml" \
                 "delivery/catfish-poc/LICENSE" \

@@ -45,6 +45,8 @@ run || { echo "  ✗ setup.sh 首次就失败了"; exit 1; }
 K1=$(val CATFISH_SECRET_KEY); P1=$(val PG_PASSWORD); J1=$(val JWT_SIGNING_KEY)
 [ -n "$K1" ] && ok "CATFISH_SECRET_KEY 已生成" || bad "CATFISH_SECRET_KEY 是空的"
 [ -n "$P1" ] && ok "PG_PASSWORD 已生成"        || bad "PG_PASSWORD 是空的"
+W1=$(grep -E '^PG_PW_(IDENTITY|GATEWAY|MCP|WIKI|RELAY)=.{32}$' "$WORK/.env" | sort)
+[ "$(echo "$W1" | cut -d= -f2 | sort -u | grep -c .)" = 5 ] && ok "五个服务的数据库密码已生成, 各不相同" || bad "PG_PW_* 不全或重复"
 [ -n "$J1" ] && ok "JWT_SIGNING_KEY 已生成"    || bad "JWT_SIGNING_KEY 是空的"
 grep -q '<server-ip>' "$WORK/.env" && bad "占位符没被替换 (sed 没生效?)" \
                                    || ok "<server-ip> 已全部替换"
@@ -63,6 +65,7 @@ K2=$(val CATFISH_SECRET_KEY); P2=$(val PG_PASSWORD); J2=$(val JWT_SIGNING_KEY)
 [ "$K2" = "$K1" ] && ok "CATFISH_SECRET_KEY 保持不变" \
   || bad "CATFISH_SECRET_KEY 被换了! 库里已存的 API key 全部解不开 ($K1 → $K2)"
 [ "$P2" = "$P1" ] && ok "PG_PASSWORD 保持不变" || bad "PG_PASSWORD 被换了 ($P1 → $P2)"
+[ "$(grep -E '^PG_PW_' "$WORK/.env" | sort)" = "$W1" ] && ok "各服务的数据库密码保持不变" || bad "PG_PW_* 被换了"
 [ "$J2" = "$J1" ] && ok "JWT_SIGNING_KEY 保持不变" || bad "JWT_SIGNING_KEY 被换了"
 
 echo "── UPGRADE=1 (现场参数完整保留) ──"

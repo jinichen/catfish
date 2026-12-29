@@ -39,13 +39,13 @@ from pathlib import Path, PurePosixPath
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sizing
-from envgen import read_value, set_value
+from envgen import SERVICE_PG_KEYS, read_value, set_value
 
 VOLUMES = ("identity_data", "gateway_data", "hubdata", "wikidata")
 CONFIGS = (".env", "certs", "identity-server/config", "llm-gateway/config")
 #: 跟这台机器绑定的 .env 项 —— 恢复时留现场的
 KEEP_CURRENT = {
-    "PG_PASSWORD", "COMPOSE_PROJECT_NAME", "CATFISH_OIDC_ISSUER", "CATFISH_IDENTITY_ISSUER",
+    "PG_PASSWORD", *SERVICE_PG_KEYS, "PG_BIND", "COMPOSE_PROJECT_NAME", "CATFISH_OIDC_ISSUER", "CATFISH_IDENTITY_ISSUER",
     "CATFISH_IDENTITY_CORS_ORIGINS", "CATFISH_PUBLIC_HOSTS", "CATFISH_IDENTITY_ISSUERS",
     "CATFISH_OIDC_ISSUERS", "CATFISH_ENABLE_HTTPS", "CATFISH_HTTPS_PORT", "CATFISH_HTTP_PORT",
     "CATFISH_HTTP_REDIRECT_PORT", "CATFISH_COMPONENTS_DIR", *sizing.KEYS,

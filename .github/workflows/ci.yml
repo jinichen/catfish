@@ -342,6 +342,15 @@ jobs:
           grep -qE "^[0-9]+ passed" /tmp/wiki.txt && ! grep -qE "failed|skipped" /tmp/wiki.txt || {
             echo "::error::wiki-hub 真 PG 测试有失败或被跳过"; exit 1; }
 
+      # 12/29: 每个服务一个数据库账号 —— 真建表, 再逐个账号试「自己的能用、别人的碰不到」。
+      # 新加了表却没写进 dbroles.sh 的, 在这里红。
+      - name: 数据库账号隔离
+        env:
+          CATFISH_TEST_PG_URL: postgresql://catfish:catfish@localhost:5432/postgres
+        run: |
+          pip install -e central/identity-server -e central/mcp-registry
+          python delivery/catfish-poc/test_dbroles.py
+
   # ════════════════════════════════════════════════════════════
   # 3. Companion 前端 — tsc strict + vite build
   # ════════════════════════════════════════════════════════════

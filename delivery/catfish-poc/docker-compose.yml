@@ -45,12 +45,36 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5432:5432"   # 只本机暴露, 防外网直接连 PG
+      # 默认只本机能连。只有手机中转站单独放 DMZ 时才要改 (.env 的 PG_BIND, 见 INSTALL.md)
+      - "${PG_BIND:-127.0.0.1}:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-catfish} -d ${PG_DB:-catfish}"]
       interval: 10s
       timeout: 3s
       retries: 5
+
+  # 12/29: 每个服务一个数据库账号, 只碰自己的表。这个容器建账号、分配权限, 跑完就退出 (Exited (0) 是正常的)。
+  # 超级管理员的密码只有 postgres 和它知道, 各服务拿不到。
+  db-init:
+    image: postgres:16-alpine
+    container_name: catfish-db-init
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${PG_USER:-catfish}
+      PGPASSWORD: ${PG_PASSWORD}
+      PGDATABASE: ${PG_DB:-catfish}
+      PG_PW_IDENTITY: ${PG_PW_IDENTITY:-}
+      PG_PW_GATEWAY: ${PG_PW_GATEWAY:-}
+      PG_PW_MCP: ${PG_PW_MCP:-}
+      PG_PW_WIKI: ${PG_PW_WIKI:-}
+      PG_PW_RELAY: ${PG_PW_RELAY:-}
+    volumes:
+      - ./tools/dbroles.sh:/dbroles.sh:ro
+    entrypoint: ["sh", "/dbroles.sh"]
 
   identity:
     build:
@@ -60,10 +84,10 @@ services:
     container_name: catfish-identity
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     environment:
-      CATFISH_DB_URL: postgresql://${PG_USER:-catfish}:${PG_PASSWORD}@postgres:5432/${PG_DB:-catfish}
+      CATFISH_DB_URL: postgresql://catfish_identity:${PG_PW_IDENTITY:?.env 里没有它, 用装机脚本升级会自动生成}@postgres:5432/${PG_DB:-catfish}
       CATFISH_ENV: prod
       CATFISH_IDENTITY_PORT: 8998
       # 6/9 BL-DOCKER-HOST 真坑 fix: app.py 默认 host=127.0.0.1, 容器内 lo only.
@@ -120,12 +144,12 @@ services:
     container_name: catfish-gateway
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
       identity:
         condition: service_started
     environment:
-      CATFISH_DB_URL: postgresql://${PG_USER:-catfish}:${PG_PASSWORD}@postgres:5432/${PG_DB:-catfish}
+      CATFISH_DB_URL: postgresql://catfish_gateway:${PG_PW_GATEWAY:?.env 里没有它, 用装机脚本升级会自动生成}@postgres:5432/${PG_DB:-catfish}
       CATFISH_ENV: prod
       # 10/31: 这套部署是哪家客户 (决定员工端加载哪份客户专属 SOUL_<客户>.md); 默认空 = 不加载
       CATFISH_CUSTOMER: ${CATFISH_CUSTOMER:-}
@@ -284,10 +308,10 @@ services:
     container_name: catfish-mcp-registry
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     environment:
-      CATFISH_DB_URL: postgresql://${PG_USER:-catfish}:${PG_PASSWORD}@postgres:5432/${PG_DB:-catfish}
+      CATFISH_DB_URL: postgresql://catfish_mcp:${PG_PW_MCP:?.env 里没有它, 用装机脚本升级会自动生成}@postgres:5432/${PG_DB:-catfish}
       CATFISH_ENV: prod
       # 6/9 BL-DOCKER-HOST: 必须 0.0.0.0 否则 nginx 反代 /mcp/ 进不去
       HOST: 0.0.0.0
@@ -317,10 +341,10 @@ services:
     container_name: catfish-wiki-hub
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     environment:
-      CATFISH_DB_URL: postgresql://${PG_USER:-catfish}:${PG_PASSWORD}@postgres:5432/${PG_DB:-catfish}
+      CATFISH_DB_URL: postgresql://catfish_wiki:${PG_PW_WIKI:?.env 里没有它, 用装机脚本升级会自动生成}@postgres:5432/${PG_DB:-catfish}
       CATFISH_ENV: prod
       # 6/9 BL-DOCKER-HOST: gateway 内网名解析 wiki-hub:8994, 必须 0.0.0.0
       HOST: 0.0.0.0

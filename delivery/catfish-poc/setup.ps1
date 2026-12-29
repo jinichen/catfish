@@ -664,7 +664,12 @@ if ($EnableHttps -eq '1') {
 Say ""
 Say "→ docker compose up --force-recreate ..."
 & docker compose @composeArgs up -d --force-recreate
-if ($LASTEXITCODE -ne 0) { Die "docker compose up 失败 (详情见上)" }
+if ($LASTEXITCODE -ne 0) {
+    # 12/29: 各服务等 db-init 建好数据库账号才起, 它失败的原因在它自己的日志里
+    Say "数据库账号那一步 (catfish-db-init) 的输出:"
+    Invoke-Native { docker logs --tail 20 catfish-db-init 2>&1 } | ForEach-Object { Say "    $_" }
+    Die "docker compose up 失败 (详情见上)"
+}
 
 # ── 6. verify ─────────────────────────────────────────────
 $scheme = if ($EnableHttps -eq '1') { 'https' } else { 'http' }
@@ -712,6 +717,9 @@ function Wait-Ready {
 Say ""
 Wait-Ready 'identity' "$WebUrl/.well-known/openid-configuration" 180 | Out-Null
 Wait-Ready 'gateway'  "http://${ServerIp}:8999/healthz"          180 | Out-Null
+# 新装时表是服务刚建的, 「网关能看员工部门」这类授权要等表在了才给得上 —— 再跑一次
+Invoke-Native { docker start -a catfish-db-init 2>&1 } | ForEach-Object { Say "  $_" }
+if ($LASTEXITCODE -ne 0) { Write-Host "  ❌ 数据库授权没做完 (原因见上) · 修好后重跑本脚本" -ForegroundColor Red }
 
 Say ""
 Say "── verify ──"

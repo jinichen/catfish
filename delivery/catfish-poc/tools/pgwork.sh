@@ -27,8 +27,9 @@ dump)
     ;;
 load)
     sql "DROP DATABASE IF EXISTS catfish_restoring WITH (FORCE)"
+    # 先全部归 catfish、不带授权: 备份那台可能是老版本。换上以后起服务时 dbroles.sh 会分给各服务
     sql "CREATE DATABASE catfish_restoring OWNER catfish TEMPLATE template0"
-    if ! pg_restore --exit-on-error --no-owner -d catfish_restoring "$W/db.dump"; then
+    if ! pg_restore --exit-on-error --no-owner --no-acl -d catfish_restoring "$W/db.dump"; then
         sql "DROP DATABASE IF EXISTS catfish_restoring WITH (FORCE)" || true
         echo "❌ 备份里的数据库装不进去 (原因见上), 现有的库没动"; exit 1
     fi
