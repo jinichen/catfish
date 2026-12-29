@@ -47,7 +47,7 @@ Run 'backup.ps1' @('-Dir', $app); Check 'refuse dir inside app' ($code -eq 1) $t
 Run 'backup.ps1' @('-Dir', 'nope'); Check 'refuse relative dir' ($code -eq 1) $text
 Run 'backup.ps1' @()
 Check 'backup + copy' ($code -eq 0 -and (Files "$app\backups").Count -eq 1 -and (Files $nas).Count -eq 1) $text
-Check 'file name' ((Files $nas)[0] -match '^catfish-10\.0\.0\.8-\d{8}-\d{6}\.tar\.gz$') (Files $nas)
+Check 'file name' (@(Files $nas)[0] -match '^catfish-10\.0\.0\.8-\d{8}-\d{6}\.tar\.gz$') (Files $nas)
 Start-Sleep 1; Run 'backup.ps1' @(); Start-Sleep 1; Run 'backup.ps1' @()
 Check 'keep 2' ((Files "$app\backups").Count -eq 2 -and (Files $nas).Count -eq 2) $text
 $env:DOCKER_FAIL = 'pgwork.sh dump'
@@ -65,7 +65,7 @@ Check 'acl' ($acl.AreAccessRulesProtected -and -not (Compare-Object $ids $want))
 
 # 恢复: 放在外面 (网络盘) 的备份要先拷进来, 用完删; 顺序 load → stop → swap → unpack → setup → drop-old
 Set-Content $env:CALLS '' -Encoding ASCII
-$src = Join-Path $nas (Files $nas)[0]
+$src = Join-Path $nas @(Files $nas)[0]
 Run 'restore.ps1' @($src, '-Yes')
 Check 'restore ok' ($code -eq 0) $text
 $seq = @(Get-Content $env:CALLS | ForEach-Object { if ($_ -match 'pgwork\.sh (load|swap|drop-old)|backup\.py (unpack|extract-db)|^(stop) ') { "$($Matches[1])$($Matches[2])$($Matches[3])" } }) -join ' '
