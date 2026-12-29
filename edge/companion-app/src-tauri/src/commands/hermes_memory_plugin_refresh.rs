@@ -12,7 +12,7 @@
 //!
 //! 跟附加组件同一个思路 (只换它, 不重装 Hermes):
 //! - 已装插件目录里记一个戳 (Companion 版本 + 归档大小)。戳对得上 → 什么都不做 (每次启动的常态)。
-//! - 对不上 → 从归档里只解这一个目录 (bsdtar 按通配符取, 不到 1 秒), 跟已装的逐文件比;
+//! - 对不上 → 从归档里只解这一个目录 (按通配符取, 不到 1 秒), 跟已装的逐文件比;
 //!   有差别才换, 换完返回 true 让调用方重启网关。
 //! - 已装的插件目录不存在 (员工 / 开发机在 `~/.hermes/plugins/` 里放了自己的那份, 安装时
 //!   树内副本被删了, 见 drop_bundled_plugins_shadowing_user) → 不管。
@@ -59,15 +59,7 @@ pub(crate) fn refresh(bundle: &Path, install_dir: &Path, version: &str) -> Resul
 fn refresh_in(bundle: &Path, installed: &Path, work: &Path, stamp: &str) -> Result<bool> {
     let extracted = work.join("x");
     std::fs::create_dir_all(&extracted)?;
-    let status = crate::services::process::background_command("tar")
-        .arg("-xzf")
-        .arg(bundle)
-        .arg("-C")
-        .arg(&extracted)
-        .arg(format!("*plugins/memory/{PLUGIN}/*"))
-        .status()
-        .context("启动 tar")?;
-    anyhow::ensure!(status.success(), "从 {} 取 {PLUGIN} 失败: {status}", bundle.display());
+    crate::services::tar_pick::extract_matching(bundle, &extracted, &[format!("*plugins/memory/{PLUGIN}/*")])?;
     let fresh = find_plugin_dir(&extracted).with_context(|| format!("{} 里没有 {PLUGIN}", bundle.display()))?;
 
     if tree_digest(&fresh)? == tree_digest(installed)? {

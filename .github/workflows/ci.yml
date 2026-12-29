@@ -52,14 +52,8 @@ jobs:
       - name: undefined name (F821) — A 类必过
         run: bash scripts/check_undefined_names.sh --strict
 
-      # ⚠ 待办: 现在是 continue-on-error, 因为仓里还有 45 个 ≥800 行的存量文件
-      #    (8/13 实测)。存量清完之前一刀切会让每个 PR 都红, 那这条又会变成
-      #    被无视的噪音 —— 跟它当初没挂 CI 是同一种失效。
-      #
-      #    清完存量后删掉 continue-on-error, 并把 repo-checks 加进 ci-pass。
-      #    在那之前它至少是**可见的红**, 不是完全不存在。
+      # 12/29: 存量已清 (剩下的在脚本里点名豁免), 从此必过。
       - name: 文件行数红线 (CLAUDE.md §1)
-        continue-on-error: true
         run: bash scripts/check_file_sizes.sh --strict
 
       # 9/22: 交付目录里不许出现客户名。
@@ -727,25 +721,17 @@ jobs:
       # 所以拆成两步, 按"这个失败是不是一定是真错"来分:
       #
       #   编译 —— 编译不过跟平台无关, 一定是真错 → **必过**
-      #   运行 —— 可能有平台门控的用例 → 暂时 continue-on-error, 但失败在 UI 上
-      #           是可见的红 (不再是绿勾里藏一条 warning)
+      #   运行 —— 8 月起先允许失败; 12/29 Linux 上全绿, 口子关掉, 从此**必过**。
+      #           (开着的那几个月里有两批测试一直红着没人看见)
       - name: cargo test 编译 (必过)
         working-directory: edge/companion-app/src-tauri
         # --no-run 只编译测试二进制不执行。编译失败 = 代码真断了, 没有"平台限制"
         # 这种借口, 所以这一步不给任何逃生口。
         run: cargo test --lib --no-run
 
-      - name: cargo test 运行
+      - name: cargo test 运行 (必过)
         working-directory: edge/companion-app/src-tauri
-        # ⚠ 待办: 第一次在 Linux 上全绿之后, 删掉下面这行 continue-on-error,
-        #    并把 companion-cargo 加进 ci-pass 的 needs + results 列表。
-        #    在那之前它是"可见的已知欠债", 不是"看不见的假绿"。
-        #
-        # 本机 macOS 实测 429 passed / 0 failed (8/12)。Linux 侧未验 —— 没验过的
-        # 事不写成"应该能过"。第一次跑出来的失败清单就是要修的东西: 正确修法是
-        # 给真正平台相关的用例加 #[cfg(target_os = "macos")] (仓库里已有 39 处
-        # 这样的门控), 而不是把退出码再吞回去。
-        continue-on-error: true
+        # 真正平台相关的用例加 #[cfg(target_os = "macos")], 不要再给这一步开允许失败的口子。
         run: cargo test --lib --no-fail-fast
 
       - name: cargo doctest (必过)
@@ -763,14 +749,12 @@ jobs:
   # ════════════════════════════════════════════════════════════
   # 核心 (必过): tool-bridge / gateway / companion (tsc+build) / central-web /
   # central-services /
-  # edge-agents / hermes-plugins / companion-vitest
-  # 半核心: companion-cargo —— **编译那一步是必过的**, 只有"运行结果"还挂着
-  #         continue-on-error (Linux 侧没验过)。第一次全绿后就该挪进下面的
-  #         needs 列表, 见那个 job 里的待办注释。
+  # edge-agents / hermes-plugins / companion-vitest / companion-cargo
   ci-pass:
     name: CI pass
     runs-on: ubuntu-latest
     needs:
+      - repo-checks
       - tool-bridge
       - gateway
       - gateway-real-pg
@@ -780,11 +764,13 @@ jobs:
       - edge-agents
       - hermes-plugins
       - companion-vitest
+      - companion-cargo
     if: always()
     steps:
       - name: Check all core jobs passed
         run: |
           declare -A results
+          results[repo-checks]="${{ needs.repo-checks.result }}"
           results[tool-bridge]="${{ needs.tool-bridge.result }}"
           results[gateway]="${{ needs.gateway.result }}"
           # 8/1: 真 PG 那个 job 也是 core。不挂在这里的话它红了整体还是绿的
@@ -796,6 +782,7 @@ jobs:
           results[edge-agents]="${{ needs.edge-agents.result }}"
           results[hermes-plugins]="${{ needs.hermes-plugins.result }}"
           results[companion-vitest]="${{ needs.companion-vitest.result }}"
+          results[companion-cargo]="${{ needs.companion-cargo.result }}"
 
           failed=0
           for job in "${!results[@]}"; do
@@ -812,4 +799,4 @@ jobs:
             exit 1
           fi
           echo ""
-          echo "✅ 全套 core CI 绿 (cargo test 非阻塞, 详情看 companion-cargo job log)"
+          echo "✅ 全套 core CI 绿"
