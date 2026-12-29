@@ -64,6 +64,9 @@ _git() { git -C "$REPO" "$@" 2>/dev/null; }
 GIT_SHA=$(_git rev-parse --short HEAD || echo unknown)
 DELIVERY_HASH="$(_git rev-parse HEAD:central | cut -c1-8)-$(_git rev-parse HEAD:delivery | cut -c1-8)"
 GIT_DIRTY=$(_git status --porcelain -- central delivery || true)
+# 12/29: 只改了装机脚本 (delivery/) 时中央版本号不变, 新包会跟上一个同名 —— 外层包名再带 4 位 delivery 的哈希。
+# 里面的镜像包仍按 STAMP: 它只由镜像内容决定, setup 脚本按这个名字挑。
+PKG_STAMP="$STAMP-${DELIVERY_HASH#*-}"; PKG_STAMP="${PKG_STAMP%????}"
 
 echo "═══════════════════════════════════════════════════════"
 echo "  catfish POC 交付包 · $DATE · 架构: $ARCHES"
@@ -331,6 +334,9 @@ for ARCH in $ARCHES; do
           "$STAGE/delivery/catfish-poc/users.yaml" \
           "$STAGE/delivery/catfish-poc/clients.yaml"
 
+    # 12/29: 在模板目录里试装留下的备份 —— 里面有主密钥, 绝不能进包
+    rm -rf "$STAGE/delivery/catfish-poc/backups" "$STAGE/delivery/catfish-poc/logs" "$STAGE/delivery/catfish-poc/backup.conf"
+
     # 10/20: Windows 一键装机 (不需要 Docker Desktop): windows/ 里放装机脚本 + WSL 发行版根文件系统 + WSL 离线 MSI。
     # 只进 amd64 包 —— Windows 客户机都是 x64; arm64 包是给 Linux ARM 服务器的。
     # 根文件系统按 delivery/wsl/rootfs/ 的内容哈希缓存, 没改就不重建 (amd64 在 Apple Silicon 上走 QEMU, 要几分钟)。
@@ -400,7 +406,7 @@ for ARCH in $ARCHES; do
     # 包里没有密钥 (.env / 证书 / 密码都在装机时现场生成), 放开读权限没有泄露问题。
     chmod -R a+rX "$STAGE/delivery"
 
-    OUT="$OUT_DIR/catfish-poc-FULL-$ARCH-$STAMP.tar.gz"
+    OUT="$OUT_DIR/catfish-poc-FULL-$ARCH-$PKG_STAMP.tar.gz"
     mkdir -p "$OUT_DIR"
     echo "→ 打包 → $OUT"
     # 10/21: macOS 的 bsdtar 会把扩展属性 (com.apple.provenance / quarantine) 写进包, 客户 Linux 上
@@ -430,6 +436,12 @@ for ARCH in $ARCHES; do
                 "delivery/catfish-poc/tools/publichosts.py" \
                 "delivery/catfish-poc/renew-cert.sh" \
                 "delivery/catfish-poc/renew-cert.ps1" \
+                "delivery/catfish-poc/backup.sh" \
+                "delivery/catfish-poc/backup.ps1" \
+                "delivery/catfish-poc/restore.sh" \
+                "delivery/catfish-poc/restore.ps1" \
+                "delivery/catfish-poc/tools/backup.py" \
+                "delivery/catfish-poc/tools/pgwork.sh" \
                 "delivery/catfish-poc/tools/build_component_manifest.py" \
                 "delivery/catfish-poc/docker-compose.yml" \
                 "delivery/catfish-poc/LICENSE" \
@@ -467,10 +479,10 @@ done
 echo ""
 echo "═══════════════════════════════════════════════════════"
 echo "✅ 完成"
-ls -lh "$OUT_DIR"/catfish-poc-FULL-*-"$STAMP".tar.gz 2>/dev/null | sed 's/^/   /'
+ls -lh "$OUT_DIR"/catfish-poc-FULL-*-"$PKG_STAMP".tar.gz 2>/dev/null | sed 's/^/   /'
 echo ""
 echo "客户侧装机 (手册在仓库 delivery/catfish-poc/INSTALL.md, 不随包走):"
-echo "    tar xzf catfish-poc-FULL-<arch>-$STAMP.tar.gz"
+echo "    tar xzf catfish-poc-FULL-<arch>-$PKG_STAMP.tar.gz"
 echo "    cd delivery/catfish-poc/"
 echo "    SERVER_IP=<服务器内网IP> ENABLE_HTTPS=1 bash setup.sh"
 echo ""

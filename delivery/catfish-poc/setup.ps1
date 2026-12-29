@@ -52,6 +52,16 @@
 .PARAMETER DeployMode
     trial = 试用 · standard = 标准。不写 = 按人数自动。
 
+.PARAMETER BackupDir
+    12/29 每天的自动备份另存到哪 (D:\backup 或 \\服务器\共享)。不写也备, 存在装机目录的 backups\。
+    写了就记进 backup.conf, 以后不用再写; none = 不另存。恢复用 restore.ps1。
+
+.PARAMETER BackupKeep
+    保留最近几份, 默认 7。
+
+.PARAMETER SkipBackup
+    1 = 升级前不先备份 (默认会备, 备不成就停下)。
+
 .PARAMETER PublicHost
     11/08 IP + 域名同时用: IP 之外的对外地址, 逗号分隔, 每项 域名或公网 IP [:外面实际打开的 https 端口]。
     例 catfish.example.com  /  203.0.113.7:8443,catfish.example.com (公网映射换了端口时写对外端口)。
@@ -102,6 +112,9 @@ param(
     [string]$PublicHost = $env:PUBLIC_HOST,
     [string]$TlsCert = $env:TLS_CERT,
     [string]$TlsKey = $env:TLS_KEY,
+    [string]$BackupDir = $env:BACKUP_DIR,
+    [string]$BackupKeep = $env:BACKUP_KEEP,
+    [ValidateSet('0', '1')][string]$SkipBackup = $(if ($env:SKIP_BACKUP) { $env:SKIP_BACKUP } else { '0' }),
     [string]$AdminPassword = $(if ($env:ADMIN_PASSWORD) { $env:ADMIN_PASSWORD } else { 'catfish_2026' }),
     [ValidateSet('0', '1')][string]$SkipImageLoad = $(if ($env:SKIP_IMAGE_LOAD) { $env:SKIP_IMAGE_LOAD } else { '0' })
 )
@@ -119,6 +132,16 @@ function Invoke-Native { param([scriptblock]$Cmd) $ErrorActionPreference = 'Cont
 function Say     { param($m) Write-Host $m }
 function SayOk   { param($m) Write-Host "  ✓ $m" -ForegroundColor Green }
 function SayWarn { param($m) Write-Host "  ⚠ $m" -ForegroundColor Yellow }
+# 只留当前账户 / 管理员 / 系统能访问 (12/29): .env 和备份里有加密主密钥, Windows 上默认同机的普通账户都能读。
+# 用 SID 不用名字 —— 中文 / 英文系统的组名不一样。收不紧只提醒, 不拦装机。
+function Lock-Path {
+    param([string]$Path)
+    if (-not (Test-Path $Path)) { return }
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $f = if (Test-Path $Path -PathType Container) { '(OI)(CI)F' } else { 'F' }
+    Invoke-Native { icacls.exe $Path /inheritance:r /grant:r "*${me}:$f" "*S-1-5-32-544:$f" "*S-1-5-18:$f" 2>&1 } | Out-Null
+    if ($LASTEXITCODE -ne 0) { SayWarn "$Path 的权限没收紧 (同机其他账户可能能读), 手工: 右键 → 属性 → 安全" }
+}
 function Die {
     param($m, [string[]]$hints = @())
     Write-Host ""
@@ -155,6 +178,9 @@ function Use-WslPath {
     if ($DeployMode) { $fw.DeployMode = $DeployMode }
     if ($TlsCert) { $fw.TlsCert = $TlsCert }
     if ($TlsKey) { $fw.TlsKey = $TlsKey }
+    if ($BackupDir) { $fw.BackupDir = $BackupDir }
+    if ($BackupKeep) { $fw.BackupKeep = $BackupKeep }
+    if ($SkipBackup -eq '1') { $fw.SkipBackup = '1' }
     & $WslSetup @fw
     exit $LASTEXITCODE
 }
@@ -296,6 +322,25 @@ if ($ServerIp -match '^127\.' -and $LocalOnly -eq '1') {
 if ($RegenEnvOnly -eq '1') {
     Say "→ RegenEnvOnly 1 · 跳过 image load"
 } else {
+    # ── 1.9 · 备份 (12/29, 同 setup.sh): 设置写错了先停; 装过的先整套备一份再动 ──
+    if ($BackupDir -or $BackupKeep) {
+        $ba = @{}; if ($BackupDir) { $ba.Dir = $BackupDir }; if ($BackupKeep) { $ba.Keep = $BackupKeep }
+        & (Join-Path $ScriptDir 'backup.ps1') @ba
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+    }
+    Invoke-Native { docker inspect catfish-postgres 2>&1 } | Out-Null
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $EnvPath) -and $env:CATFISH_IN_RESTORE -ne '1') {
+        if ($SkipBackup -eq '1') {
+            Say "→ SkipBackup 1 · 升级前不备份"
+        } else {
+            Say "→ 先把现在的整套数据备一份, 再动"
+            & (Join-Path $ScriptDir 'backup.ps1') -Tag 'before-upgrade'
+            if ($LASTEXITCODE -ne 0) {
+                Die "没备成 (原因见上), 停在这里 —— 正在跑的服务没动" @("修好再重跑; 确定不备份也要继续: 加 -SkipBackup 1")
+            }
+        }
+    }
+
     if (-not $ImageTar) {
         # 11/08: 原来取按文件名排第一个 = 日期最旧的包 (新包解压到旧目录上, images\ 里有好几个), 装进旧镜像。
         # 挑法跟 setup.sh pick_image_tar 一样: BUILD-INFO.txt 的 image_tar= → 本机架构里日期最新的 → 所有包里最新的。
@@ -472,6 +517,9 @@ if ($RegenEnvOnly -eq '1') {
     }
 }
 if ((Invoke-Tool 'envgen.py' $envArgs) -ne 0) { Die ".env 生成失败 (详情见上)" }
+# .env 和历次备份只留当前账户 / 管理员能读 (12/29; 新装、升级、重跑都收一遍, 以前装的一起收)
+Get-ChildItem -Path $ScriptDir -Filter '.env*' -Force | Where-Object { $_.Name -eq '.env' -or $_.Name -like '.env.bak.*' } |
+    ForEach-Object { Lock-Path $_.FullName }
 
 # .env 里的项目名导出给后面所有 docker compose 调用 (compose 自己也读 .env,
 # 但显式导出一遍, 让"用哪套卷"只有一个来源)。
@@ -842,6 +890,26 @@ if ($EnableHttps -eq '1') {
     }
 }
 
+# ── 每天自动备份 (12/29, 同 setup.sh; 跟 HTTPS 无关一律设) ──
+$BackupTask = $false
+try {
+    $act = New-ScheduledTaskAction -Execute 'powershell.exe' `
+        -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $ScriptDir 'backup.ps1')`""
+    $trg = New-ScheduledTaskTrigger -Daily -At '02:07'
+    $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName 'CatfishBackup' -Action $act -Trigger $trg -Settings $set -Force | Out-Null
+    $BackupTask = $true
+} catch {
+    SayWarn "自动备份的计划任务没注册上: $($_.Exception.Message)"
+}
+$BackupOk = $true
+if ($env:CATFISH_IN_RESTORE -ne '1' -and -not (Get-ChildItem (Join-Path $ScriptDir 'backups') -Filter 'catfish-*.tar.gz' -ErrorAction SilentlyContinue)) {
+    Say ""
+    Say "── 第一次备份 ──"
+    & (Join-Path $ScriptDir 'backup.ps1')
+    $BackupOk = ($LASTEXITCODE -eq 0)
+}
+
 Say ""
 Say "═══════════════════════════════════════════════════════"
 Say "  装完了。员工访问: $WebUrl"
@@ -899,4 +967,16 @@ if ($EnableHttps -eq '1') {
     Say "     原因: oidc-client 的 PKCE 要 crypto.subtle, 浏览器只在安全上下文提供。"
     Say "     出路: 重跑并开 HTTPS   .\setup.ps1 -ServerIp $ServerIp -EnableHttps 1"
 }
+Say ""
+$CopyLine = Get-Content (Join-Path $ScriptDir 'backup.conf') -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^DIR=.' } | Select-Object -Last 1
+if (-not $BackupOk) {
+    Say "  ❌ 第一次备份没成 (原因见上面「第一次备份」)。修好后跑 .\backup.ps1 确认"
+} elseif ($BackupTask) {
+    Say "  ✓ 每天夜里自动备份 (计划任务 CatfishBackup: 数据库 + 登录密钥 + 配置), 存在 $ScriptDir\backups\。记录: logs\backup.log"
+} else {
+    SayWarn "自动备份的计划任务没设上, 要自己定时跑 .\backup.ps1"
+}
+if ($CopyLine) { Say "    另存一份到 $($CopyLine.Substring(4))" }
+else { SayWarn "备份只在这台机器上, 盘坏了会一起丢。另存到别处: .\backup.ps1 -Dir \\服务器\共享" }
+Say "    恢复: .\restore.ps1   (备份文件里有加密主密钥, 只放可信的地方)"
 Say "═══════════════════════════════════════════════════════"

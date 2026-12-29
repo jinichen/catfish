@@ -170,12 +170,27 @@ docker compose up -d
 
 ## 七、备份
 
-```bash
-# Postgres 数据 volume
-docker exec catfish-postgres pg_dump -U catfish catfish > backup-$(date +%Y%m%d).sql
+装好以后**每天夜里自动备份**，不用设。一份备份是一个文件，里面有数据库、登录密钥、共享技能和知识库、限额审计、
+`.env`、证书和配置；备份时服务照常用。打完会从头读一遍核对，坏的不算数。升级前也会自动先备一份，备不成就停下。
 
-# ~/.catfish/ (员工机数据 · 客户 IT 无需管)
-```
+| 想要 | Linux | Windows（Docker Desktop） |
+|---|---|---|
+| 现在备份一次 | `bash backup.sh` | `.\backup.ps1` |
+| 看有哪些备份 | `bash backup.sh --list` | `.\backup.ps1 -List` |
+| **每次再存一份到别的机器 / 网络盘** | `bash backup.sh --dir /mnt/nas/catfish` | `.\backup.ps1 -Dir \\服务器\共享` |
+| 改保留份数（默认 7） | `bash backup.sh --keep 14` | `.\backup.ps1 -Keep 14` |
+| **恢复** | `bash restore.sh <备份文件>` | `.\restore.ps1 <备份文件>` |
+
+- 备份存在安装目录的 `backups/`，记录在 `logs/backup.log`。**只存在本机等于没有异地备份**，请设一个网络盘或另一台机器的
+  共享目录（Linux 先挂载好）。装机时也可以直接写：`BACKUP_DIR=/mnt/nas/catfish bash setup.sh`（Windows `-BackupDir`）。
+- 网络盘断了会报失败（`backups/上次失败.txt`），不会悄悄存到本机空目录；接回来后 Linux 一小时内、Windows 次日补上。
+- Windows 不装 Docker 的那种（WSL2）：默认另存在 `C:\CatfishCentral\backups`。命令在里面跑：
+  `wsl -d CatfishCentral -u root --cd /opt/catfish/catfish-poc bash restore.sh`
+- 恢复前会先核对备份、再把现在的数据自动备一份；停服务之前任何一步失败，现场都不动。要退回去，恢复那份「before-restore」即可。
+- **换一台机器恢复**：新机器先照常装好（版本不低于原来那台），再跑恢复。员工的账号密码和接入码不变；IP 变了要重发门户地址。
+  备份文件在网络盘上读不了时，先拷到本机。
+- 备份文件里有加密主密钥和证书私钥，**等于整台服务器的钥匙**，只放可信的地方，不要发邮件或群。
+- 组件包目录 `components/` 不备（几个 GB），丢了从门户重新上传。
 
 ---
 

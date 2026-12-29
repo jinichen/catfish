@@ -116,6 +116,10 @@ jobs:
       - name: 证书自动续期脚本
         run: bash delivery/catfish-poc/test_renew_cert.sh
 
+      # 12/29: 每天自动备份 / 恢复 / .env 权限 —— 坏包拒绝、还原失败现场不动、保留份数、网络盘没挂上要报错。
+      - name: 中央端备份与恢复
+        run: python3 delivery/catfish-poc/test_backup.py
+
       # 9/22: 交付包里的 gateway 配置不能是空的。
       #
       # 那天真实发生过: overlay 的空模板把整份 baseline 冲掉, 打出来的包里
@@ -149,6 +153,17 @@ jobs:
   # ════════════════════════════════════════════════════════════
   # tool-bridge pyproject requires-python>=3.10 (装在客户机, 一律 3.10+).
   # 用 3.10 保最低支持版本兼容性, 沙盒和客户机一致.
+  # 12/29: 中央端的 .ps1 在真 Windows PowerShell 5.1 上跑 (语法 / 备份 / 恢复 / 文件权限), docker 是假的。
+  delivery-windows:
+    name: 中央端 Windows 脚本
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: backup.ps1 / restore.ps1 / 权限
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File delivery\catfish-poc\test_backup_windows.ps1
+
   tool-bridge:
     name: tool-bridge tests
     runs-on: ubuntu-latest
@@ -755,6 +770,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - repo-checks
+      - delivery-windows
       - tool-bridge
       - gateway
       - gateway-real-pg
@@ -771,6 +787,7 @@ jobs:
         run: |
           declare -A results
           results[repo-checks]="${{ needs.repo-checks.result }}"
+          results[delivery-windows]="${{ needs.delivery-windows.result }}"
           results[tool-bridge]="${{ needs.tool-bridge.result }}"
           results[gateway]="${{ needs.gateway.result }}"
           # 8/1: 真 PG 那个 job 也是 core。不挂在这里的话它红了整体还是绿的

@@ -47,6 +47,13 @@
 #     升级 / 重跑不写就原样保留现场的参数 (含手工调过的); 写了就按新人数重算。
 #   DEPLOY_MODE=trial|standard: 不按人数, 直接指定模式。
 #
+#   # 每天的自动备份另存一份到网络盘 / 另一台机器的共享 (12/29; 先挂上再装), 保留最近 14 份
+#   BACKUP_DIR=/mnt/nas/catfish BACKUP_KEEP=14 SERVER_IP=192.168.100.50 bash setup.sh
+#
+#   BACKUP_DIR / BACKUP_KEEP: 每天夜里自动备份 (backup.sh), 不写也备, 存在装机目录的 backups/, 留 7 份。
+#     写了就记进 backup.conf, 以后升级不用再写; BACKUP_DIR=none 取消另存。恢复用 restore.sh。
+#     升级前会自动先备一份, 备不成就停下; 确定不要这一步: SKIP_BACKUP=1。
+#
 #   PUBLIC_HOST: 逗号分隔, 每项 域名或公网 IP [:外面实际打开的 https 端口, 默认同内部端口]。
 #     写进 .env (CATFISH_PUBLIC_HOSTS), 以后重跑 / UPGRADE=1 不写就沿用; PUBLIC_HOST=none 去掉。
 #   TLS_CERT / TLS_KEY: 只给域名用 (公网 CA 不给 IP 签证书); 校验后拷到 certs/official/,
@@ -96,6 +103,8 @@ DEPLOY_MODE="${DEPLOY_MODE:-}"   # trial (试用) / standard (标准); 空 = 按
 PUBLIC_HOST="${PUBLIC_HOST:-}"   # 11/08 域名 / 公网映射 (见文件头); 空 = 沿用 .env, none = 去掉
 TLS_CERT="${TLS_CERT:-}"         # 11/08 域名的正式证书 (fullchain PEM), 跟 TLS_KEY 成对
 TLS_KEY="${TLS_KEY:-}"
+BACKUP_DIR="${BACKUP_DIR:-}"     # 12/29 每天的备份另存到哪 (见文件头); 空 = 沿用 backup.conf, none = 不另存
+BACKUP_KEEP="${BACKUP_KEEP:-}"   # 保留最近几份; 空 = 沿用, 默认 7
 
 # ── 参数写法: 环境变量必须在命令**前面** ──────────────────
 #
@@ -473,6 +482,27 @@ esac
 if [ "$REGEN_ENV_ONLY" = "1" ]; then
     echo "→ REGEN_ENV_ONLY=1 · 跳过 image load"
 else
+    # ── 3.9 · 备份 (12/29) ─────────────────────────────────
+    # 备份设置先核对 (写错了在动任何东西之前就停); 已经装过的, 升级 / 重跑前先整套备一份 ——
+    # 这时用的还是正在跑的旧容器, 新镜像还没装。restore.sh 调过来时它自己已经备过了。
+    if [ -n "$BACKUP_DIR$BACKUP_KEEP" ]; then
+        _ba=(); [ -n "$BACKUP_DIR" ] && _ba+=(--dir "$BACKUP_DIR"); [ -n "$BACKUP_KEEP" ] && _ba+=(--keep "$BACKUP_KEEP")
+        bash "$SCRIPT_DIR/backup.sh" "${_ba[@]}" || exit 1
+    fi
+    if [ "${CATFISH_IN_RESTORE:-0}" != "1" ] && [ -f "$SCRIPT_DIR/.env" ] && docker inspect catfish-postgres >/dev/null 2>&1; then
+        if [ "${SKIP_BACKUP:-0}" = "1" ]; then
+            echo "→ SKIP_BACKUP=1 · 升级前不备份"
+        else
+            echo "→ 先把现在的整套数据备一份, 再动"
+            if ! bash "$SCRIPT_DIR/backup.sh" --tag before-upgrade; then
+                echo ""
+                echo "❌ 没备成 (原因见上), 停在这里 —— 正在跑的服务没动。"
+                echo "   修好再重跑; 确定不备份也要继续: 命令前面加 SKIP_BACKUP=1"
+                exit 1
+            fi
+        fi
+    fi
+
     # ── 4. 装 image tar (若指定 / 若 images/ 里有) ──────────
     # 11/08 林舟「每次升级都会因为 images 下面还有老的 gz 残留出错」: 新包解压到旧目录上, images/ 里
     # 同时躺着 1106 / 1107 / 1108 几个包。原来 `ls images/*.tar.gz | head -1` 按文件名挑第一个 = 日期最旧的,
@@ -758,6 +788,11 @@ elif [ "$(id -u)" != "1000" ]; then
   echo "  ⚠ 当前用户 uid=$(id -u) 不是 1000: identity / gateway 容器 (uid 1000) 可能读不了 config 里 600 的文件;"
   echo "    用 root 跑一次: chown -R 1000:1000 $(pwd)/identity-server/config $(pwd)/llm-gateway/config"
 fi
+
+# 12/29: 私钥和密码 hash 本来就是 600, 但 11 月前后的 Windows WSL2 升级会把装机目录整个放开读 —— 收回来
+for _f in certs/ca-key.pem certs/key.pem certs/official/privkey.pem identity-server/config/users.yaml; do
+    [ -f "$_f" ] && { chmod 600 "$_f" 2>/dev/null || echo "  ⚠ $_f 权限收不紧 (属主不是 $(id -un))"; }
+done
 
 # ── 3. HTTPS 自签 cert (若 ENABLE_HTTPS=1) ────────────────
 #
@@ -1170,6 +1205,29 @@ if [ "$ENABLE_HTTPS" = "1" ]; then
     fi
 fi
 
+# ── 每天自动备份 (12/29) ──────────────────────────
+# 跟 HTTPS 无关, 一律设。每小时叫一次 backup.sh --auto, 该不该备由它判断 (夜里两点备; 半夜关机 / 上次失败
+# 就白天补), 所以不用管机器什么时候开着。WSL 里由常驻循环叫 (catfish-wsl-boot.ps1)。
+BACKUP_ON=""
+mkdir -p logs
+if grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease 2>/dev/null; then
+    BACKUP_ON="wsl"
+elif command -v crontab >/dev/null 2>&1; then
+    _cron_keep="$(crontab -l 2>/dev/null | grep -v '# catfish-backup' || true)"
+    if { [ -n "$_cron_keep" ] && printf '%s\n' "$_cron_keep"
+         echo "7 * * * * cd \"$SCRIPT_DIR\" && bash backup.sh --auto >> \"$SCRIPT_DIR/logs/backup.log\" 2>&1 # catfish-backup"
+       } | crontab - 2>/dev/null; then
+        BACKUP_ON="cron"
+    fi
+fi
+# 新装的当场备一次: 磁盘、权限、网络盘有问题现在就看见, 不等到要恢复那天。升级的前面已经备过了
+BACKUP_OK=1
+if [ "${CATFISH_IN_RESTORE:-0}" != "1" ] && ! ls backups/catfish-*.tar.gz >/dev/null 2>&1; then
+    echo ""
+    echo "── 第一次备份 ──"
+    bash backup.sh || BACKUP_OK=0
+fi
+
 echo ""
 echo "═══════════════════════════════════════════════════════"
 echo "  装机完毕 · 员工浏览器打:"
@@ -1254,6 +1312,22 @@ else
     echo "       B. 每台机器加 chrome://flags 的"
     echo "          unsafely-treat-insecure-origin-as-secure (Safari 无此 flag)"
 fi
+
+echo ""
+_copy="$(sed -n 's/^DIR=//p' backup.conf 2>/dev/null || true)"
+if [ -n "$BACKUP_ON" ] && [ "$BACKUP_OK" = "1" ]; then
+    echo "  ✓ 每天夜里自动备份 (数据库 + 登录密钥 + 配置), 存在 $SCRIPT_DIR/backups/。记录: logs/backup.log"
+elif [ "$BACKUP_OK" = "1" ]; then
+    echo "  ⚠ 自动备份没设上 (这台机器没有 crontab)。装上 cron 后重跑, 或自己定时跑: bash $SCRIPT_DIR/backup.sh"
+else
+    echo "  ❌ 第一次备份没成 (原因见上面「第一次备份」)。修好后跑 bash backup.sh 确认"
+fi
+if [ -n "$_copy" ]; then
+    echo "    另存一份到 $_copy"
+else
+    echo "  ⚠ 备份只在这台机器上, 盘坏了会一起丢。挂个网络盘 / 另一台机器的共享, 然后: bash backup.sh --dir <那个目录>"
+fi
+echo "    恢复: bash restore.sh   (备份文件里有加密主密钥, 只放可信的地方)"
 
 # ── 7. 记下"这次装的到底是哪一版" ──────────────────────────
 #

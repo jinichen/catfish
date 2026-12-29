@@ -48,6 +48,10 @@ param(
     [string]$PublicHost = $env:PUBLIC_HOST,
     [string]$TlsCert = $env:TLS_CERT,
     [string]$TlsKey = $env:TLS_KEY,
+    # 12/29 每天的备份另存到哪 (D:\backup 或 \\服务器\共享); 不写 = <InstallDir>\backups, none = 不另存
+    [string]$BackupDir = $env:BACKUP_DIR,
+    [string]$BackupKeep = $env:BACKUP_KEEP,
+    [ValidateSet('0', '1')][string]$SkipBackup = $(if ($env:SKIP_BACKUP) { $env:SKIP_BACKUP } else { '0' }),
     # 重启后由 RunOnce 带上, 不要手动传
     [switch]$Resume,
     # 提权后 / 重启后是新开的窗口, 出错时窗口一闪就关, 客户看不到原因 —— 这两种情况结束前等回车
@@ -76,6 +80,16 @@ function Say     { param($m) Write-Host $m }
 function SayOk   { param($m) Write-Host "  ✓ $m" -ForegroundColor Green }
 function SayWarn { param($m) Write-Host "  ⚠ $m" -ForegroundColor Yellow }
 function Pause-IfNewWindow { if ($KeepOpen -or $Resume) { [void](Read-Host "按回车关闭窗口") } }
+# 只留当前账户 / 管理员 / 系统能访问 (12/29): .env 和备份里有加密主密钥, Windows 上默认同机的普通账户都能读。
+# 用 SID 不用名字 —— 中文 / 英文系统的组名不一样。收不紧只提醒, 不拦装机。
+function Lock-Path {
+    param([string]$Path)
+    if (-not (Test-Path $Path)) { return }
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $f = if (Test-Path $Path -PathType Container) { '(OI)(CI)F' } else { 'F' }
+    Invoke-Native { icacls.exe $Path /inheritance:r /grant:r "*${me}:$f" "*S-1-5-32-544:$f" "*S-1-5-18:$f" 2>&1 } | Out-Null
+    if ($LASTEXITCODE -ne 0) { SayWarn "$Path 的权限没收紧 (同机其他账户可能能读), 手工: 右键 → 属性 → 安全" }
+}
 function Die {
     param($m, [string[]]$hints = @())
     Write-Host ""
@@ -109,6 +123,9 @@ if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     if ($DeployMode) { $argList += @('-DeployMode', $DeployMode) }
     if ($TlsCert) { $argList += @('-TlsCert', "`"$TlsCert`"") }
     if ($TlsKey) { $argList += @('-TlsKey', "`"$TlsKey`"") }
+    if ($BackupDir) { $argList += @('-BackupDir', "`"$BackupDir`"") }
+    if ($BackupKeep) { $argList += @('-BackupKeep', $BackupKeep) }
+    if ($SkipBackup -eq '1') { $argList += @('-SkipBackup', '1') }
     Start-Process powershell.exe -Verb RunAs -ArgumentList $argList
     exit 0
 }
@@ -175,6 +192,9 @@ if ($needReboot) {
     if ($DeployMode) { $cmd += " -DeployMode $DeployMode" }
     if ($TlsCert) { $cmd += " -TlsCert `"$TlsCert`"" }
     if ($TlsKey) { $cmd += " -TlsKey `"$TlsKey`"" }
+    if ($BackupDir) { $cmd += " -BackupDir `"$BackupDir`"" }
+    if ($BackupKeep) { $cmd += " -BackupKeep $BackupKeep" }
+    if ($SkipBackup -eq '1') { $cmd += " -SkipBackup 1" }
     Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'CatfishCentralSetup' -Value $cmd
     Say ""
     SayWarn "Windows 功能已开启, 需要重启一次才生效。重启并登录后会自动继续安装。"
@@ -271,8 +291,9 @@ $ImageLinux = "$PkgLinux/images/$($ImageTar.Name)"
 # ── 6. 交付包放进发行版 ─────────────────────────────────────
 # 跟 Linux 升级同一个做法: 新包覆盖程序文件。.env / 证书 / users.yaml 这些装机时现场生成的不在包里, 自然保留。
 # 镜像 (1.5GB) 不复制, setup.sh 直接从 C 盘读 (IMAGE_TAR)。
+# 12/29: 读权限在打包那头给 (--mode), 不再 chmod -R 整个装机目录 —— 那会把现场的 .env / 证书私钥也放开。
 Say "→ 复制交付包到发行版 /opt/catfish/catfish-poc …"
-$rc = InDistro "set -e; mkdir -p /opt/catfish/catfish-poc; tar -C '$PkgLinux' --exclude=./images --exclude=./windows -cf - . | tar -C /opt/catfish/catfish-poc -xf -; chmod -R a+rX /opt/catfish/catfish-poc; find /opt/catfish/catfish-poc -name '*.sh' -exec chmod 755 {} +"
+$rc = InDistro "set -e; mkdir -p /opt/catfish/catfish-poc; tar -C '$PkgLinux' --exclude=./images --exclude=./windows --mode=a+rX -cf - . | tar -C /opt/catfish/catfish-poc -xf -; find /opt/catfish/catfish-poc -name '*.sh' -exec chmod 755 {} +"
 if ($rc -ne 0) { Die "复制交付包失败" }
 SayOk "交付包已就位"
 
@@ -391,6 +412,23 @@ foreach ($k in @($tls.Keys)) {
     if (-not $lin) { Die "换算不出证书在 Linux 里的路径: $v" }
     $envs += " $k=$(Q $lin)"
 }
+# 12/29 备份另存: 数据全在 ext4.vhdx 一个文件里, 它坏了发行版里的备份也一起没 —— 所以默认再存一份到 Windows 这边。
+# 以前设过 (backup.conf 里有) 就沿用; 网络共享 (\\服务器\共享) 由 backup.sh 在 WSL 里挂。
+$confDir = "$(Invoke-Native { & wsl.exe -d $Distro -u root -e sh -c 'sed -n s/^DIR=//p /opt/catfish/catfish-poc/backup.conf 2>/dev/null' })".Trim()
+if (-not $BackupDir -and -not $confDir) { $BackupDir = Join-Path $InstallDir 'backups' }
+if ($BackupDir -and $BackupDir -ne 'none') {
+    if ($BackupDir -like '\\*') {
+        $lin = $BackupDir -replace '\\', '/'
+    } else {
+        New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+        Lock-Path $BackupDir
+        $lin = "$(& wsl.exe -d $Distro -u root -e wslpath -a ($BackupDir -replace '\\', '/'))".Replace("`0", '').Trim()
+        if (-not $lin) { Die "换算不出备份目录在 Linux 里的路径: $BackupDir" }
+    }
+    $envs += " BACKUP_DIR=$(Q $lin)"
+} elseif ($BackupDir) { $envs += " BACKUP_DIR=none" }
+if ($BackupKeep) { $envs += " BACKUP_KEEP=$(Q $BackupKeep)" }
+if ($SkipBackup -eq '1') { $envs += " SKIP_BACKUP=1" }
 $rc = InDistro "cd /opt/catfish/catfish-poc && $envs bash setup.sh"
 if ($rc -ne 0) { Die "setup.sh 失败 (详情见上)" @("修好后直接重跑本脚本, 已完成的步骤会跳过") }
 
@@ -411,7 +449,9 @@ if ($bad -gt 0) {
 Say ""
 Say "═══════════════════════════════════════════════════════"
 Say "  装好了 · 员工浏览器打开: $(if ($EnableHttps -eq '1') { "https://$ServerIp" } else { "http://${ServerIp}:5173" })"
-Say "  数据: $InstallDir\wsl\ext4.vhdx (备份这个目录)   日志: $InstallDir\logs\"
+Say "  数据: $InstallDir\wsl\ext4.vhdx   日志: $InstallDir\logs\"
+Say "  每天夜里自动备份, 另存在: $(if ($BackupDir) { $BackupDir } else { $confDir })"
+Say "  恢复: wsl -d $Distro -u root --cd /opt/catfish/catfish-poc bash restore.sh"
 Say "  服务器重启后自动起来, 不用登录。"
 Say "═══════════════════════════════════════════════════════"
 Pause-IfNewWindow

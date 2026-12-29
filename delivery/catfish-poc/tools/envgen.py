@@ -34,9 +34,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import os
 import re
 import secrets
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -85,6 +85,31 @@ def del_value(text: str, key: str) -> str:
 
 #: PUBLIC_HOST 派生出来的几项 —— 没配 PUBLIC_HOST 时一项都不写 (IP-only 的 .env 跟以前一模一样)
 PUBLIC_KEYS = ("CATFISH_PUBLIC_HOSTS", "CATFISH_IDENTITY_ISSUERS", "CATFISH_OIDC_ISSUERS")
+
+
+def write_secret(path: Path, text: str) -> None:
+    """写 .env / 它的备份: 里面有加密主密钥和数据库密码, 只许属主读 (12/29)。
+
+    新文件从第一个字节起就是 600; 老文件 (以前装的是 644) 顺手收紧。属主不是当前用户时
+    chmod 会失败 —— 说清楚怎么收, 不拦装机。
+    """
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    tighten(path)
+
+
+def tighten(path: Path) -> bool:
+    """收成 600。返回是否真的改了。"""
+    if path.stat().st_mode & 0o077 == 0:
+        return False
+    try:
+        path.chmod(0o600)
+        # Windows 盘挂进来的目录改不了权限也不报错 —— 那边由 setup.ps1 用 icacls 收
+        return path.stat().st_mode & 0o077 == 0
+    except OSError:
+        print(f"  ⚠ {path.name} 别人也能读, 当前用户改不了权限 —— 用它的属主或 root 跑: chmod 600 {path.name}")
+        return False
 
 
 def rand_hex(n: int) -> str:
@@ -191,9 +216,13 @@ def main() -> int:
     old_identity_url = ""
     old_public_hosts = ""
     old_sizing: dict[str, str] = {}
+    # 12/29: 以前装的 .env 和历次备份都是别人可读的, 重跑 / 升级时一起收紧
+    loose = [p.name for p in sorted([*work.glob(".env.bak.*"), env_path]) if p.is_file() and tighten(p)]
+    if loose:
+        print(f"→ 收紧权限 (只有属主能读): {', '.join(loose)}")
     if env_path.exists():
         stamp = int(time.time())
-        shutil.copy2(env_path, work / f".env.bak.{stamp}")
+        write_secret(work / f".env.bak.{stamp}", env_path.read_text(errors="replace"))
         print(f"→ .env 已存在 · 备份到 .env.bak.{stamp}")
         cur = env_path.read_text(errors="replace")
         old = {k: read_value(cur, k) for k in PERSISTENT}
@@ -389,7 +418,7 @@ def main() -> int:
     # 登录跳转会指到一个不存在的地址, 而且报错是浏览器给的, 不在我们日志里。
     text = text.replace("<server-ip>", args.server_ip)
 
-    env_path.write_text(text)
+    write_secret(env_path, text)
 
     # ── 5. 回读核对 ──────────────────────────────────────────
     #

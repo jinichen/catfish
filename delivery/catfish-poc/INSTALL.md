@@ -100,7 +100,10 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 -ServerIp <服务器内网I
 
 装好以后：
 
-- 数据（数据库、上传文件）都在 `C:\CatfishCentral\wsl\ext4.vhdx`，备份这个目录
+- 数据（数据库、上传文件）都在 `C:\CatfishCentral\wsl\ext4.vhdx`；每天夜里自动备份，另存在 `C:\CatfishCentral\backups`
+  （装机时 `-BackupDir D:\backup` 或 `-BackupDir \\服务器\共享` 可以换地方），恢复见 README「备份」
+- WSL2 默认只用这台机器一半的内存。人多的话在 `C:\Users\<装机账户>\.wslconfig` 写 `[wsl2]` 和 `memory=24GB`（按需），
+  `wsl --shutdown` 后重启任务 `CatfishCentral`，再用 `-Upgrade 1 -People <人数>` 重算参数
 - 日志：`C:\CatfishCentral\logs\boot.log`；服务日志 `wsl -d CatfishCentral -u root -- docker logs catfish-gateway`
 - 停：`Stop-ScheduledTask CatfishCentral; wsl --terminate CatfishCentral`；起：`Start-ScheduledTask CatfishCentral`
 - 443 被 IIS 占着时脚本会停下并说明，先停掉 IIS（`Stop-Service W3SVC`）

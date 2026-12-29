@@ -54,7 +54,7 @@ def check_swallowed_output(path: Path) -> list[str]:
 
 
 def main() -> int:
-    files = [HERE / "setup.ps1", *sorted((HERE / "windows").glob("*.ps1"))]
+    files = [HERE / "setup.ps1", HERE / "backup.ps1", HERE / "restore.ps1", *sorted((HERE / "windows").glob("*.ps1"))]
     bad = [b for f in files for b in check(f) + check_swallowed_output(f)]
     if bad:
         print("❌ 装机 .ps1 里有会在 Windows PowerShell 5.1 上出错的外部命令写法:")

@@ -19,6 +19,9 @@ identity-server/config/
 .env
 *.bak.*
 certs/
+backups/
+backup.conf
+logs/
 
 # image tar · 分发件 · 太大不进 git
 images/*.tar.gz
