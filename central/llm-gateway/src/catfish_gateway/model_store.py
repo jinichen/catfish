@@ -17,9 +17,9 @@
 (和跟着它被重建的供应商) 每次升级都回来。现在靠 gateway_config_meta.seeded_at 记
 「播种过了」(迁移 20261021_012), 播过就不再碰。
 
-**顶层字段 (auto_fallback / max_fallback_prompt_tokens / 三个 hub 的地址)
-仍然只从 yaml 读**, 不进库。它们是部署形态而不是业务配置, 改它们本来就该
-伴随一次发布。
+**顶层字段 (三个 hub 的地址等) 仍然只从 yaml 读**, 不进库。它们是部署形态而不是
+业务配置, 改它们本来就该伴随一次发布。失败切换总开关是例外: 12/31 起在库里
+(gateway_config_meta.auto_fallback), 管理员在门户上开关。
 
 ## 为什么用 psycopg 同步而不是 asyncpg
 
@@ -79,6 +79,29 @@ def revision() -> int | None:
         # 但要留日志: 静默降级到 yaml 会让人以为改动没保存。
         logger.exception("读配置代次失败 (库不可用?), 上层将沿用缓存/yaml")
         return None
+
+
+def auto_fallback() -> bool:
+    """失败切换总开关。读不到 (库不通 / 迁移还没跑) 当关: 不确定的时候不替员工换模型。"""
+    if not is_enabled():
+        return False
+    try:
+        with _conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT auto_fallback FROM gateway_config_meta WHERE id = 1")
+            row = cur.fetchone()
+            return bool(row and row[0])
+    except Exception:
+        logger.exception("读失败切换总开关失败, 当关处理")
+        return False
+
+
+def set_auto_fallback(on: bool) -> None:
+    if not is_enabled():
+        raise RuntimeError("未配置 CATFISH_DB_URL, 模型配置不可写")
+    with _conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE gateway_config_meta SET auto_fallback = %s WHERE id = 1", (on,))
+        _bump_revision(cur)
+        conn.commit()
 
 
 def read_models() -> list[dict[str, Any]] | None:

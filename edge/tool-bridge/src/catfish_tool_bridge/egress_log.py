@@ -138,6 +138,8 @@ _PATH_PURPOSE = (
     ("/api/room-link/mailbox", "同事协作 · 邮筒"),
     # 11/07: 登记 / 查同事的加密公钥 (只有公钥, 没有内容)。原来也落成路径, 显示成「网页请求」
     ("/api/room-link/keys", "同事协作 · 加密公钥"),
+    # 12/31: 一轮答完问中央「刚才换过模型没有」(只带会话号)
+    ("/api/me/model-switch", "查有没有换模型"),
 )
 _HOST_PURPOSE = (
     ("parallel.ai", "网页搜索"),

@@ -29,6 +29,7 @@ import { CARD_RENDERER_CAPABILITIES } from "../../lib/a2uiCard";
 import { currentExpertRoute } from "../../lib/expertChat";
 import { useChatStore } from "../../store/chat";
 import { isAgentLoopLimit, parseStepLimit } from "../../lib/agentLoopLimit";
+import { fetchModelSwitch } from "../../lib/modelSwitch";
 import { streamChat, type ChatTransport, type OpenAITool } from "../../lib/chat";
 import { detectToolBusinessError } from "../../lib/toolResult";
 import * as streamRegistry from "../../lib/streamRegistry";
@@ -168,6 +169,7 @@ export async function runOneRound(
       // (Vision switch 改 store 仍然 work — send 会 update ctx.sendModel 跟着切.)
       // 10/18 本机专家: 选了专家就走它的 profile; 专家固定了模型就用它的, 否则跟着 picker
       const expert = currentExpertRoute();
+      const startedAt = Date.now();
       await streamChat({
         model: expert?.fixedModel || ctx.sendModel,
         profile: expert?.profile,
@@ -299,6 +301,18 @@ export async function runOneRound(
         streamRegistry.update(ctx.sessionId, (s) => {
           s.messages = [...ctx.currentMessages, finalAssistant];
           s.streamingId = null;
+        });
+      }
+      // 12/31: 中央中途换过模型的, 在回答下面补一句。不等它 —— 回答已经给完了
+      if (!isError && assistantContent) {
+        void fetchModelSwitch([ctx.sessionId], startedAt).then((sw) => {
+          if (!sw) return;
+          updateMessage(assistantId, { _modelSwitch: sw });
+          if (ctx.sessionId) {
+            streamRegistry.update(ctx.sessionId, (s) => {
+              s.messages = s.messages.map((m) => (m.id === assistantId ? { ...m, _modelSwitch: sw } : m));
+            });
+          }
         });
       }
       // 持久化 assistant 消息(完整 content + tool_calls)

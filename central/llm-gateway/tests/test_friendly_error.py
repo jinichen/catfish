@@ -249,15 +249,15 @@ def test_跨年不会算成半年前():
 
 
 def test_配额词表是_fallback_那组的子集():
-    """防漂移: errors.py 这份是给员工看文案用的, fallback.py 那份决定切不切模型。
+    """防漂移: errors.py 这份是给员工看文案用的, fallback_reasons.py 那份决定切不切模型。
 
     两处故意分开 (问的问题不同), 但这边不该出现那边没有的词 —— 否则会出现
-    "文案说配额尽了, 而 fallback 认为不是配额问题"这种自相矛盾的状态。
+    "文案说配额尽了, 而失败切换认为不是配额问题"这种自相矛盾的状态。
     """
-    from catfish_gateway.fallback import _ERROR_KEYWORDS
+    from catfish_gateway.fallback_reasons import _BALANCE
 
-    多的 = set(_QUOTA_EXHAUSTED) - set(_ERROR_KEYWORDS["insufficient balance"])
-    assert not 多的, f"errors.py 多出这些词, fallback.py 没有: {多的}"
+    多的 = set(_QUOTA_EXHAUSTED) - set(_BALANCE)
+    assert not 多的, f"errors.py 多出这些词, fallback_reasons.py 没有: {多的}"
 
 
 def test_配额和限流要被认出来_好决定不打_traceback():

@@ -50,6 +50,7 @@ import {
 // 7/30 按 CLAUDE.md 军规 §1 拆分: 本文件曾到 1010 行 (红线 800)。
 // 样式常量和 Field 搬去 modelConfigShared.tsx, 表单搬去 ModelForm.tsx。
 import { BOX } from "./modelConfigShared";
+import { FallbackRecords, FallbackSwitch } from "./FallbackPanel";
 import { ModelForm } from "./ModelForm";
 
 // 军规 §3 re-export 协议: 不破老 caller。
@@ -371,6 +372,16 @@ function ModelConfigEditor() {
         // 7/30 二改: 每个模型一个大框两行 → 表格一行一个。原来 6 个模型就
         // 占满一屏, 而上游那串细节挤成一句用 · 隔开的长句, 想核对某一项
         // 得在句子里找。
+        <>
+        {data ? (
+          <FallbackSwitch
+            on={data.auto_fallback}
+            editable={editable}
+            models={data.models}
+            onChanged={load}
+            onError={setErr}
+          />
+        ) : null}
         <Section fill>
           <DataTable
             fill
@@ -533,6 +544,8 @@ function ModelConfigEditor() {
             ]}
           />
         </Section>
+        {editable ? <FallbackRecords models={data?.models ?? []} /> : null}
+        </>
       )}
     </PageShell>
   );

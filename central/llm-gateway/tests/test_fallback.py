@@ -1,11 +1,4 @@
-"""fallback 模块单测 —— 模型链 + 错误判定 + 重试编排。
-
-边界覆盖:
-    1. should_fallback —— int (status) / str (keyword) / 异常的多种 status 提取
-    2. resolve_chain —— 跳过自引用 / 不存在 / api_key 没配 / mode 不一致
-    3. with_fallback —— 主成功 / 主败 chain 救回 / 全败 / max_hops 截断 /
-                         非 fallback-able 错误直接抛
-"""
+"""失败切换 (12/31 重做): 原因归类 / 哪些备用能用 / 换的顺序 / 断线重试。"""
 from __future__ import annotations
 
 import asyncio
@@ -14,338 +7,222 @@ from types import SimpleNamespace
 
 import pytest
 
-from catfish_gateway.fallback import (
-    resolve_chain,
-    should_fallback,
-    with_fallback,
-)
+from catfish_gateway.fallback import Needs, SwitchTrace, with_fallback
+from catfish_gateway.fallback_reasons import DEFAULT_REASONS, REASONS, classify, normalize
 
 
-# ---------- helpers ----------
-
-class FakeRateLimit(Exception):
-    status_code = 429
-
-
-class FakeBadRequest(Exception):
-    status_code = 400
-
-
-class FakeUnauthorized(Exception):
-    def __init__(self, msg: str = "Unauthorized") -> None:
+class Err(Exception):
+    def __init__(self, msg="", status=None):
         super().__init__(msg)
-        self.response = SimpleNamespace(status_code=401)
+        if status is not None:
+            self.status_code = status
 
 
-def _model(name, *, mode="chat", api_key_configured=True, fallback=None):
-    """构造跟 ModelConfig duck-type 兼容的对象"""
-    upstream = SimpleNamespace(
-        api_key_env=f"{name}_KEY",
-        is_available=api_key_configured,
-    )
+def _model(name, *, mode="chat", tier="public", key=True, fallback=None, vision=True, tools=True,
+           window=None, tpm=None):
     return SimpleNamespace(
-        name=name,
-        mode=mode,
-        upstream=upstream,
-        fallback=fallback,
+        name=name, mode=mode, tier=tier, fallback=fallback, supports_vision=vision, supports_tool_use=tools,
+        context_window=window, max_output_tokens=None,
+        rate_limits=SimpleNamespace(tpm=tpm) if tpm else None,
+        upstream=SimpleNamespace(api_key_env=f"{name}_KEY", is_available=key, model=f"openai/{name}"),
     )
 
 
-def _fb(chain, on_errors=None, max_hops=2):
-    """构造 FallbackConfig duck-type"""
-    return SimpleNamespace(
-        chain=chain,
-        on_errors=on_errors or [429, 503, 504, "timeout"],
-        max_hops=max_hops,
-    )
+def _fb(chain, on_errors=REASONS):
+    return SimpleNamespace(chain=chain, on_errors=list(on_errors))
 
 
 def _config(*models, auto_fallback=True):
-    """BL-FALLBACK-TOGGLE (5/16): 默认 auto_fallback=True 让现有测试继续测 fallback 行为.
-
-    单独有一个测试覆盖 auto_fallback=False 时 with_fallback 直抛, 不走 chain.
-    """
     by_name = {m.name: m for m in models}
-    return SimpleNamespace(
-        models=list(models),
-        get_model=lambda n: by_name.get(n),
-        auto_fallback=auto_fallback,
-    )
+    return SimpleNamespace(models=list(models), get_model=by_name.get, auto_fallback=auto_fallback)
 
 
-# ---------- BL-FALLBACK-TOGGLE (默认关) ----------
-
-
-def test_fallback_disabled_by_default_raises_primary_error() -> None:
-    """auto_fallback=False (新默认) → primary 错直抛, 不走 chain."""
-    a = _model("a", fallback=SimpleNamespace(
-        chain=["b"], on_errors=[429], max_hops=2,
-    ))
-    b = _model("b")
-    cfg = _config(a, b, auto_fallback=False)  # 显式关
+def _run(models, *, fail, needs=Needs(), on=True, permit=None):
+    """第一个是原模型; fail = {模型名: 异常}。返 (答的人 或 异常, 真问过谁, trace)。"""
+    asked, trace = [], SwitchTrace()
 
     async def invoke(m):
-        if m.name == "a":
-            raise FakeRateLimit()
-        return f"served by {m.name}"
+        asked.append(m.name)
+        if m.name in fail:
+            raise fail[m.name]
+        return f"ok-{m.name}"
 
-    # 应该抛 FakeRateLimit, 不走 chain 到 b
-    with pytest.raises(FakeRateLimit):
-        asyncio.run(with_fallback(cfg, a, invoke))
+    try:
+        result, used, _ = asyncio.run(with_fallback(
+            _config(*models, auto_fallback=on), models[0], invoke, needs, permit=permit, trace=trace))
+        assert result == f"ok-{used.name}"
+        return used.name, asked, trace
+    except Exception as e:  # noqa: BLE001
+        return e, asked, trace
 
 
-def test_fallback_enabled_via_env_override(monkeypatch) -> None:
-    """env CATFISH_AUTO_FALLBACK=1 → 即使 yaml 关也开."""
+# ── 原因归类: 用的都是真实见过的报文 ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("exc, want", [
+    (Err("Error code: 429 - quota exhausted"), "rate_limit"),
+    (Err("litellm.RateLimitError: RateLimitError: DashScope - 您的账户已达到速率限制", 429), "rate_limit"),
+    (Err("Error code: 429 - You exceeded your current quota", 429), "rate_limit"),
+    # LiteLLM 把 DeepSeek 的 402 报成 400
+    (Err('litellm.BadRequestError: DeepseekException - {"error":{"message":"Insufficient Balance"}}', 400), "balance"),
+    (Err("insufficient_quota", 429), "balance"),
+    (Err("402 Payment Required"), "balance"),
+    (Err("Arrearage: account in debt", 400), "balance"),
+    (Err("账户余额不足, 请充值", 400), "balance"),
+    (Err("当前账号已欠费", 400), "balance"),
+    (Err("AllocationQuota.FreeTierOnly", 403), "balance"),
+    (Err("litellm.InternalServerError: OpenAIException - Internal Server Error", 500), "upstream"),
+    (Err("bad gateway", 502), "upstream"),
+    (Err("Service Unavailable", 503), "upstream"),
+    # LiteLLM 把连不上报成 500, 不能归到上游故障
+    (Err("litellm.InternalServerError: InternalServerError: OpenAIException - Connection error.", 500), "connection"),
+    (Err("Cannot connect to host x:443 ssl:default"), "connection"),
+    (Err("Server disconnected"), "connection"),
+    (Err("litellm.Timeout: Request timed out.", 408), "timeout"),
+    (Err("gateway", 504), "timeout"),
+    (Err('{"error":{"code":"data_inspection_failed","message":"Input text data may contain inappropriate content."}}',
+         400), "content"),
+    # 请求本身的问题: 换模型也没用
+    (Err("Invalid parameter: timeout must be positive", 400), None),
+    (Err("Incorrect API key provided", 401), None),
+    (Err("model not found", 404), None),
+    (Err("max_tokens 5000 is too large"), None),
+    (ValueError("list index out of range"), None),
+])
+def test_归类(exc, want):
+    assert classify(exc) == want
+
+
+def test_状态码在_response_上也认得():
+    e = Exception("x")
+    e.response = SimpleNamespace(status_code=429)
+    assert classify(e) == "rate_limit"
+
+
+def test_老配置换算成原因名():
+    old = [429, 500, 502, 503, 504, "timeout", "connection error", "connection refused", "rate limit",
+           "free tier", "upstream error", "content inspection", "乱写的"]
+    assert normalize(old) == ["rate_limit", "balance", "upstream", "connection", "timeout", "content"]
+    assert normalize(["upstream", "rate_limit", "upstream"]) == ["rate_limit", "upstream"]
+    assert normalize(None) == []
+
+
+def test_默认不替人勾余额和内容审核():
+    assert "balance" not in DEFAULT_REASONS and "content" not in DEFAULT_REASONS
+
+
+# ── 切不切 ────────────────────────────────────────────────────────────────
+
+
+RATE = Err("rate limit", 429)
+
+
+def test_总开关关着就不切():
+    got, asked, trace = _run([_model("a", fallback=_fb(["b"])), _model("b")], fail={"a": RATE}, on=False)
+    assert got is RATE and asked == ["a"] and trace.reason == ""
+
+
+def test_环境变量不再能打开它(monkeypatch):
     monkeypatch.setenv("CATFISH_AUTO_FALLBACK", "1")
-    a = _model("a", fallback=SimpleNamespace(
-        chain=["b"], on_errors=[429], max_hops=2,
-    ))
-    b = _model("b")
-    cfg = _config(a, b, auto_fallback=False)  # yaml 关, env 开
+    got, asked, _ = _run([_model("a", fallback=_fb(["b"])), _model("b")], fail={"a": RATE}, on=False)
+    assert got is RATE and asked == ["a"]
 
-    async def invoke(m):
-        if m.name == "a":
-            raise FakeRateLimit()
-        return f"served by {m.name}"
 
-    result, used, _ = asyncio.run(with_fallback(cfg, a, invoke))
-    assert used.name == "b"  # env 强制开了 fallback, 走到 b
-    assert result == "served by b"
+def test_勾了的原因才切():
+    a = _model("a", fallback=_fb(["b"], ["timeout"]))
+    assert _run([a, _model("b")], fail={"a": RATE})[0] is RATE
+    assert _run([a, _model("b")], fail={"a": Err("x", 504)})[0] == "b"
 
 
-# ---------- should_fallback ----------
+def test_换成功了记下谁答的():
+    got, asked, trace = _run([_model("a", fallback=_fb(["b", "c"])), _model("b"), _model("c")],
+                             fail={"a": RATE, "b": Err("x", 503)})
+    assert got == "c" and asked == ["a", "b", "c"]
+    assert (trace.reason, trace.used) == ("rate_limit", "c")
+    assert [s["model"] for s in trace.steps] == ["b", "c"]
 
-def test_should_fallback_int_status_via_attr() -> None:
-    assert should_fallback(FakeRateLimit("rate limited"), [429]) is True
 
+def test_备用报参数错也接着试下一个():
+    got, *_ = _run([_model("a", fallback=_fb(["b", "c"])), _model("b"), _model("c")],
+                   fail={"a": RATE, "b": Err("schema bad", 400)})
+    assert got == "c"
 
-def test_should_fallback_int_status_via_response() -> None:
-    assert should_fallback(FakeUnauthorized("nope"), [401]) is True
 
+def test_最多试两个():
+    ms = [_model("a", fallback=_fb(["b", "c", "d"])), _model("b"), _model("c"), _model("d")]
+    got, asked, _ = _run(ms, fail={"a": RATE, "b": RATE, "c": RATE})
+    assert got is RATE and asked == ["a", "b", "c"]
 
-def test_should_fallback_int_no_match() -> None:
-    assert should_fallback(FakeBadRequest("schema bad"), [429, 503]) is False
 
+def test_都不行报原来那个模型的错():
+    other = Err("b 的错", 503)
+    got, _, trace = _run([_model("a", fallback=_fb(["b"])), _model("b")], fail={"a": RATE, "b": other})
+    assert got is RATE
+    assert trace.used == "" and trace.steps[0]["result"].startswith("失败")
 
-def test_should_fallback_string_keyword() -> None:
-    e = Exception("Connection timeout after 60s")
-    assert should_fallback(e, ["timeout"]) is True
 
+# ── 哪些备用不能用 ──────────────────────────────────────────────────────────
 
-def test_should_fallback_string_alias() -> None:
-    """timeout 别名: timed out"""
-    e = Exception("Request timed out")
-    assert should_fallback(e, ["timeout"]) is True
 
+@pytest.mark.parametrize("backup, needs, why", [
+    (dict(tier="public"), Needs(), "公网"),
+    (dict(tier="private", key=False), Needs(), "API key"),
+    (dict(tier="private", mode="embedding"), Needs(), "用途"),
+    (dict(tier="private", vision=False), Needs(images=True), "图片"),
+    (dict(tier="private", tools=False), Needs(tools=True), "工具"),
+    (dict(tier="private", window=8000), Needs(prompt_tokens=20000), "装不下"),
+    (dict(tier="private", tpm=8000), Needs(prompt_tokens=20000), "限额"),
+])
+def test_接不住的跳过_轮到下一个(backup, needs, why):
+    a = _model("a", tier="private", fallback=_fb(["b", "c"]))
+    got, asked, trace = _run([a, _model("b", **backup), _model("c", tier="private")], fail={"a": RATE}, needs=needs)
+    assert got == "c" and asked == ["a", "c"]
+    assert why in trace.steps[0]["result"]
 
-def test_should_fallback_string_quota_alias() -> None:
-    """rate limit 别名: quota / RESOURCE_EXHAUSTED"""
-    e = Exception("RESOURCE_EXHAUSTED — Quota exceeded")
-    assert should_fallback(e, ["rate limit"]) is True
 
+def test_内网绝不切到公网():
+    a = _model("a", tier="private", fallback=_fb(["b"]))
+    for exc in (RATE, Err("x", 500), Err("Connection error.", 500), Err("x", 504)):
+        got, asked, _ = _run([a, _model("b", tier="public")], fail={"a": exc})
+        assert got is exc and "b" not in asked
 
-def test_should_fallback_status_in_message() -> None:
-    """状态码嵌在异常消息里也认"""
-    e = Exception("API call failed: HTTP 503 Service Unavailable")
-    assert should_fallback(e, [503]) is True
 
+def test_归属不明的当内网():
+    a = _model("a", fallback=_fb(["b"]))
+    del a.tier
+    assert _run([a, _model("b", tier="public")], fail={"a": RATE})[0] is RATE
 
-def test_should_fallback_no_match_returns_false() -> None:
-    e = Exception("schema validation error")
-    assert should_fallback(e, [429, "timeout"]) is False
 
+def test_公网可以切到内网():
+    a = _model("a", tier="public", fallback=_fb(["b"]))
+    assert _run([a, _model("b", tier="private")], fail={"a": RATE})[0] == "b"
 
-def test_should_fallback_empty_on_errors() -> None:
-    e = FakeRateLimit("nope")
-    assert should_fallback(e, []) is False
 
+def test_没权限或额度用完的跳过():
+    async def permit(m):
+        return "这位员工没有它的使用权限" if m.name == "b" else None
 
-# ---------- resolve_chain ----------
+    ms = [_model("a", fallback=_fb(["b", "c"])), _model("b"), _model("c")]
+    got, asked, trace = _run(ms, fail={"a": RATE}, permit=permit)
+    assert got == "c" and asked == ["a", "c"] and "权限" in trace.steps[0]["result"]
 
-def test_resolve_chain_basic() -> None:
-    a = _model("a", fallback=_fb(["b", "c"]))
-    b = _model("b")
-    c = _model("c")
-    cfg = _config(a, b, c)
-    out = resolve_chain(cfg, a)
-    assert [m.name for m in out] == ["b", "c"]
 
+def test_不存在的和选了自己的跳过():
+    got, asked, _ = _run([_model("a", fallback=_fb(["a", "没有这个"]))], fail={"a": RATE})
+    assert got is RATE and asked == ["a"]
 
-def test_resolve_chain_skips_self_reference() -> None:
-    a = _model("a", fallback=_fb(["a", "b"]))
-    b = _model("b")
-    cfg = _config(a, b)
-    out = resolve_chain(cfg, a)
-    assert [m.name for m in out] == ["b"]
 
+def test_失败时调用方拿得到试过谁(caplog):
+    """失败是抛异常的, 返回值到不了 —— 只能靠 attempts_out 原地填。"""
+    a, b, got = _model("a", fallback=_fb(["b"])), _model("b"), []
 
-def test_resolve_chain_skips_unknown() -> None:
-    a = _model("a", fallback=_fb(["nope", "b"]))
-    b = _model("b")
-    cfg = _config(a, b)
-    out = resolve_chain(cfg, a)
-    assert [m.name for m in out] == ["b"]
+    async def boom(_m):
+        raise RATE
 
-
-def test_resolve_chain_skips_no_api_key() -> None:
-    a = _model("a", fallback=_fb(["b", "c"]))
-    b = _model("b", api_key_configured=False)
-    c = _model("c")
-    cfg = _config(a, b, c)
-    out = resolve_chain(cfg, a)
-    assert [m.name for m in out] == ["c"]
-
-
-def test_resolve_chain_skips_mode_mismatch() -> None:
-    """chat 模型不应该 fallback 到 embedding 模型"""
-    a = _model("a", fallback=_fb(["b", "c"]))
-    b = _model("b", mode="embedding")
-    c = _model("c", mode="chat")
-    cfg = _config(a, b, c)
-    out = resolve_chain(cfg, a)
-    assert [m.name for m in out] == ["c"]
-
-
-def test_resolve_chain_no_fallback_returns_empty() -> None:
-    a = _model("a", fallback=None)
-    cfg = _config(a)
-    assert resolve_chain(cfg, a) == []
-
-
-def test_resolve_chain_empty_chain_returns_empty() -> None:
-    a = _model("a", fallback=_fb([]))
-    cfg = _config(a)
-    assert resolve_chain(cfg, a) == []
-
-
-# ---------- with_fallback: 编排逻辑 ----------
-
-def test_with_fallback_primary_succeeds() -> None:
-    """主模型成功 → chain 不动用"""
-    primary = _model("a", fallback=_fb(["b"]))
-    cfg = _config(primary, _model("b"))
-
-    async def invoke(m):
-        return f"ok-{m.name}"
-
-    result, used, attempts = asyncio.run(with_fallback(cfg, primary, invoke))
-    assert result == "ok-a"
-    assert used.name == "a"
-    assert attempts == ["a=ok"]
-
-
-def test_with_fallback_no_chain_re_raises() -> None:
-    """没配 fallback → 异常直接抛"""
-    primary = _model("a", fallback=None)
-    cfg = _config(primary)
-
-    async def invoke(m):
-        raise FakeRateLimit("limited")
-
-    with pytest.raises(FakeRateLimit):
-        asyncio.run(with_fallback(cfg, primary, invoke))
-
-
-def test_with_fallback_non_fallbackable_error_re_raises() -> None:
-    """400 / schema 错误不在 on_errors 里, 不切, 直接抛"""
-    primary = _model("a", fallback=_fb(["b"], on_errors=[429]))
-    cfg = _config(primary, _model("b"))
-
-    async def invoke(m):
-        raise FakeBadRequest("schema invalid")
-
-    with pytest.raises(FakeBadRequest):
-        asyncio.run(with_fallback(cfg, primary, invoke))
-
-
-def test_with_fallback_chain_succeeds_on_second() -> None:
-    """主败, chain[0] 救回"""
-    primary = _model("a", fallback=_fb(["b", "c"]))
-    cfg = _config(primary, _model("b"), _model("c"))
-
-    async def invoke(m):
-        if m.name == "a":
-            raise FakeRateLimit("a rate-limited")
-        return f"ok-{m.name}"
-
-    result, used, attempts = asyncio.run(with_fallback(cfg, primary, invoke))
-    assert result == "ok-b"
-    assert used.name == "b"
-    assert attempts == ["a=err:FakeRateLimit", "b=ok"]
-
-
-def test_with_fallback_chain_skips_to_third() -> None:
-    """主败, chain[0] 也败, chain[1] 救回"""
-    primary = _model("a", fallback=_fb(["b", "c"], max_hops=3))
-    cfg = _config(primary, _model("b"), _model("c"))
-
-    async def invoke(m):
-        if m.name in ("a", "b"):
-            raise FakeRateLimit(f"{m.name} 429")
-        return f"ok-{m.name}"
-
-    result, used, _attempts = asyncio.run(with_fallback(cfg, primary, invoke))
-    assert used.name == "c"
-    assert result == "ok-c"
-
-
-def test_with_fallback_max_hops_truncates() -> None:
-    """chain 比 max_hops 长 → 只跑 max_hops 个"""
-    primary = _model("a", fallback=_fb(["b", "c", "d"], max_hops=1))
-    cfg = _config(primary, _model("b"), _model("c"), _model("d"))
-
-    invoked_for = []
-
-    async def invoke(m):
-        invoked_for.append(m.name)
-        raise FakeRateLimit(f"{m.name} 429")
-
-    with pytest.raises(FakeRateLimit):
-        asyncio.run(with_fallback(cfg, primary, invoke))
-
-    # 应该试 a (主) + b (1 hop). c/d 不动
-    assert invoked_for == ["a", "b"]
-
-
-def test_with_fallback_all_fail_raises_last_error() -> None:
-    """全失败 → 抛最后一个 (最新) 错误"""
-    primary = _model("a", fallback=_fb(["b"]))
-    cfg = _config(primary, _model("b"))
-
-    last_err = None
-
-    async def invoke(m):
-        nonlocal last_err
-        e = FakeRateLimit(f"{m.name} 429")
-        last_err = e
-        raise e
-
-    with pytest.raises(FakeRateLimit) as exc_info:
-        asyncio.run(with_fallback(cfg, primary, invoke))
-    # 抛的是 b 的错 (最新), 不是 a 的
-    assert "b 429" in str(exc_info.value)
-
-
-def test_with_fallback_candidate_non_fallbackable_propagates() -> None:
-    """chain 中某个候选挂了但是非 fallback-able 错 → 直接抛, 不再继续 chain"""
-    primary = _model("a", fallback=_fb(["b", "c"], on_errors=[429]))
-    cfg = _config(primary, _model("b"), _model("c"))
-
-    invoked = []
-
-    async def invoke(m):
-        invoked.append(m.name)
-        if m.name == "a":
-            raise FakeRateLimit("a")
-        if m.name == "b":
-            raise FakeBadRequest("b: schema bad")  # 非 fallback-able
-        return "ok-c"
-
-    with pytest.raises(FakeBadRequest):
-        asyncio.run(with_fallback(cfg, primary, invoke))
-
-    # 应该试 a + b (b 挂了非 fallback-able), c 不试
-    assert invoked == ["a", "b"]
+    with caplog.at_level(logging.ERROR), pytest.raises(Err):
+        asyncio.run(with_fallback(_config(a, b), a, boom, attempts_out=got))
+    assert got == ["a=err:Err", "b=err:Err"]
+    assert "失败切换没成" in caplog.text
 
 
 # ── 6/2 BL-TRANSIENT-NETWORK-RETRY (林舟 6/2 下午 audit) ────────────────────
@@ -421,7 +298,7 @@ def test_transient_detect_cause_chain() -> None:
 def test_transient_does_not_match_business_errors() -> None:
     """业务错 (4xx/429/500) 不该被识别为 transient."""
     assert _is_transient_network_error(FakeUnrelated400("schema bad")) is False
-    assert _is_transient_network_error(FakeRateLimit("rate limited")) is False
+    assert _is_transient_network_error(Err("rate limited", 429)) is False
     assert _is_transient_network_error(Exception("API error 503")) is False
     assert _is_transient_network_error(Exception("Bad request - missing field")) is False
 
@@ -493,105 +370,7 @@ def test_with_fallback_transient_retry_saves_primary() -> None:
     assert attempts == ["a", "a"]  # transient retry 真发生
 
 
-def test_with_fallback_transient_then_real_failure_goes_to_chain() -> None:
-    """primary 两次都挂 (第二次仍 transient = 真上游 down) → 切到 chain.
-
-    on_errors 用 should_fallback 真匹配的 keyword ("Connection error" / "Server
-    disconnected"), 异常 msg 也含这些字串 — should_fallback 子串匹配能命中切链.
-    """
-    a = _model("a", fallback=_fb(["b"], on_errors=[
-        "Connection error", "Server disconnected", 429,
-    ]))
-    b = _model("b")
-    cfg = _config(a, b, auto_fallback=True)
-    attempts = []
-
-    async def invoke(m):
-        attempts.append(m.name)
-        if m.name == "a":
-            # msg 含 "Server disconnected" 让 should_fallback 命中 (transient retry 内自己用类名匹配)
-            raise FakeServerDisconnected("Server disconnected: upstream really down")
-        return f"served by {m.name}"
-
-    result, used, _hops = asyncio.run(with_fallback(cfg, a, invoke))
-    assert used.name == "b"
-    assert attempts == ["a", "a", "b"]  # primary transient retry 2 次, 然后 chain b
-
-
-# ════════════════════════════════════════════════════════════════
-# 8/15: "没有候选" 和 "候选都挂了" 必须说不同的话
-#
-# 现场: qwen-flash 周配额烧光, 库里那行的 fallback.chain 是空的, 日志打的是
-#   fallback chain 全失败. attempts=catfish-public-qwen-flash=err:RateLimitError
-# 字面意思是"链里的都试过都失败了", 实际一个都没试过。排查的人 (我) 因此往
-# "候选也挂了"方向找了很久。attempts 里只有主模型就是判据, 但那行字盖住了它。
-# ════════════════════════════════════════════════════════════════
-
-
-def _boom(_model):
-    raise _RateLimit()
-
-
-class _RateLimit(Exception):
-    def __init__(self):
-        super().__init__("Error code: 429 - quota exhausted")
-
-
-@pytest.mark.asyncio
-async def test_链是空的时候要明说没进过重试(caplog):
-    """chain=[] —— 不许说成"全失败"。"""
-    a = _model("a", fallback=_fb(chain=[]))
-    cfg = _config(a)
-    with caplog.at_level(logging.WARNING), pytest.raises(_RateLimit):
-        await with_fallback(cfg, a, _boom)
-    text = caplog.text
-    assert "没有任何候选可试" in text, text
-    assert "全失败" not in text.split("没有任何候选可试")[0][-200:], "还在说全失败"
-    # resolve_chain 那条也要出来, 指向"链为什么空"
-    assert "没有可用的 fallback chain" in text, text
-
-
-@pytest.mark.asyncio
-async def test_候选真的都试过了才叫全失败(caplog):
-    b = _model("b", fallback=_fb(chain=[]))
-    a = _model("a", fallback=_fb(chain=["b"]))
-    cfg = _config(a, b)
-    with caplog.at_level(logging.ERROR), pytest.raises(_RateLimit):
-        await with_fallback(cfg, a, _boom)
-    assert "1 个候选都试过了" in caplog.text, caplog.text
-    assert "没有任何候选可试" not in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_失败时调用方也拿得到试过谁():
-    """attempts 靠返回值传出去, 而失败是 raise 的 —— 那条路走不到。
-
-    8/15 现场: app.py 的日志因此恒打 "attempts=single", 哪怕真试了 3 个模型
-    全挂。恰恰是失败的时候最需要知道试过谁。
-    """
-    b = _model("b", fallback=_fb(chain=[]))
-    a = _model("a", fallback=_fb(chain=["b"]))
-    cfg = _config(a, b)
-    got: list[str] = []
-    with pytest.raises(_RateLimit):
-        await with_fallback(cfg, a, _boom, attempts_out=got)
-    assert got == ["a=err:_RateLimit", "b=err:_RateLimit"], got
-
-
-@pytest.mark.asyncio
-async def test_成功时返回值和_attempts_out_是同一份():
-    async def ok(_m):
-        return "done"
-    a = _model("a", fallback=_fb(chain=[]))
-    got: list[str] = []
-    _r, _m, returned = await with_fallback(_config(a), a, ok, attempts_out=got)
-    assert returned is got and got == ["a=ok"], (returned, got)
-
-
-def test_内容审核拦截_配了content_inspection才切() -> None:
-    """11/01: 百炼 data_inspection_failed 被 LiteLLM 报成 400, 只能靠关键词接。"""
-    exc = FakeBadRequest('{"error":{"code":"data_inspection_failed","message":"Input text data may contain '
-                         'inappropriate content."}}')
-    assert should_fallback(exc, [429, 500, "upstream error", "content inspection"]) is True
-    # 没配这个触发词 = 不切 (opt-in 不变)
-    assert should_fallback(exc, [429, 500, "upstream error"]) is False
+def test_断线重试还不行才换模型():
+    a = _model("a", fallback=_fb(["b"]))
+    got, asked, _ = _run([a, _model("b")], fail={"a": FakeServerDisconnected("Server disconnected")})
+    assert got == "b" and asked == ["a", "a", "b"]

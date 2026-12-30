@@ -73,3 +73,15 @@ def test_后台分类器请求关思考_聊天不关(agent_cls):
         finally:
             cv.reset(token)
         assert (a._client_kwargs.get("default_headers") or {}).get("X-Catfish-Thinking") == expect, source
+
+
+def test_带上会话号_压缩续接的带上原会话(agent_cls):
+    """12/31: 中央换了模型时记在会话名下, 桌面端拿自己手上的会话号去问。"""
+    AIAgent, _ = agent_cls
+    a = AIAgent("api_server")
+    a.session_id, a._parent_session_id = "child", "root"
+    a._apply_client_headers_for_base_url("http://127.0.0.1:8999/v1")
+    assert a._client_kwargs["default_headers"]["X-Catfish-Session"] == "child,root"
+    a.session_id = ""
+    a._apply_client_headers_for_base_url("http://127.0.0.1:8999/v1")
+    assert "X-Catfish-Session" not in a._client_kwargs["default_headers"]

@@ -39,6 +39,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException
 
 from . import model_store, provider_store
+from .fallback import MAX_BACKUPS, pair_problem, switch_enabled
 from .media_config import MEDIA_MODES
 from .auth import User, get_current_user
 from .config import (
@@ -76,23 +77,6 @@ def register_model_admin_routes(app: FastAPI) -> None:
                 status_code=403,
                 detail=f"role={user.role} 不能编辑模型配置 (sysadmin only)",
             )
-
-
-    def _effective_auto_fallback(cfg: Config) -> bool:
-        """fallback 到底开没开. 跟 fallback.py:426 的判定保持一致.
-
-        两个来源, env 优先:
-            CATFISH_AUTO_FALLBACK=1/true/yes
-            models.yaml 顶层 auto_fallback: true
-
-        **默认是关的** (BL-FALLBACK-TOGGLE 2026-05-16)。这件事必须告诉界面 ——
-        否则管理员会认真配一条 fallback 链, 而它根本不会执行。配置了不生效
-        且没有任何提示, 是今晚反复出现的那类问题。
-        """
-        return (
-            os.environ.get("CATFISH_AUTO_FALLBACK", "").lower() in ("1", "true", "yes")
-            or bool(getattr(cfg, "auto_fallback", False))
-        )
 
 
     # 合法的环境变量名。POSIX 就是这个字符集, 而真 API key 基本都含 `-` 或小写
@@ -203,32 +187,29 @@ def register_model_admin_routes(app: FastAPI) -> None:
         )
 
 
-    def _check_fallback_500_policy(m: ModelConfig) -> None:
-        """内网模型的 on_errors 不许含 500 —— 保密红线, 不是风格问题.
+    def _check_fallback(m: ModelConfig) -> None:
+        """备用模型配得对不对。内网 → 公网那条是保密红线, 必须在接口上拦 (前端能绕过)。
 
-        内网 500 触发 fallback → 内网 prompt 落到公网模型 = 内网内容出公司,
-        违反 SOUL_ACME 国央企保密原则。
-
-        ## 为什么必须在接口上拦, 不能只靠测试
-
-        tests/test_fallback_500_policy.py 读的是 config/models.yaml —— 而模型
-        改成可在界面上增删改之后, **库里的模型完全不在那个测试的视野内**。
-        通过界面加一个内网模型、on_errors 填 500, 没有任何测试会红。
-
-        公网链缺 500 是另一回事 (影响体验不影响保密), 那个只警告不拦 ——
-        见 GET 返回里的 warnings。
+        运行时也会跳过不能用的 (fallback.pair_problem), 但那只在出错那天才看得见, 所以保存时就说清楚。
         """
-        if m.tier != "private" or not m.fallback:
+        chain = list(m.fallback.chain) if m.fallback else []
+        if not chain:
             return
-        if 500 in (m.fallback.on_errors or []):
-            raise HTTPException(
-                400,
-                detail=(
-                    f"内网模型 {m.name} 的失败切换条件不能包含 500。\n"
-                    "内网返 500 就切公网, 等于内网 prompt 出公司 —— 违反保密要求。\n"
-                    "公网模型之间切换没有这个问题, 可以含 500。"
-                ),
-            )
+        if m.mode != "chat":
+            raise HTTPException(400, detail="只有对话模型能配失败切换。")
+        if len(set(chain)) != len(chain):
+            raise HTTPException(400, detail="备用模型里有重复的, 请移除一个。")
+        if len(chain) > MAX_BACKUPS:
+            raise HTTPException(400, detail=f"最多加 {MAX_BACKUPS} 个备用模型, 现在有 {len(chain)} 个。")
+        by_name = {x.name: x for x in get_config().models}
+        bad = [f"    · {n}: {p}" for n in chain if (p := pair_problem(m, by_name.get(n), n))]
+        if bad:
+            raise HTTPException(400, detail=(
+                "「失败切换」里有不能用的备用模型, 请先移除:\n" + "\n".join(bad)
+                + "\n\n内网模型只能切到内网模型 —— 切到公网等于把内网的内容发出公司。"
+            ))
+        if not m.fallback.on_errors:
+            raise HTTPException(400, detail="配了备用模型, 但一个触发原因都没勾 —— 那就永远不会切换。请至少勾一个。")
 
 
     def _model_store_error(e: Exception) -> HTTPException:
@@ -319,7 +300,7 @@ def register_model_admin_routes(app: FastAPI) -> None:
             "revision": model_store.revision(),
             # 失败切换全局开关。**默认是关的** —— 界面必须显示这个, 否则管理员
             # 会认真配一条 fallback 链而它根本不执行。
-            "auto_fallback": _effective_auto_fallback(cfg),
+            "auto_fallback": switch_enabled(cfg),
             # 哪些模型的 env 占位符没解析成功。不显示的话, "这个模型为什么不工作"
             # 在界面上没有任何线索 —— 只有服务器日志里有一行。
             "config_errors": model_config_errors(),
@@ -384,14 +365,11 @@ def register_model_admin_routes(app: FastAPI) -> None:
         # 三道拦截, 都是"存进去也能存, 但存了之后会静默出问题"那一类:
         #   api_key_env  粘了真 key → 明文写进数据库
         #   provider     引用不存在的供应商 → 模型在列表里但每次调用都失败
-        #   fallback 500 内网模型因 500 切公网 → 内网内容出公司 (保密红线)
-        #
-        # 保密那条必须在这里拦 —— test_fallback_500_policy 只看 models.yaml,
-        # 库里的模型不在它视野内。
+        #   fallback     内网模型配了公网备用 → 内网内容出公司 (保密红线)
         _check_api_key_env(validated)
         _check_display_fields(validated)
         _check_provider_ref(validated)
-        _check_fallback_500_policy(validated)
+        _check_fallback(validated)
 
         cfg = get_config()
         existing = {m.name for m in cfg.models}

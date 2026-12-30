@@ -16,7 +16,7 @@ export PGCONNECT_TIMEOUT=10 PGOPTIONS="-c client_min_messages=warning -c lock_ti
 
 TABLES_identity="users users_audit departments registry_agents alembic_version_identity"
 TABLES_gateway="advisories device_transfer device_transfer_chunks egress_anchor gateway_audit gateway_config_meta
-    gateway_models gateway_providers media_jobs mobile_pair org_policy quota_events relay_connection
+    gateway_models gateway_providers media_jobs mobile_pair model_switches org_policy quota_events relay_connection
     room_link_blob_chunks room_link_blobs room_link_keys room_link_mailbox tool_archives alembic_version_gateway"
 TABLES_mcp="mcp_audit mcp_subscriptions alembic_version_mcp_registry"
 TABLES_wiki="wiki_audit wiki_documents alembic_version_wiki_hub"

@@ -7,11 +7,7 @@
 # upstream.model: LiteLLM 完整名（必须带 provider 前缀）
 #                 e.g. openai/xxx  gemini/gemini-2.5-pro  bedrock/xxx
 #
-# fallback（P1 实现，字段先预留）：
-#   fallback:
-#     on_errors: [502, 503, 504, 429, timeout]  # 触发切换的错误码
-#     chain: [备用模型 A, 备用模型 B]          # 按顺序尝试
-#     max_hops: 2                              # 最多切几次
+# 失败切换 (出错换备用模型) 不在这里配, 在门户「模型」页配, 默认关。
 #
 # env-var 插值:
 #   字符串值里写 ${VAR} 或 ${VAR:-default}, 加载时从 os.environ 替换。
@@ -55,14 +51,6 @@ models:
     recommended_for: [general, chat, tool_use, code]
     cost_tier: free
 
-    # 内网 LLM 平台偶发 502 / endpoint 维护 / UUID 重启失效时,
-    # 主力模型不能直接挂死员工 — 落到公共模型保业务。
-    # 顺序: 内网公共备份 (qwen-flash) → 外网 (gemini-flash) → 不再降级。
-    # 注: 公共模型在 .env 里没配 key 时会自动跳过, 不会傻等。
-    fallback:
-      on_errors: [429, 502, 503, 504, "timeout", "connection error", "connection refused"]
-      chain: [catfish-public-qwen-flash, catfish-public-gemini-flash]
-      max_hops: 2
 
   # ---------- 内部 · 多模态 ----------
   - name: catfish-private-vision
@@ -87,13 +75,6 @@ models:
     recommended_for: [vision, ocr, image_analysis]
     cost_tier: free
 
-    # 内网 vision endpoint 不可达时 (10.10.40.x VPN 抖动 / 平台维护) 直接落到
-    # 公共多模态. qwen-flash 256K 也支持视觉, gemini-flash 是兜底。
-    # 视觉模型必须有 chain — 没有的话员工传图就直接挂, 没有体面降级。
-    fallback:
-      on_errors: [429, 502, 503, 504, "timeout", "connection error", "connection refused"]
-      chain: [catfish-private-main, catfish-public-qwen-flash, catfish-public-gemini-flash]
-      max_hops: 2
 
   # ---------- 内部 · Embedding ----------
   # ⚠️ TODO: 替换为 bge-m3 在平台上的实际部署 UUID
@@ -177,12 +158,6 @@ models:
     recommended_for: [long_context, complex_reasoning, vision, research]
     cost_tier: paid
 
-    # 撞 429 / 503 / timeout 时自动落回 Qwen3.6-Flash
-    # (Qwen 没配 key 时自动跳过, 直接返回错误给客户端)
-    fallback:
-      on_errors: [429, 502, 503, 504, "timeout", "connection error", "connection refused"]
-      chain: [catfish-public-qwen-flash, catfish-private-main]
-      max_hops: 2
 
   # ---------- 公共 · Gemini 2.5 Flash（快速/便宜） ----------
   - name: catfish-public-gemini-flash
@@ -203,11 +178,6 @@ models:
     supports_tool_use: true
     supports_streaming: true
     supports_vision: true
-    # Gemini Flash 是免费层, 配额最容易耗尽, 必须有 fallback
-    fallback:
-      on_errors: [429, 502, 503, 504, "timeout", "connection error", "connection refused"]
-      chain: [catfish-public-qwen-flash, catfish-private-main]
-      max_hops: 2
     recommended_for: [fast, cheap, general, bulk]
     cost_tier: paid
 

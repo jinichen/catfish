@@ -6,11 +6,7 @@
 # upstream.model: LiteLLM 完整名（必须带 provider 前缀）
 #                 e.g. openai/xxx  gemini/gemini-2.5-pro  bedrock/xxx
 #
-# fallback（P1 实现，字段先预留）：
-#   fallback:
-#     on_errors: [502, 503, 504, 429, timeout]  # 触发切换的错误码
-#     chain: [备用模型 A, 备用模型 B]          # 按顺序尝试
-#     max_hops: 2                              # 最多切几次
+# 失败切换 (出错换备用模型) 不在这里配, 在门户「模型」页配, 默认关。
 #
 # env-var 插值:
 #   字符串值里写 ${VAR} 或 ${VAR:-default}, 加载时从 os.environ 替换。
@@ -27,33 +23,13 @@ tool_loop:
   max_tool_messages: 120
   max_tool_calls: 240
 
-# ── 失败切换总开关 (8/8 林舟拍板: false → true) ──────────────────────────
+# ── 失败切换 (12/31 起在门户「模型」页配) ─────────────────────────────────
 #
-# 语义澄清: **打开它不等于"允许乱切"**。fallback.py:441-454 是四道门, 依次:
-#
-#   1. auto_fallback        ← 就是这一行
-#   2. primary.fallback     没显式配 chain 的模型, 直接抛, 不切
-#   3. on_errors            错误码不在这个模型自己勾的触发条件里, 直接抛
-#   4. max_hops             最多切几次
-#
-# 第 2、3 道本来就实现了"显式配了才切"。第 1 道是 5/16 BL-FALLBACK-TOGGLE
-# 加的**全局一刀切**, 它挡在前面, 把 2、3 两道全废了 —— 于是所有 chain 都
-# 成了摆设, 配了也永不执行。
-#
-# 8/8 实盘代价: qwen-flash 连续两次 60s 超时直抛给客户端, 而它 chain 里
-# 配着 deepseek + gemini 两个备用, 一个都没试。管理员在 /admin/models
-# 上认真配的链, 平时看不出对不对, 只在出错那一刻才发现从来没生效过。
-#
-# 关掉它之后仍然成立的保证:
-#   · 没配 chain 的模型 = 出错直接报错 (库里现在大部分模型就是这样)
-#   · 内网模型的 on_errors 不含 500 → 内网 500 不会流到公网链
-#     (SOUL_ACME 保密原则, 由 tests/test_fallback_500_policy.py 结构性守护)
-#   · 大 prompt 时 resolve_chain 会过滤掉公网候选 (BL-FALLBACK-PROMPT-CAP)
-#
-# 这是**顶层字段, 只从 yaml 读, 不进库** (见 model_store.py 文件头) ——
-# 跟模型列表不同, 改这里是真生效的, 但要重启网关。
-# 临时开关: env CATFISH_AUTO_FALLBACK=1 (优先级高于本行)。
-auto_fallback: true
+# 出厂默认关, 这里也不预先配任何备用模型 (林舟: 「不要兜底」) —— 出错直接告诉员工, 由员工自己换。
+# 管理员要用的话: 门户 → 模型 → 打开总开关, 再到每个模型里勾原因、加备用。总开关和备用都存库,
+# 改这个文件不影响已经装好的。下面这行只在没配数据库的本机 dev / 单测上算数。
+# 规则见 src/catfish_gateway/fallback.py 文件头。内网模型永远不会切到公网。
+auto_fallback: false
 
 models:
 
@@ -89,18 +65,6 @@ models:
     color: "#4b5563"
     dot_emoji: "⚫"
 
-    # 内网 vision endpoint 不可达时 (10.10.40.x VPN 抖动 / 平台维护) 直接落到
-    # 公共多模态. qwen-flash 256K 也支持视觉, gemini-flash 是兜底。
-    # 视觉模型必须有 chain — 没有的话员工传图就直接挂, 没有体面降级。
-    fallback:
-      on_errors: [429, 502, 503, 504, "timeout", "connection error", "connection refused", "rate limit", "free tier", "upstream error"]
-      # 8/8: 摘掉链首的 catfish-private-main —— 那个模型已从本部署删除, 留着
-      # 会被 resolve_chain 静默跳过 (只 warning, 员工无感), 白占一个 max_hops。
-      # 摘掉后本链全是公网, 但这是这条链**原本就有的**形态 (上面注释: qwen-flash
-      # 也支持视觉, gemini-flash 兜底), 且本模型 on_errors 不含 500,
-      # 内网 500 仍然不会外流。
-      chain: [catfish-public-qwen-flash, catfish-public-gemini-flash]
-      max_hops: 2
 
   # ---------- 内部 · Embedding ----------
   # ⚠️ TODO: 替换为 bge-m3 在平台上的实际部署 UUID
@@ -147,7 +111,7 @@ models:
     #               7/30 发现并改回。
     #
     # 第二次那 5 周里实际发生了什么 (都是静默的):
-    #   · 5 条 fallback chain 的首选备用模型永远解析不到, 被 resolve_chain
+    #   · 5 条 fallback chain 的首选备用模型永远解析不到, 被静默
     #     跳过 —— 只留一行 warning 日志, 员工侧毫无感知, 请求默默落到下一跳
     #   · 前端 modelDisplay.ts 查不到它 → 审计页显示"未知模型 ⚪"
     #   · 计价表查不到它 → 按兜底价 0.001 算, 而真实单价是 0.00045,
@@ -160,7 +124,7 @@ models:
     #   edge/tool-bridge/tests/                  role 解析
     #   edge/hermes-plugins/                     summarize 模型
     #
-    # tests/test_fallback_500_policy.py 现在会检查所有 chain 引用的模型是否
+    # 门户保存时会检查备用模型是否
     # 真实存在 —— 再改名会当场红, 不用靠人记得 grep。
     tier: public
     display_name: "qwen3.8-flash（公有云）"
@@ -206,16 +170,6 @@ models:
     color: "#f59e0b"
     dot_emoji: "🟠"
 
-    # 5/4 BL-F14 加: qwen-flash 自己也得有 chain.
-    # 之前没配, picker 选 qwen-flash 时撞错就死. 现在: qwen 挂 → deepseek → gemini.
-    # 内部用例 (summarizer/proactive) 走 picker 时, 内网不可达就选这条, 必须再有兜底.
-    # BL-FALLBACK-500 (5/14 凌晨): 公网链加 500 — 林舟撞 deepseek 500 没自动切, 排查
-    # 发现 trigger 历史漏 500. 公网到公网切没保密问题, 内网链不加 500 (防泄密).
-    fallback:
-      on_errors: [429, 500, 502, 503, 504, "timeout", "connection error", "connection refused", "rate limit", "free tier", "upstream error", "content inspection"]
-      # BL-NVIDIA-NIM-DROP-FALLBACK (5/15 22:50): 摘 nvidia-llama — 见 private-main 注释
-      chain: [catfish-public-deepseek-flash, catfish-public-gemini-flash]
-      max_hops: 2
 
   # ---------- 公共 · DEEPSEEK V4 ----------
   # DEEKSEEK OpenAI 兼容端点。没配 DEEPSEEK_API_KEY 时不出现在 catalog。
@@ -306,14 +260,6 @@ models:
     color: "#7c3aed"
     dot_emoji: "🟣"
 
-    # 5/4 BL-F14 加: deepseek 自己也得有 chain.
-    # picker 用 env override 强制选 deepseek 时, 撞错有兜底 (qwen-flash → gemini-flash).
-    fallback:
-      # BL-FALLBACK-500 (5/14 凌晨): 公网链加 500 — 见 qwen-flash 同段注释.
-      # BL-NVIDIA-NIM-DROP-FALLBACK (5/15 22:50): 摘 nvidia-llama — 见 private-main 注释
-      on_errors: [429, 500, 502, 503, 504, "timeout", "connection error", "connection refused", "rate limit", "free tier", "upstream error", "content inspection"]
-      chain: [catfish-public-qwen-flash, catfish-public-gemini-flash]
-      max_hops: 2
 
   # ---------- 公共 · Gemini 3.1 Pro（长上下文） ----------
   # 200 万 token 上下文，适合长文档分析、跨会话回溯、复杂推理
@@ -352,16 +298,6 @@ models:
     color: "#dc2626"
     dot_emoji: "🔴"
 
-    # 撞 429 / 503 / timeout 时自动落回 Qwen3.6-Flash
-    # (Qwen 没配 key 时自动跳过, 直接返回错误给客户端)
-    # BL-FALLBACK-500 (5/14 凌晨): 公网链加 500 — 见 qwen-flash 同段注释.
-    # BL-NVIDIA-NIM-DROP-FALLBACK (5/15 22:50): 摘 nvidia-llama — 见 private-main 注释
-    fallback:
-      on_errors: [429, 500, 502, 503, 504, "timeout", "connection error", "connection refused", "rate limit", "free tier", "upstream error", "content inspection"]
-      # 8/8: 链尾的 catfish-private-main 已从本部署删除, 摘掉。
-      # 不擅自补新的一跳 —— 补哪个是产品决策, 不是修 bug。
-      chain: [catfish-public-qwen-flash]
-      max_hops: 2
 
   # ---------- 公共 · 智谱 GLM 5.1 (NVIDIA NIM 托管, 国产模型) ----------
   # NVIDIA NIM OpenAI 兼容端点 (build.nvidia.com)
@@ -515,15 +451,6 @@ models:
     supports_tool_use: true
     supports_streaming: true
     supports_vision: true
-    # Gemini Flash 是免费层, 配额最容易耗尽, 必须有 fallback
-    # BL-FALLBACK-500 (5/14 凌晨): 公网链加 500 — 见 qwen-flash 同段注释.
-    # BL-NVIDIA-NIM-DROP-FALLBACK (5/15 22:50): 摘 nvidia-llama — 见 private-main 注释
-    fallback:
-      on_errors: [429, 500, 502, 503, 504, "timeout", "connection error", "connection refused", "rate limit", "free tier", "upstream error", "content inspection"]
-      # 8/8: 链尾的 catfish-private-main 已从本部署删除, 摘掉。
-      # 不擅自补新的一跳 —— 补哪个是产品决策, 不是修 bug。
-      chain: [catfish-public-qwen-flash]
-      max_hops: 2
     recommended_for: [fast, cheap, general, bulk]
     cost_tier: paid
     # 展示与计价 (7/30 从前端 modelDisplay.ts 迁过来)。

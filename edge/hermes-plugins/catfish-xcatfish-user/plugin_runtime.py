@@ -561,6 +561,7 @@ def _patch_p10_apply_client_headers_localhost() -> None:
         headers.pop("X-Catfish-User", None)
         headers.pop("X-Catfish-Source", None)
         headers.pop("X-Catfish-Thinking", None)
+        headers.pop("X-Catfish-Session", None)
         # 11/06 P65: 先按会话查 Companion 登记的员工 (v0.23 api 对话不经过 _create_agent), 再走 resolver
         cf_user = _sib("plugin_api_turn").outgoing_user(self)
         if cf_user:
@@ -586,6 +587,10 @@ def _patch_p10_apply_client_headers_localhost() -> None:
                 cf_source = f"hermes:{platform}"
         if cf_source:
             headers["X-Catfish-Source"] = cf_source
+        # 12/31: 会话号 —— 中央失败切换换了模型时记在这个会话名下, 界面据此在回答下面说明 (/api/me/model-switch)
+        sessions = _sib("plugin_api_turn")._session_chain(self)
+        if sessions:
+            headers["X-Catfish-Session"] = ",".join(sessions)
         # 10/31: 邮件分诊 / 钓鱼复审 (P44 白名单里的后台分类器) 不要深度思考。qwen-flash 经
         # hermes 开着思考, 一批 30 封要 60–126 秒, Companion 15 秒就放弃了 —— 1.2.12 重判时
         # 「办 / 回」一条都没写进去。关掉后同样 8 封 3 秒, 判对数一样 (7/8)。网关只在请求

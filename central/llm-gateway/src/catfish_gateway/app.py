@@ -267,6 +267,9 @@ register_misc_routes(app)
 register_media_routes(app)  # 11/17: 出图 / 出视频 (media_routes.py)
 from .anthropic_routes import register_anthropic_routes  # noqa: E402
 register_anthropic_routes(app)  # 11/19: Anthropic 格式 /v1/messages (Claude Code 等直连中央)
+from .chat_switch import SwitchContext, make_permit, parse_sessions  # noqa: E402
+from .fallback_routes import register_fallback_routes  # noqa: E402
+register_fallback_routes(app)  # 12/31: 失败切换总开关 / 测试 / 记录 + 员工端提示
 from .api_keys_routes import register_api_keys_routes  # noqa: E402
 register_api_keys_routes(app)  # 11/19: 员工个人长期钥匙 /api/me/api-keys
 register_component_admin_routes(app)  # 10/3: 管理员在门户上传 / 下架组件包
@@ -646,6 +649,10 @@ async def handle_chat(request: Request, user: User, body: dict):
         else None
     )
 
+    switch = SwitchContext(
+        sessions=parse_sessions(request.headers.get("x-catfish-session", "")),
+        permit=make_permit(body, user, effective_user_email, is_internal_call),
+    )
     if is_stream:
         return StreamingResponse(
             _stream_chat_completion(
@@ -654,7 +661,7 @@ async def handle_chat(request: Request, user: User, body: dict):
                 security_concern=security_concern,
                 is_internal=is_internal_call,  # BL-F17: 透传, 跳 record_usage
                 source_hint=source_hint,  # BL-RBAC-DAY4-HARDENING (5/17)
-                request=request,
+                request=request, switch=switch,
             ),
             media_type="text/event-stream",
         )
@@ -664,6 +671,7 @@ async def handle_chat(request: Request, user: User, body: dict):
         security_concern=security_concern,
         is_internal=is_internal_call,  # BL-F17: 透传, 跳 record_usage
         source_hint=source_hint,  # BL-RBAC-DAY4-HARDENING (5/17)
+        switch=switch,
     )
 
 def run():

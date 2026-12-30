@@ -46,11 +46,38 @@ export interface Upstream {
   timeout?: number;
 }
 
-/** fallback 链. 空 chain = 不 fallback. */
+/** 失败切换的原因。跟网关 fallback_reasons.py 的 LABELS 一一对应 (那边把上游的报错归到这六类)。 */
+export type FallbackReason = "rate_limit" | "balance" | "upstream" | "connection" | "timeout" | "content";
+export const FALLBACK_REASONS: { key: FallbackReason; label: string; hint: string }[] = [
+  { key: "rate_limit", label: "限流", hint: "请求太频繁或超过上游的用量限制（429）" },
+  { key: "balance", label: "余额或额度用完", hint: "欠费、余额不足、免费额度用完" },
+  { key: "upstream", label: "上游故障", hint: "上游返回 500 / 502 / 503" },
+  { key: "connection", label: "连不上", hint: "网络不通、连接被断开" },
+  { key: "timeout", label: "超时", hint: "超过这个模型设的等待时间，或上游返回 504" },
+  { key: "content", label: "内容审核拦截", hint: "上游的内容审核不让回答" },
+];
+/** 新加备用模型时默认勾的 (网关 DEFAULT_REASONS) */
+export const DEFAULT_REASONS: FallbackReason[] = ["rate_limit", "upstream", "connection", "timeout"];
+/** 最多几个备用 (网关 fallback.MAX_BACKUPS) */
+export const MAX_BACKUPS = 2;
+
+/** 失败切换. 空 chain = 不切换. */
 export interface Fallback {
-  on_errors?: (number | string)[];
+  on_errors?: FallbackReason[];
   chain?: string[];
-  max_hops?: number;
+}
+
+export interface BackupTestResult { model: string; ok: boolean; ms?: number; problem?: string }
+
+export interface ModelSwitchRow {
+  ts: number;
+  user: string;
+  from_model: string;
+  /** 空 = 备用也都没成 */
+  to_model: string;
+  reason: string;
+  reason_label: string;
+  steps: { model: string; result: string }[];
 }
 
 /** 上游限速 (preflight 用) */
@@ -148,9 +175,7 @@ export interface ModelListResponse {
   /** false = 没配库, 模型来自 models.yaml, 只读 —— 界面要据此禁用编辑 */
   editable: boolean;
   revision: number | null;
-  /** 失败切换全局开关 (yaml auto_fallback 或 env CATFISH_AUTO_FALLBACK)。
-   *  **默认是关的**。关着的时候界面必须说出来 —— 否则管理员会认真配一条
-   *  fallback 链, 而它根本不执行。 */
+  /** 失败切换总开关, 默认关。关着时各模型配的备用不生效。 */
   auto_fallback: boolean;
   /** 哪些模型的 ${VAR} 没解析成功 (模型名 → 说明).
    *
@@ -170,26 +195,29 @@ export interface ModelListResponse {
   models: ModelConfig[];
 }
 
-/** 一条 fallback 链里某一跳会不会被运行时跳过.
- *
- * 规则抄自 gateway 的 resolve_chain (fallback.py:239) —— 那里对每种情况都是
- * logger.warning + continue, 也就是**静默少一跳**, 员工侧完全无感。所以要在
- * 配的时候就显示出来, 而不是等出问题去翻日志。
- */
-export function chainHopIssue(
-  primary: ModelConfig,
-  candidateName: string,
-  all: ModelConfig[],
-): string | null {
-  if (candidateName === primary.name) return "指向自己，会被跳过";
-  const c = all.find((m) => m.name === candidateName);
-  if (!c) return "这个模型不存在，会被跳过";
-  if (c.mode !== primary.mode)
-    return `用途不同（${primary.mode} vs ${c.mode}），会被跳过`;
-  if (primary.tier === "private" && c.tier === "public")
-    return "内网切公网：大 prompt 时会被跳过（防内网内容出公司）";
+/** 这个备用模型能不能配。规则跟网关 fallback.pair_problem 一样 (那边保存时也会拦)。 */
+export function backupProblem(primary: ModelConfig, name: string, all: ModelConfig[]): string | null {
+  if (name === primary.name) return "不能选自己";
+  const c = all.find((m) => m.name === name);
+  if (!c) return "这个模型不存在";
+  if (c.mode !== primary.mode) return "用途不同";
+  if (primary.tier !== "public" && c.tier === "public") return "内网模型不能切到公网";
   return null;
 }
+
+/** 能配, 但有些请求它接不住、到时会跳过 —— 选的时候就说清楚。 */
+export function backupWarnings(primary: ModelConfig, name: string, all: ModelConfig[]): string[] {
+  const c = all.find((m) => m.name === name);
+  if (!c) return [];
+  const out: string[] = [];
+  if (primary.supports_vision && !c.supports_vision) out.push("不支持图片，带图的对话会跳过它");
+  if (!c.supports_tool_use) out.push("不支持工具，小鲶对话基本都带工具，会跳过它");
+  if (c.context_window && (!primary.context_window || c.context_window < primary.context_window))
+    out.push(`上下文 ${fmtTokens(c.context_window)}，比原模型小，长对话会跳过它`);
+  return out;
+}
+
+const fmtTokens = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}K`);
 
 export interface PutResponse {
   ok: boolean;
@@ -221,6 +249,17 @@ export const modelConfigApi = {
 
   remove: (name: string) =>
     api.delete<DeleteResponse>(`/api/admin/models/${encodeURIComponent(name)}`),
+
+  setFallback: (enabled: boolean) =>
+    api.put<{ ok: boolean; enabled: boolean }>("/api/admin/model-fallback", { enabled }),
+
+  /** 按编辑框里的 (还没保存的) 顺序, 真的问一遍每个备用模型 */
+  testFallback: (m: ModelConfig, chain: string[]) =>
+    api.post<{ ok: boolean; results: BackupTestResult[] }>("/api/admin/model-fallback-test", {
+      name: m.name, tier: m.tier, mode: m.mode, chain,
+    }),
+
+  switches: () => api.get<{ ok: boolean; switches: ModelSwitchRow[] }>("/api/admin/model-switches"),
 
   /** 重排。路径是 model-order 不是 models/_order —— 后者会被 {name} 抢先匹配 */
   reorder: (names: string[]) =>
@@ -316,6 +355,8 @@ export function validateModel(m: ModelConfig): string[] {
         `而它的 api_key_env 里是一个不像变量名的值 —— key 本身不能进配置。`,
     );
   }
+  if (m.fallback?.chain?.length && !m.fallback.on_errors?.length)
+    errs.push("失败切换：加了备用模型，但「什么情况下换」一个都没勾");
   if (m.context_window != null && m.context_window <= 0)
     errs.push("上下文窗口要是正数");
   if (m.max_output_tokens != null && m.max_output_tokens <= 0)

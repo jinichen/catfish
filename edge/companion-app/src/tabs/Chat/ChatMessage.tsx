@@ -15,6 +15,7 @@ import ChatToolSteps from "./ChatToolSteps";
 import ChatLoopLimitNotice from "./ChatLoopLimitNotice";
 import ChatStuckNotice, { isStuckSession } from "./ChatStuckNotice";
 import { isAgentLoopLimit, stepLimitText } from "../../lib/agentLoopLimit";
+import { modelSwitchText } from "../../lib/modelSwitch";
 import { extractFilePaths } from "../../lib/path_detect";
 import { FilePillList } from "../../components/FilePill";
 import { useAgentStore } from "../../store/agent";
@@ -547,6 +548,11 @@ function AssistantBubble({
         )}
         {!isError && msg._stepLimit && (
           <ChatLoopLimitNotice text={stepLimitText(msg._stepLimit)} canContinue={canContinue} />
+        )}
+        {!isError && msg._modelSwitch && (
+          <div role="note" style={{ marginTop: "var(--space-2)", fontSize: 12, color: "var(--catfish-text-muted)" }}>
+            {modelSwitchText(msg._modelSwitch)}
+          </div>
         )}
         {isError && isStuckSession(msg.error) && <ChatStuckNotice />}
         {isError && !isAgentLoopLimit(msg.error) && !isStuckSession(msg.error) && (

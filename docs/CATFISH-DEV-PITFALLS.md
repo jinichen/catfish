@@ -188,7 +188,7 @@ session start → 先读 CATFISH-CORE-IDENTITY.md (定位锚)
 |---|---|
 | **现象** | 5/14 加 `BL-FALLBACK-PROMPT-CAP` 大 prompt 跳公网; 5/16 林舟拍 `BL-FALLBACK-TOGGLE` 默认关 auto_fallback. 两者真叠加生效后 chat 经常"内网挂 + 公网也跳 + 0 fallback" → 撞 LargePromptFallbackBlocked |
 | **真因** | 历史 fallback 设计真 evolve 复杂, 不同 BL 锁定不同行为, 真叠加时谁也不知道真路径 |
-| **真做法** | 改 fallback 前**真过一遍**: `should_fallback` / `resolve_chain` / `auto_fallback` / `max_fallback_prompt_tokens` / `BL-TRANSIENT-NETWORK-RETRY` 这些条件全列, 再改 |
+| **真做法** | 改 fallback 前**真过一遍**: `should_fallback` / `resolve_chain` / `auto_fallback` / `max_fallback_prompt_tokens` / `BL-TRANSIENT-NETWORK-RETRY` 这些条件全列, 再改。**12/31 已重做**: 只剩一个门户总开关 + 六类原因, 见 `fallback.py` 文件头 |
 
 ---
 

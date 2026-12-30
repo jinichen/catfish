@@ -132,11 +132,15 @@ def test_库恢复后自动切回不用重启(cfg, monkeypatch):
     assert [m.name for m in C.get_config().models] == ["from-db"]
 
 
-def test_顶层字段始终来自_yaml(cfg, monkeypatch):
-    """模型进库了, 但 auto_fallback 这类部署形态字段仍只从 yaml 读."""
+def test_失败切换总开关以库为准(cfg, monkeypatch):
+    """12/31: 管理员在门户上开关, yaml 里那行 (这里是 true) 配了库就不算数。"""
     monkeypatch.setattr(C.model_store, "is_enabled", lambda: True)
     monkeypatch.setattr(C.model_store, "revision", lambda: 1)
     monkeypatch.setattr(C.model_store, "read_models", lambda: [_row("from-db")])
+    monkeypatch.setattr(C.model_store, "auto_fallback", lambda: False)
+    assert C.get_config().auto_fallback is False
+    monkeypatch.setattr(C.model_store, "revision", lambda: 2)
+    monkeypatch.setattr(C.model_store, "auto_fallback", lambda: True)
     assert C.get_config().auto_fallback is True
 
 

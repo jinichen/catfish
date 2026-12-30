@@ -254,6 +254,10 @@ def install() -> bool:
         _sibling("weixin_progress").install(_quota)  # 要用同一份条数统计
     except Exception:  # noqa: BLE001
         logger.warning("微信进度提示没装上 (任务照常, 只是做得久时没有提示)", exc_info=True)
+    try:
+        _sibling("weixin_switch").install(lambda: _sibling("media_gen"))
+    except Exception:  # noqa: BLE001
+        logger.warning("微信换模型说明没装上 (回答照常)", exc_info=True)
     return True
 
 

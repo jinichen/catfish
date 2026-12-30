@@ -233,50 +233,6 @@ def test_删除时库出错不会假装删成功(client, monkeypatch):
     assert "db down" in r.json()["detail"]
 
 
-# ── 失败切换 (fallback) 相关 (7/30) ──────────────────────────────────
-
-
-def test_内网模型不许因_500_切公网(client):
-    """保密红线, 不是风格问题。
-
-    内网返 500 触发 fallback → 内网 prompt 落到公网模型 = 内网内容出公司。
-
-    **必须在接口上拦**: tests/test_fallback_500_policy.py 读的是
-    config/models.yaml, 而模型改成可在界面上增删改之后, 库里的模型完全
-    不在那个测试的视野内 —— 通过界面加一个内网模型填 500, 没有任何测试会红。
-    """
-    c, *_ = client
-    r = c.put(
-        "/api/admin/models/priv",
-        json=_model(
-            "priv",
-            tier="private",
-            fallback={"on_errors": [429, 500, 503], "chain": ["other"]},
-        ),
-    )
-    assert r.status_code == 400
-    assert "保密" in r.json()["detail"]
-    assert "500" in r.json()["detail"]
-
-
-def test_公网模型可以含_500(client):
-    """公网之间切换不涉及跨边界, 500 是允许的 (而且体验上应该有)."""
-    c, *_ = client
-    r = c.put(
-        "/api/admin/models/pub",
-        json=_model(
-            "pub",
-            tier="public",
-            fallback={"on_errors": [429, 500, 503], "chain": ["other"]},
-        ),
-    )
-    assert r.status_code == 200
-
-
-def test_内网模型没有_fallback_不受影响(client):
-    c, *_ = client
-    r = c.put("/api/admin/models/priv2", json=_model("priv2", tier="private"))
-    assert r.status_code == 200
 # ── 默认模型接任只能挑对话模型 (7/30 二修) ──────────────────────────────
 #
 # 原来是 `rest[0]` —— 剩下列表的第一个, 不看 mode。按 models.yaml 的顺序

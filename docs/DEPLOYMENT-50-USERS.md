@@ -464,10 +464,6 @@ python -m vllm.entrypoints.openai.api_server \
   supports_vision: false
   recommended_for: [reasoning, complex_reasoning, code, long_context]
   cost_tier: paid       # UI 提示员工"贵 + 慢"，鼓励默认用 Flash
-  fallback:
-    on_errors: [429, 500, 502, 503, 504, "timeout"]
-    chain: [catfish-public-deepseek-flash]   # Pro 挂了自动落 Flash
-    max_hops: 1
 ```
 
 ### 5.6 50 人规模 Pro 私部的现实建议（直言）
@@ -476,7 +472,7 @@ python -m vllm.entrypoints.openai.api_server \
 
 1. **客户只是想"以后能上 Pro"** → 现在只部 Flash，给 Pro 一个 yaml 注释占位，等客户真有 5+ 个推理重度用户再上。
 2. **客户必须 Pro 私部（金融 / 央国企 / 涉密强合规）** → 16× H100 推荐档，¥3.5M-4.5M 一次性 + ¥36k/月运行。
-3. **客户可以接受混合**（重度推理走公网 API + 日常走内网 Flash）→ 内网只部 Flash 8× H100，Pro 走 `api.deepseek.com` 公网；catfish 已有 fallback 链支持。
+3. **客户可以接受混合**（重度推理走公网 API + 日常走内网 Flash）→ 内网只部 Flash 8× H100，Pro 走 `api.deepseek.com` 公网；失败切换在门户「模型」页配 (内网模型不会自动切到公网)。
 4. **客户暂时无 Pro 需求** → 完全跳过本章，省 ¥4M。
 
 ---

@@ -495,37 +495,6 @@ def _raise_upstream_error(
     err_type = type(exc).__name__
     err_msg = str(exc)[:400]
 
-    # BL-FALLBACK-PROMPT-CAP (5/14): 大 prompt + 内网失败 + 公网被 cap 拦截 →
-    # 这是设计行为, 不是上游 bug. 转 503 + 友好消息, 不写 status=error 避免误算.
-    from .fallback import LargePromptFallbackBlocked  # noqa: PLC0415
-    if isinstance(exc, LargePromptFallbackBlocked):
-        log_request_metadata(
-            user=user_sub,
-            model=model_name,
-            latency_ms=latency_ms,
-            status="fallback_capped",  # 区别于 'error' 让 audit 看清是 cap 拦的
-            error=f"LargePromptFallbackBlocked: prompt={exc.prompt_estimate} cap={exc.cap}",
-            source=source,
-        )
-        logger.warning(
-            "BL-FALLBACK-PROMPT-CAP triggered: %s prompt=%d cap=%d primary_err=%s",
-            model_name, exc.prompt_estimate, exc.cap, type(exc.last_exc).__name__,
-        )
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": "large_prompt_fallback_blocked",
-                "error_type": "LargePromptFallbackBlocked",
-                "message": exc.friendly_message(),
-                "friendly": exc.friendly_message(),
-                "model": model_name,
-                "prompt_estimate": exc.prompt_estimate,
-                "cap": exc.cap,
-                "blocked_chain": exc.blocked_chain,
-                "latency_ms": round(latency_ms, 1),
-            },
-        ) from exc
-
     log_request_metadata(
         user=user_sub,
         model=model_name,

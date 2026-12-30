@@ -37,6 +37,8 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
+from fastapi import HTTPException
+
 from .config import Config, ModelConfig
 
 logger = logging.getLogger("catfish.gateway.multimodal_guard")
@@ -83,7 +85,7 @@ def pick_vision_alternative(
 
     顺序:
       1. 同 tier (private/public) 第一个 supports_vision=True 的
-      2. 不同 tier 的 (兜底, 可能私有数据飞外网)
+      2. 公网模型 → 内网的看图模型
       3. 找不到 → None (上层 fallback 到原始请求 + 让上游自己抛错)
 
     跳过 current_model 自己 (虽然它都没 vision, 不会撞, 但保守)
@@ -97,6 +99,9 @@ def pick_vision_alternative(
         if m.mode != "chat":
             continue
         if not m.supports_vision:
+            continue
+        # 12/31: 内网 → 公网不自动换 (内容会出公司), 见 route_to_vision_if_needed 里的提示
+        if current_model.tier != "public" and m.tier == "public":
             continue
         if m.tier == current_model.tier:
             same_tier_candidates.append(m)
@@ -143,6 +148,13 @@ def route_to_vision_if_needed(
         return None, None
 
     alt = pick_vision_alternative(config, current_model)
+    if alt is None and current_model.tier != "public" and any(
+        m.mode == "chat" and m.supports_vision and m.tier == "public" for m in config.models
+    ):
+        raise HTTPException(status_code=400, detail=(
+            f"「{current_model.display_name}」不能看图。公网模型能看, 但内网对话的内容不会自动发到公网 —— "
+            "要看这张图的话, 请自己换一个支持图片的模型再发。"
+        ))
     if alt is None:
         # 找不到替代, 让原始请求过去 (上游会自己 400 — 跟当前行为一样, 不变差)
         logger.warning(

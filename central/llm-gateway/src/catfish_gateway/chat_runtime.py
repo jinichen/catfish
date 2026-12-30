@@ -23,7 +23,7 @@ from .errors import (
     is_quota_or_rate_limit as _is_quota_or_rate_limit,
     localize_reset_hint as _localize_reset_hint,
 )
-from .fallback import is_background_source, with_fallback
+from .chat_switch import SwitchContext, body_for, call_with_switch
 from .llm_params import _extract_nested_usage, _raise_upstream_error
 from .tool_call_retry import ToolCallHold
 
@@ -126,6 +126,7 @@ async def _stream_chat_completion(
     security_concern: str | None = None,
     is_internal: bool = False,  # BL-F17 (5/5): internal 调用跳 record_usage
     source_hint: str = "unknown",  # BL-RBAC-DAY4-HARDENING (5/17): X-Catfish-Source audit
+    switch: SwitchContext = SwitchContext(),  # 12/31 失败切换: 哪个会话 / 能不能用备用模型
     # BL-ABORT-PROPAGATE (7/23 达华 POC): 传 request 进来 · 循环里定期 check
     # request.is_disconnected() · 客户 abort 时主动 aclose upstream iterator ·
     # 省 token / 释 vLLM slot. 老行为 · client abort 后 gateway 仍继续烧到本轮
@@ -182,7 +183,7 @@ async def _stream_chat_completion(
     try:
         # 用 fallback 链找一个能拿到首 chunk 的模型
         async def _start_stream(candidate_model):
-            params = _build_litellm_params(body, candidate_model)
+            params = _build_litellm_params(body_for(body, candidate_model, model), candidate_model)
             try:
                 response = await litellm.acompletion(**params)
             except Exception as _e:
@@ -203,8 +204,6 @@ async def _stream_chat_completion(
                 first = None
             return iterator, first
 
-        # BL-FALLBACK-PROMPT-CAP (5/14): 算 prompt 估算传给 with_fallback, 大 prompt
-        # 失败时跳过公网 candidate (公网更慢更贵, 不该兜底).
         # BL-TOKEN-COUNTER-LITELLM (5/15): 传 model 名让 estimate 用真 tokenizer.
         # BL-TOOLS-IN-ESTIMATE (5/15 22:00): 加 tools schema 估算, 上游也算 tools.
         from .fallback import estimate_prompt_tokens_raw  # noqa: PLC0415
@@ -260,11 +259,11 @@ async def _stream_chat_completion(
 
         _first_chunk_watch = asyncio.create_task(_warn_while_waiting())
         try:
-            # attempts_out=attempts_log: 让 with_fallback 原地填, 这样**抛异常时**
+            # attempts_out=attempts_log: 让 call_with_switch 原地填, 这样**抛异常时**
             # 下面 except 里也拿得到试过谁 (返回值那条路在 raise 时走不到)。
-            (iterator, first_chunk), used_model, attempts_log = await with_fallback(
-                config, model, _start_stream, prompt_estimate=prompt_estimate,
-                attempts_out=attempts_log, patient_network=is_background_source(source_hint),
+            (iterator, first_chunk), used_model, attempts_log = await call_with_switch(
+                config, model, _start_stream, body=body, prompt_tokens=prompt_estimate, user_sub=user_sub,
+                source=source_hint, switch=switch, attempts_out=attempts_log,
             )
         finally:
             _first_chunk_watch.cancel()
@@ -295,7 +294,7 @@ async def _stream_chat_completion(
         # 10/30: tool_calls 扣到流末尾验参数, 半截就重发上游, 见 tool_call_retry.py
         tc_hold = ToolCallHold(_KEEPALIVE_INTERVAL_SECS)
 
-        # 写出首 chunk (上面 with_fallback 拉到的那一个)
+        # 写出首 chunk (上面 call_with_switch 拉到的那一个)
         if first_chunk is not None:
             data = first_chunk.model_dump() if hasattr(first_chunk, "model_dump") else first_chunk
             if isinstance(data, dict):
@@ -604,6 +603,7 @@ async def _invoke_chat_completion(
     security_concern: str | None = None,
     is_internal: bool = False,  # BL-F17 (5/5): internal 调用跳 record_usage
     source_hint: str = "unknown",  # BL-RBAC-DAY4-HARDENING (5/17): X-Catfish-Source audit
+    switch: SwitchContext = SwitchContext(),  # 12/31 失败切换: 哪个会话 / 能不能用备用模型
 ) -> dict[str, Any]:
     """Non-streaming chat completion path, with fallback chain support.
 
@@ -622,9 +622,8 @@ async def _invoke_chat_completion(
 
     async def _invoker_with_fallback(call_body: dict):
         async def _call(candidate_model):
-            params = _build_litellm_params(call_body, candidate_model)
+            params = _build_litellm_params(body_for(call_body, candidate_model, model), candidate_model)
             return await litellm.acompletion(**params)
-        # BL-FALLBACK-PROMPT-CAP (5/14): 大 prompt 失败时跳过公网
         # BL-TOKEN-COUNTER-LITELLM (5/15): 真 tokenizer 估算
         # BL-TOOLS-IN-ESTIMATE (5/15 22:00): tools schema 也算
         from .fallback import estimate_prompt_tokens_raw  # noqa: PLC0415
@@ -639,8 +638,9 @@ async def _invoke_chat_completion(
         # 6/7 BL-GROQ-TPM-PREFLIGHT: 拦超 TPM 请求 (友好 413 替 stack trace)
         from .rate_limit_preflight import preflight_check_rate_limits  # noqa: PLC0415
         preflight_check_rate_limits(model, pe, config=config)
-        resp, used, _attempts = await with_fallback(
-            config, model, _call, prompt_estimate=pe, patient_network=is_background_source(source_hint),
+        resp, used, _attempts = await call_with_switch(
+            config, model, _call, body=call_body, prompt_tokens=pe, user_sub=user_sub,
+            source=source_hint, switch=switch,
         )
         used_model_holder[0] = used  # 续写跨次都记最新 used_model
         return resp

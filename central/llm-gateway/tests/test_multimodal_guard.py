@@ -138,15 +138,15 @@ class TestPickVisionAlternative:
         assert alt is not None
         assert alt.name == "priv-v"
 
-    def test_cross_tier_fallback(self) -> None:
-        """同 tier 没 vision → 跨 tier 兜底"""
-        main = _make_model("main", tier="private", supports_vision=False)
+    def test_内网不自动换到公网的看图模型(self) -> None:
+        """12/31: 换过去等于把内网对话发出公司。公网 → 内网可以。"""
+        priv = _make_model("main", tier="private", supports_vision=False)
         pub_vision = _make_model("pub-v", tier="public", supports_vision=True)
-        cfg = _make_config(main, pub_vision)
+        assert pick_vision_alternative(_make_config(priv, pub_vision), priv) is None
 
-        alt = pick_vision_alternative(cfg, main)
-        assert alt is not None
-        assert alt.name == "pub-v"
+        pub = _make_model("main", tier="public", supports_vision=False)
+        priv_vision = _make_model("priv-v", tier="private", supports_vision=True)
+        assert pick_vision_alternative(_make_config(pub, priv_vision), pub).name == "priv-v"
 
     def test_no_vision_at_all(self) -> None:
         """catalog 里没 vision 模型 → None (上层 fallback 到不 reroute)"""

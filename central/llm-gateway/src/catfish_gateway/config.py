@@ -26,6 +26,7 @@ import yaml
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, field_validator
 
 from . import model_store, provider_store, secrets_box
+from .fallback_reasons import DEFAULT_REASONS, normalize as normalize_reasons
 from .media_config import ALL_MODES, MEDIA_MODES, MediaConfig
 
 logger = logging.getLogger(__name__)
@@ -141,29 +142,17 @@ class UpstreamConfig(BaseModel):
 
 
 class FallbackConfig(BaseModel):
-    """模型 fallback 链配置 —— 上游错误时自动切到下一个模型。
+    """出错时换哪几个备用模型。规则全在 fallback.py 文件头; 总开关是 Config.auto_fallback。"""
 
-    设计:
-        on_errors: 触发 fallback 的错误码/类型集合。429 (配额) / 503 (上游不可用) /
-                   504 / "timeout" 是默认。其它错误 (400 客户端错 / 401 鉴权错) 不
-                   走 fallback —— 切模型不会修。
-        chain:    按顺序尝试的 model name 列表。第一个挂了试第二个, 以此类推。
-        max_hops: 最多跳几次。防 chain 互相循环 (a→b, b→a) 卡死。
-
-    用法:
-        catfish-public-gemini-pro 配 chain=[catfish-public-qwen-flash]
-        Gemini 撞 429 → gateway 透明地用 Qwen 重试同一个 messages, 员工无感。
-
-    展望:
-        未来可加 chain 选择策略 (cheap_first / fast_first / quality_first),
-        现在按 yaml 顺序就够。
-    """
-
-    on_errors: list = Field(
-        default_factory=lambda: [429, 503, 504, "timeout"],
-    )
+    #: 哪几类原因才换 (fallback_reasons.REASONS)。老配置里的状态码 / 关键词自动换算
+    on_errors: list[str] = Field(default_factory=lambda: list(DEFAULT_REASONS))
+    #: 按顺序试的模型 ID
     chain: list[str] = Field(default_factory=list)
-    max_hops: int = 2
+
+    @field_validator("on_errors", mode="before")
+    @classmethod
+    def _reasons(cls, v: Any) -> list[str]:
+        return normalize_reasons(v if isinstance(v, (list, tuple)) else [])
 
 
 class RateLimitsConfig(BaseModel):
@@ -358,31 +347,9 @@ class Config(BaseModel):
     wiki_hub: WikiHubConfig = Field(default_factory=WikiHubConfig)
     tool_loop: ToolLoopConfig = Field(default_factory=ToolLoopConfig)
 
-    # BL-FALLBACK-TOGGLE (2026-05-16 林舟):
-    # 默认 false — 上游挂直接返客户端, **不自动跳别的 model**.
-    # 林舟模式: 私有部署员工选私有 → 用私有; 私有挂 → 报错让员工换 model;
-    # 不要自动切公网 (合规风险 + 行为不可预测).
-    #
-    # 想恢复老 fallback 行为 (例 dev / 测试 / 客户特殊需求): 改 yaml 顶层加
-    #   auto_fallback: true
-    # 或 env CATFISH_AUTO_FALLBACK=1.
-    #
-    # 注: 老 fallback.py / yaml fallback.chain 字段都保留, 不删 — 作 escape hatch.
-    # 只是默认不触发. 真要用 chain 时切 toggle 即可.
+    # 失败切换总开关。5/16 林舟: 默认关, 出错直接告诉员工, 不替他换模型。12/31 起管理员在门户上开,
+    # 存库 (gateway_config_meta.auto_fallback); yaml 里写了只在没配库的本机 dev / 单测上算数。
     auto_fallback: bool = False
-
-    # BL-FALLBACK-PROMPT-CAP (5/14 林舟 token audit 后加): 公网 fallback 拦大 prompt.
-    # 林舟 5/14 audit 发现公网 deepseek fallback 51 次 / 2.9M tokens, avg 57K 比内网
-    # 40K 还重 — 内网慢一点就切公网, 公网更慢更贵. 加阈值: prompt 估算超这个值的请求,
-    # fallback 链跳过所有 tier=public 的 candidate (只在内网链 retry).
-    # 估算用 messages 字符数 / 2 (中英混保守估), 可能高估 50% 但安全侧靠公网钱.
-    # 设 0 = 关功能 (回到老行为, 任意 prompt 都允许 fallback 公网).
-    # 设 30000 = 默认 (林舟 audit 30K 阈值合理, 大多数日常 chat 在内, 长任务 / 大附件
-    # 走超阈值不切公网).
-    #
-    # 注意 BL-FALLBACK-TOGGLE 后, 这个 cap 只在 auto_fallback=true 时才生效
-    # (auto_fallback=false 直接不 fallback, 不需要二次 cap).
-    max_fallback_prompt_tokens: int = 30000
 
     def get_model(self, name: str) -> ModelConfig | None:
         for m in self.models:
@@ -622,8 +589,7 @@ def _config_stamp() -> Any:
 
     ⚠ 必须**同时覆盖两个源**。启用库存储后:
         模型列表  → 库 (gateway_config_meta.revision)
-        顶层字段  → 仍然只从 models.yaml 读 (auto_fallback /
-                    max_fallback_prompt_tokens / 三个 hub 的地址)
+        顶层字段  → 仍然只从 models.yaml 读 (三个 hub 的地址等)
     只盯库的话, 改了 yaml 顶层字段永远不会被重新加载; 只盯文件的话,
     界面上改模型永远不生效。两个都要进代次。
     """
@@ -666,6 +632,7 @@ def _assemble_config() -> Config:
         return cfg
 
     if not rows:
+        cfg.auto_fallback = False
         return cfg  # 库通但还没播种 (首次启动) → 先用 yaml, lifespan 会播种
 
     globals()["_DB_EVER_SERVED"] = True
@@ -738,6 +705,7 @@ def _assemble_config() -> Config:
         models.append(m)
     set_model_config_errors(errs)
     cfg.models = models
+    cfg.auto_fallback = model_store.auto_fallback()
     return cfg
 
 

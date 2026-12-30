@@ -71,6 +71,7 @@ const PATH_PURPOSE: [string, string][] = [
   ["/api/room-link/mailbox", "同事协作 · 邮筒"],
   // 11/07: 登记 / 查同事的加密公钥 (只有公钥), 原来显示成「网页请求」
   ["/api/room-link/keys", "同事协作 · 加密公钥"],
+  ["/api/me/model-switch", "查有没有换模型"], // 12/31
 ];
 
 /** 页面上看到的「做什么」: catfish_source 标签优先, 其次按路径 */
