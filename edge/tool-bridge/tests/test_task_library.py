@@ -175,14 +175,13 @@ def test_native_task_tool_is_registered_and_dispatches(tmp_path, monkeypatch):
 def test_create_task_writes_structured_action(tmp_path, monkeypatch):
     monkeypatch.setenv("CATFISH_TASK_LIBRARY_PATH", str(tmp_path / "tasks.db"))
     result = task_library.tool_create_task({
-        "task_id": "action-42",
         "title": "准备周会材料",
         "due_date_iso": "2026-09-11T17:00:00",
         "source": "conversation",
         "body": "补齐数据页",
     })
     assert result["ok"] is True
-    assert result["task"]["task_id"] == "action-42"
+    assert result["task"]["task_id"].startswith("conversation:generated-")   # 编号由库生成, 不收外面起的
     assert result["task"]["status"] == "pending"
 
 
@@ -440,3 +439,33 @@ def test_import_merges_row_whose_source_was_reset_to_conversation(tmp_path, monk
     active = task_library.list_tasks({"scope": "active"})["tasks"]
     assert [t["title"] for t in active] == ["资质集中采购三期"], active
     assert active[0]["source"] == "reminders"
+
+
+def test_unknown_task_id_is_refused_not_created(tmp_path, monkeypatch):
+    """12/31: 小鲶改待办时把 task_id 后半截写错, 以前会照着错的 ID 新建一条重复的, 还挂上它传的提醒。"""
+    monkeypatch.setenv("CATFISH_TASK_LIBRARY_PATH", str(tmp_path / "tasks.db"))
+    real = task_library.tool_create_task({"title": "资质采购三期跟进", "body": "旧进展"})["task"]
+    wrong = real["task_id"][:-8] + "deadbeef"
+    refused = task_library.tool_create_task({"task_id": wrong, "title": "资质采购三期跟进（12-31 刷新）", "body": "新进展",
+                                             "source": "reminders", "source_id": "x-apple-reminder://wrong"})
+    assert refused["ok"] is False and wrong in refused["error"]
+    assert refused["candidates"] == [{"task_id": real["task_id"], "title": "资质采购三期跟进"}]
+    rows = task_library.list_tasks({"scope": "all", "include_completed": True})["tasks"]
+    assert [(r["task_id"], r["body"]) for r in rows] == [(real["task_id"], "旧进展")], "原来那条不能动, 也不能多一条"
+
+    fixed = task_library.tool_create_task({"task_id": refused["candidates"][0]["task_id"], "title": "资质采购三期跟进", "body": "新进展"})
+    assert fixed["ok"] and fixed["task"]["body"] == "新进展"
+    assert task_library.list_tasks({"scope": "active"})["count"] == 1
+
+    nothing = task_library.tool_create_task({"task_id": "没这条", "title": "完全不相干"})
+    assert nothing["ok"] is False and nothing["candidates"] == [] and "不带 task_id" in nothing["error"]
+
+
+def test_reminder_id_points_to_the_row_it_is_linked_to(tmp_path, monkeypatch):
+    """提醒在库里挂在 conversation:… 那行下, 小鲶却拿 reminders:<提醒 ID> 来改: 告诉它是哪一行。"""
+    monkeypatch.setenv("CATFISH_TASK_LIBRARY_PATH", str(tmp_path / "tasks.db"))
+    task_library.upsert_task({"task_id": "conversation:generated-a", "title": "交季度材料", "source": "reminders",
+                              "source_id": "x-apple-reminder://A"})
+    refused = task_library.tool_create_task({"task_id": "reminders:x-apple-reminder://A", "title": "改了说法", "body": "新"})
+    assert refused["ok"] is False
+    assert refused["candidates"] == [{"task_id": "conversation:generated-a", "title": "交季度材料"}]

@@ -361,6 +361,27 @@ def list_tasks(args: dict[str, Any] | None = None, *, now: datetime | None = Non
     }
 
 
+def _no_such_task(task_id: str, title: str) -> dict[str, Any]:
+    """带了 task_id 但库里没有这条 (12/31)。以前照着这个 ID 新建一条: 小鲶把 ID 后半截写错,
+    原来那条没改到, 又多出一条重复的。改成不写, 把它可能想改的列出来。"""
+    reminder_id = task_id.removeprefix("reminders:")
+    with _connect() as conn:     # 给的是提醒的 ID, 而这条提醒在库里挂在别的 ID 下
+        rows = conn.execute(
+            "SELECT task_id, title FROM tasks WHERE source_id = ? AND status IN ('pending', 'in_progress')",
+            (reminder_id,),
+        ).fetchall()
+    same, candidates = _find_existing_by_title(title)
+    if same:
+        candidates = [{"task_id": same, "title": title}]
+    linked = [{"task_id": r["task_id"], "title": r["title"]} for r in rows]
+    candidates = (linked + [c for c in candidates if c["task_id"] not in {x["task_id"] for x in linked}])[:5]
+    error = f"没有 task_id={task_id} 这条待办, 什么都没改。"
+    if candidates:
+        error += "标题相近的未完成待办：" + "；".join(f"{c['title']} (task_id={c['task_id']})" for c in candidates) + "。"
+    error += "要改已有的: 用 catfish_list_tasks 查到的 task_id 原样重来；要新建: 不带 task_id。"
+    return {"ok": False, "error": error, "candidates": candidates}
+
+
 def tool_create_task(args: dict[str, Any]) -> dict[str, Any]:
     """创建或更新一个用户行动；这是任务库的写入口。"""
     title = str(args.get("title") or "").strip()
@@ -384,8 +405,9 @@ def tool_create_task(args: dict[str, Any]) -> dict[str, Any]:
     if task_id is not None:
         with _connect() as conn:
             prev = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
-        if prev is not None:
-            fields = {k: prev[k] for k in fields}
+        if prev is None:
+            return _no_such_task(task_id, title)
+        fields = {k: prev[k] for k in fields}
     fields.update({k: args[k] for k in fields if k in args})
     try:
         task = upsert_task({"task_id": task_id, "title": title, **fields})

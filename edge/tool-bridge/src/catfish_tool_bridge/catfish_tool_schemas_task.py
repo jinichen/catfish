@@ -247,7 +247,7 @@ TASK_TOOLS: List[Dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "task_id": {"type": "string", "description": "已有任务 ID; 更新/关闭时必传"},
+                "task_id": {"type": "string", "description": "照抄已有任务 ID; 更新/关闭时必传"},
                 "title": {"type": "string", "description": "行动标题"},
                 "due_date_iso": {"type": "string", "description": "截止时间, 本地 ISO 8601"},
                 "body": {"type": "string", "description": "任务详情"},
