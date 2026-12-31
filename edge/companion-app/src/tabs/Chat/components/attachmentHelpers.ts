@@ -156,6 +156,7 @@ export async function fileToAttachment(file: File): Promise<Attachment> {
       base64: small?.base64 ?? base64,
       sizeBytes: file.size,
       keptPath,
+      ...(small?.original ? { original: small.original } : {}),
     };
   }
 

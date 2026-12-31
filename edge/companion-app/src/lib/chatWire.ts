@@ -256,6 +256,13 @@ function droppedImageNote(a: { name: string; keptPath?: string }): string {
     (a.keptPath ? `; 原图在 ${a.keptPath}, 需要再看就用工具读这张图` : "") + "]";
 }
 
+/** 12/31: 图纸 / 大表格缩完小字糊, 模型不会说看不清, 会编。让它用看图工具读原图 (工具会自动切块放大)。 */
+function bigImageNote(a: { name: string; keptPath?: string; original?: { w: number; h: number } }): string {
+  if (!a.original || !a.keptPath) return "";
+  return `\n[图片「${a.name}」原图 ${a.original.w}×${a.original.h}, 这里附的是缩小版, 小字会糊。` +
+    `要读图上的文字、编号、数字, 先用 vision_analyze 读原图 (会自动切块放大), 不要凭缩小版猜: ${a.keptPath}]`;
+}
+
 export function toWire(messages: ChatMessage[]): OpenAIWireMessage[] {
   const inline = pickInlineImages(messages);
   return messages.map((m, idx) => {
@@ -312,6 +319,8 @@ export function toWire(messages: ChatMessage[]): OpenAIWireMessage[] {
         textContent += `\n[这条的 ${shrunk.length} 张图合计太大, 为了一起发出缩到了长边 ${shrunk[0].wireEdge}px;` +
           ` 看不清小字就用工具读原图` + (paths.length ? `: ${paths.join("; ")}` : "") + "]";
       }
+
+      textContent += sentImages.map(bigImageNote).join("");
 
       // 没图片要带: 直接返普通 string content (兼容非 vision 模型)
       if (sentImages.length === 0) {

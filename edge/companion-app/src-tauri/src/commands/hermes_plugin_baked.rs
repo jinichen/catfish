@@ -195,6 +195,9 @@ const BAKED_PLUGIN_CRON_CONSENT: &str =
 // 10/22 P62: 模型重试用尽的聊天提示改中文 (见 plugin_failure_copy_zh.py)
 const BAKED_PLUGIN_FAILURE_COPY_ZH: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_failure_copy_zh.py");
+// 12/31 P70: 看大图自动切块放大 (见 plugin_vision_tiles.py)
+const BAKED_PLUGIN_VISION_TILES: &str =
+    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_vision_tiles.py");
 // 10/13 P53: tool_call 转发已提升的 catfish 工具 (见 plugin_bridge_promoted.py)
 const BAKED_PLUGIN_BRIDGE_PROMOTED: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_bridge_promoted.py");
@@ -277,6 +280,7 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("plugin_locale_zh.py", BAKED_PLUGIN_LOCALE_ZH),
     ("plugin_failure_copy_zh.py", BAKED_PLUGIN_FAILURE_COPY_ZH),
     ("plugin_cron_consent.py", BAKED_PLUGIN_CRON_CONSENT),
+    ("plugin_vision_tiles.py", BAKED_PLUGIN_VISION_TILES),
     ("approval_audit.py", BAKED_APPROVAL_AUDIT),
     ("readonly_code.py", BAKED_READONLY_CODE),
     ("plugin_approval_always.py", BAKED_PLUGIN_APPROVAL_ALWAYS),

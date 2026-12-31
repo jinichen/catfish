@@ -47,6 +47,8 @@ export interface Attachment {
   base64?: string;
   /** image 才有: 一条消息的图合计太大、发送前一起缩到的长边 (像素)。只在发出去的那份上, 原图不动 (lib/imageBudget) */
   wireEdge?: number;
+  /** image 才有: 原图是图纸 / 大表格这种大图时的宽高 —— 发出去的是缩小版, 小字会糊 (lib/imageShrink) */
+  original?: { w: number; h: number };
 
   // 5/5 重构 (preview-only mode): 不再塞全文进 prompt. file attach 只放 preview
   // (~5K 字), 完整数据 LLM 调 execute_code 走 pandas/openpyxl/pypdfium2 读.

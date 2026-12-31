@@ -20,7 +20,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import { IMAGE_SHRINK_ABOVE_BYTES, IMAGE_WIRE_MAX_BYTES, shrinkImage } from "./imageShrink";
+import { IMAGE_WIRE_MAX_BYTES, shrinkImage } from "./imageShrink";
 import type { SessionDetail, SessionMessage } from "../types/session";
 import type { Attachment, ChatMessage, ToolCall } from "../types/chat";
 
@@ -242,15 +242,15 @@ async function rowToAttachment(
       { keptPath: row.keptPath },
     );
     att.base64 = result.base64;
-    if (result.sizeBytes > IMAGE_SHRINK_ABOVE_BYTES) {
-      const blob = await (await fetch(`data:${att.mimeType};base64,${result.base64}`)).blob();
-      const small = await shrinkImage(blob);
-      if (small) {
-        att.base64 = small.base64;
-        att.mimeType = small.mimeType;
-      } else if (result.sizeBytes > IMAGE_WIRE_MAX_BYTES) {
-        delete att.base64; // 缩不了又太大: 只留文件名, 不往对话里塞
-      }
+    // 小截图不解码; 像素多不多由 shrinkImage 看文件头
+    const blob = await (await fetch(`data:${att.mimeType};base64,${result.base64}`)).blob();
+    const small = await shrinkImage(blob);
+    if (small) {
+      att.base64 = small.base64;
+      att.mimeType = small.mimeType;
+      if (small.original) att.original = small.original;
+    } else if (result.sizeBytes > IMAGE_WIRE_MAX_BYTES) {
+      delete att.base64; // 缩不了又太大: 只留文件名, 不往对话里塞
     }
     if (!att.sizeBytes && result.sizeBytes) {
       att.sizeBytes = result.sizeBytes;
