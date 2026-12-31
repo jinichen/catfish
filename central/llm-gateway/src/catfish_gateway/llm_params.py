@@ -408,6 +408,13 @@ def _build_litellm_params(body: dict, model) -> dict:
             model.name, _off or "这家没有验证过的关法 / 管理员已显式配置, 不动",
         )
 
+    # 12/31: litellm 的 deepseek/ 适配器会把图片悄悄丢掉, 带图的改走 openai/。
+    # 放最后: 上面几步按 params / model 认 DeepSeek 的逻辑都要先跑完。详见 deepseek_vision.py。
+    from .deepseek_vision import apply as _apply_deepseek_vision  # noqa: PLC0415
+
+    if _apply_deepseek_vision(params):
+        logger.info("deepseek_vision: %s 这次带图, 改走 openai/ 通道", model.name)
+
     return params
 
 def _extract_nested_usage(usage, key: str) -> int:
