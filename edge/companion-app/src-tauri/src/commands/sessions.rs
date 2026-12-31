@@ -46,15 +46,8 @@ pub struct SessionMeta {
     /// 还没生成时当 fallback 显示, 比 timestamp `(20260515_xxx)` 友好多了.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_user_message: Option<String>,
-    /// BL-LONG-RUNNING-V1-PHASE-E (6/1): "可能在 hermes 后台仍 streaming" 的 heuristic.
-    ///
-    /// Companion 重开后 streamRegistry 内存丢, 但 hermes 是独立 launchctl 服务,
-    /// 长任务还在跑. 没法直接查 hermes 内存, 用 state.db 推断:
-    ///   - ended_at IS NULL AND end_reason IS NULL  (hermes 没正式 end)
-    ///   - 最近 message < 5 分钟前 (太老的大概率 hermes crash 没清 ended_at)
-    ///
-    /// sidebar 给这种 session 一个 ⏳ 标识, 提示用户切回看看.
-    /// 跟内存里 streamRegistry 标识区分 (那个是 100% 在跑, 这个是"可能").
+    /// 小鲶后台正在跑这个会话 (看 hermes 记的「这一轮」, 见 [`running_expr`])。
+    /// 微信来的、Companion 重开前发起的, 内存里的 streamRegistry 不知道, 靠它显示沙漏。
     pub is_possibly_streaming: bool,
     /// 12/13: 最后一条消息的时间 (ISO-8601 UTC), 没消息就是开始时间。列表按它排、按它分「今天/本周」。
     pub last_active_at: String,
@@ -259,17 +252,7 @@ fn list_on(conn: &Connection) -> Result<Vec<SessionMeta>, String> {
                  WHERE m.session_id = s.id AND m.role = 'user'
                    AND m.content IS NOT NULL AND m.content != ''
                  ORDER BY m.timestamp ASC, m.rowid ASC LIMIT 1) AS first_user_message,
-                -- BL-LONG-RUNNING-V1-PHASE-E (6/1): heuristic is_possibly_streaming.
-                -- hermes 没 end + 最近 5 分钟有消息 → 可能仍在跑.
-                -- messages.timestamp 是 unix sec (float), 跟 sessions.started_at 同存储.
-                -- 用 strftime('%s','now') 拿当前 unix sec, CAST 防 SQLite TEXT/REAL 比较 quirk.
-                CASE
-                    WHEN s.ended_at IS NULL AND s.end_reason IS NULL
-                         AND (SELECT MAX(m.timestamp) FROM messages m
-                              WHERE m.session_id = s.id)
-                             > CAST(strftime('%s', 'now') AS REAL) - 300.0
-                    THEN 1 ELSE 0
-                END AS is_possibly_streaming,
+                {running} AS is_possibly_streaming,
                 -- 12/13: 列表按最后一条消息的时间排 (微信是同一个会话一直续着用, 按开始时间排,
                 -- 今天发的微信会沉在几天前那堆里看不到)。没消息的按开始时间。
                 COALESCE((SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = s.id),
@@ -281,6 +264,7 @@ fn list_on(conn: &Connection) -> Result<Vec<SessionMeta>, String> {
             LIMIT ?1
         "#,
         filter = super::companion_sessions::LIST_FILTER,
+        running = running_expr(conn),
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| format!("SQL 准备失败: {e}"))?;
 
@@ -302,9 +286,32 @@ fn detail_blocking(id: String) -> Result<SessionDetail, String> {
     Ok(SessionDetail { meta, messages })
 }
 
+/// 「小鲶还在干活」的 SQL (表别名 `s`), 列表里的沙漏看它。
+///
+/// 12/31: 原来按「没结束 + 最近 5 分钟有消息」猜, 微信会话一直不结束, 答完了沙漏还挂 5 分钟。
+/// 现在看 hermes 自己记的: `turn_started_at` 这一轮开始时写、答完清空; 干活时 `last_activity_at`
+/// 至少每分钟更新一次, 超过 3 分钟没动 = 进程中途被杀、没来得及清, 不算在跑。
+/// 老库还没有这两列时 (hermes 升级后第一次启动前) 一律当没在跑, 不能让整个列表查不出来。
+fn running_expr(conn: &Connection) -> &'static str {
+    let columns: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('sessions')
+             WHERE name IN ('turn_started_at', 'last_activity_at')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if columns < 2 {
+        return "0";
+    }
+    "(s.ended_at IS NULL AND s.turn_started_at IS NOT NULL
+      AND MAX(COALESCE(s.last_activity_at, 0), s.turn_started_at)
+          > CAST(strftime('%s', 'now') AS REAL) - 180.0)"
+}
+
 fn meta_by_id(conn: &Connection, id: &str) -> Result<SessionMeta, String> {
     // BL-SESSION-MGMT A (5/15): SELECT 跟 list_blocking 对齐, 多 col 9 first_user_message
-    conn.query_row(
+    let sql = format!(
         r#"
         SELECT
             s.id, s.title, s.model,
@@ -320,23 +327,15 @@ fn meta_by_id(conn: &Connection, id: &str) -> Result<SessionMeta, String> {
              WHERE m.session_id = s.id AND m.role = 'user'
                AND m.content IS NOT NULL AND m.content != ''
              ORDER BY m.timestamp ASC, m.rowid ASC LIMIT 1) AS first_user_message,
-            -- BL-LONG-RUNNING-V1-PHASE-E (6/1): 同 list_blocking heuristic
-            CASE
-                WHEN s.ended_at IS NULL AND s.end_reason IS NULL
-                     AND (SELECT MAX(m.timestamp) FROM messages m
-                          WHERE m.session_id = s.id)
-                         > CAST(strftime('%s', 'now') AS REAL) - 300.0
-                THEN 1 ELSE 0
-            END AS is_possibly_streaming,
+            {running} AS is_possibly_streaming,
             COALESCE((SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = s.id),
                      s.started_at) AS last_active_at
         FROM sessions s
         WHERE s.id = ?1
     "#,
-        params![id],
-        row_to_meta,
-    )
-    .map_err(|e| match e {
+        running = running_expr(conn),
+    );
+    conn.query_row(&sql, params![id], row_to_meta).map_err(|e| match e {
         rusqlite::Error::QueryReturnedNoRows => format!("找不到会话 {id}"),
         other => format!("查询失败: {other}"),
     })

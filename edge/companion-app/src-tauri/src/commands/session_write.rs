@@ -359,6 +359,9 @@ pub struct SessionFinalizeInput {
 }
 
 /// 标记 session 结束 —— 写 ended_at + 累积 token 统计。
+///
+/// 只结束 Companion 自己的会话。12/31: 员工在 Companion 里开着微信会话点「+」, 微信那条也被写了
+/// ended_at, 网关下一条微信就另开新会话, 前面聊的全丢。微信 / 定时任务的会话归网关管, 这里不碰。
 #[tauri::command(rename_all = "camelCase")]
 pub async fn session_finalize(
     input: SessionFinalizeInput,
@@ -373,7 +376,7 @@ pub async fn session_finalize(
                 end_reason = ?2,
                 input_tokens = COALESCE(input_tokens, 0) + COALESCE(?3, 0),
                 output_tokens = COALESCE(output_tokens, 0) + COALESCE(?4, 0)
-            WHERE id = ?5
+            WHERE id = ?5 AND source = ?6
         "#,
             params![
                 ended_at,
@@ -381,6 +384,7 @@ pub async fn session_finalize(
                 input.input_tokens,
                 input.output_tokens,
                 input.session_id,
+                super::companion_sessions::SOURCE,
             ],
         )
         .map_err(|e| format!("finalize session 失败: {e}"))?;
@@ -878,6 +882,33 @@ mod tests {
         assert_eq!(reason, "user_close");
         assert_eq!(in_tok, 100);
         assert_eq!(out_tok, 200);
+    }
+
+    /// 12/31: 开着微信会话点「+」, 微信那条不能被结束 (网关会因此另开新会话); 定时任务的也不碰。
+    #[tokio::test]
+    async fn session_finalize_leaves_weixin_and_cron_open() {
+        let (_tmp, _g) = setup_test_env();
+        for source in ["weixin", "cron"] {
+            let s = session_create(SessionCreateInput { model: "m".into(), title: None, system_prompt: None })
+                .await
+                .unwrap();
+            let conn = Connection::open(state_db_path().unwrap()).unwrap();
+            conn.execute("UPDATE sessions SET source = ?1 WHERE id = ?2", params![source, s.id]).unwrap();
+            session_finalize(SessionFinalizeInput {
+                session_id: s.id.clone(),
+                end_reason: Some("companion_new_chat".into()),
+                input_tokens: None,
+                output_tokens: None,
+            })
+            .await
+            .unwrap();
+            let (ended, reason): (Option<f64>, Option<String>) = conn
+                .query_row("SELECT ended_at, end_reason FROM sessions WHERE id = ?1", params![s.id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!((ended, reason), (None, None), "{source}");
+        }
     }
 
     #[tokio::test]

@@ -65,6 +65,48 @@ mod list_order_tests {
             .unwrap();
         assert_eq!(cleared, None, "清掉删除标记, 员工可以再删一次");
     }
+
+    /// 12/31: 沙漏只在 hermes 说「这一轮在跑」时显示 —— 刚答完的、被杀掉没清的、已结束的都不显。
+    #[test]
+    fn running_follows_hermes_turn_clock() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, title TEXT, model TEXT,
+                 started_at REAL, ended_at REAL, end_reason TEXT, message_count INTEGER,
+                 input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+                 cache_write_tokens INTEGER, reasoning_tokens INTEGER, deleted_at INTEGER,
+                 turn_started_at REAL, last_activity_at REAL);
+             CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT,
+                 content TEXT, timestamp REAL);",
+        )
+        .unwrap();
+        let now = chrono::Utc::now().timestamp() as f64;
+        for (id, ended, turn, active) in [
+            ("just_answered", None, None, Some(now - 10.0)),
+            ("long_running", None, Some(now - 1200.0), Some(now - 50.0)),
+            ("just_started", None, Some(now - 1.0), None),
+            ("killed", None, Some(now - 1200.0), Some(now - 900.0)),
+            ("ended", Some(now), Some(now - 5.0), Some(now - 5.0)),
+        ] {
+            conn.execute(
+                "INSERT INTO sessions (id, source, model, started_at, message_count, ended_at, turn_started_at, last_activity_at)
+                 VALUES (?1, 'weixin', 'm', 1000.0, 1, ?2, ?3, ?4)",
+                params![id, ended, turn, active],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO messages (session_id, role, content, timestamp) VALUES (?1, 'user', '问', ?2)",
+                params![id, now - 10.0],
+            )
+            .unwrap();
+        }
+        let mut running: Vec<String> =
+            list_on(&conn).unwrap().into_iter().filter(|m| m.is_possibly_streaming).map(|m| m.id).collect();
+        running.sort();
+        assert_eq!(running, ["just_started", "long_running"]);
+        assert!(meta_by_id(&conn, "long_running").unwrap().is_possibly_streaming);
+        assert!(!meta_by_id(&conn, "just_answered").unwrap().is_possibly_streaming);
+    }
 }
 
 mod hermes_content_tests {

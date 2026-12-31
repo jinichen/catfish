@@ -22,10 +22,8 @@ export interface SessionMeta {
   source?: string;
   /** BL-SESSION-MGMT A (5/15): 首条 user message 前 80 字, title 没生成时 sidebar 用作 fallback. */
   firstUserMessage?: string;
-  /** BL-LONG-RUNNING-V1-PHASE-E (6/1): "可能在 hermes 后台仍跑" 的 heuristic.
-   *  Rust 端从 state.db 算: ended_at IS NULL + end_reason IS NULL + 最近 5 分钟有消息.
-   *  Companion 关 / 重启后 streamRegistry 内存丢, 这字段帮员工识别"昨天那个长任务跑完没".
-   *  跟 streamRegistry 实时标识区分: streamRegistry 100% 在跑, 这个是"可能". */
+  /** 小鲶后台正在跑这个会话 (Rust 端看 hermes 记的「这一轮」, 答完就是 false)。
+   *  微信来的、Companion 重开前发起的靠它显示沙漏; 这个窗口自己发起的看 streamRegistry。 */
   isPossiblyStreaming: boolean;
   /** 12/13: 最后一条消息的时间 (ISO-8601 UTC), 没消息就是开始时间。Rust 端按它排序, sidebar 按它分「今天/本周」、显示「几天前」。 */
   lastActiveAt?: string;

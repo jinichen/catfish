@@ -328,7 +328,7 @@ export function useChat(_initialModel: string) {
     // rafId/pendingDelta/currentStreamId 已经局部化进 runOneRound, 这里没 ref 可清.
     abortRef.current = null;
 
-    // 关闭当前持久化的 session (写 ended_at)
+    // 关闭当前持久化的 session (写 ended_at)。微信 / 定时任务的会话后端不会结束, 只结束自己的
     const oldSessionId = useChatStore.getState().persistedSessionId;
     if (oldSessionId) {
       void sessionFinalize({

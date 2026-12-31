@@ -543,14 +543,13 @@ function SessionRow({
             aria-label="会话正在运行"
           />
         )}
-        {/* BL-LONG-RUNNING-V1-PHASE-E (6/1): 推断"可能仍在 hermes 后台跑"的标识.
-            只在 isInflight=false (内存里没看到) 但 db 推断"未 end + 最近活动" 时显.
-            灰色 ⌛, 不 pulse — 跟 isInflight ⏳ cyan pulse 区分. 提示员工切回看看. */}
+        {/* 不是这个窗口发起、但小鲶后台正在跑的 (比如微信来的), 显灰色沙漏;
+            后端看 hermes 记的「这一轮开始了没结束」, 答完就消失。 */}
         {!isInflight && session.isPossiblyStreaming && (
           <HourglassSimpleMedium
             className="chat-session-row__possible-stream"
             size={13}
-            aria-label="会话可能仍在运行"
+            aria-label="小鲶还在处理"
           />
         )}
         <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>
