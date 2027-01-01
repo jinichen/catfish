@@ -622,7 +622,7 @@ jobs:
           python -m pip install --upgrade pip
           # plugin tests mock 大部分 hermes module, 只装公共依赖
           # C6 (6/6): + aiohttp (catfish-xcatfish-user 真用 aiohttp middleware)
-          pip install pytest pytest-asyncio pyyaml httpx 'pydantic>=2' python-dotenv aiohttp pillow  # pillow: P70 看大图切块
+          pip install pytest pytest-asyncio pyyaml httpx 'pydantic>=2' python-dotenv aiohttp pillow  # pillow: P71 看大图切块
 
       - name: Run tests
         working-directory: edge/hermes-plugins/${{ matrix.module }}

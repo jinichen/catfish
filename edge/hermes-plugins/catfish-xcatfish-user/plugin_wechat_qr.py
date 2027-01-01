@@ -160,12 +160,15 @@ async def _handle_wechat_qr_poll(self, request):
     """GET /api/platforms/wechat/qr_login/poll?qrcode=<hex>
 
     Response:
-      {status: "wait" | "scaned" | "confirmed" | "expired",
-       account_id?, user_id?, _warning?}
+      {status: "wait" | "scaned" | "need_code" | "already_bound" | "confirmed" | "expired",
+       account_id?, user_id?, code_rejected?, _warning?}
       404 (session not found — hermes 重启; UI 会自己重跑 start)
 
-    scaned_but_redirect 内部升 base_url 后返给前端 "scaned" (前端语义只有
-    wait/scaned/confirmed/expired 4 档).
+    scaned_but_redirect 内部升 base_url 后返给前端 "scaned".
+
+    1/2: 腾讯现在可能在扫码后让手机显示一个数字, 要在电脑上输进来才给绑 (need_verifycode)。
+    前端把数字放在 &verify_code= 里再 poll 一次; 之后的 poll 都带着它, 直到腾讯认了 (scaned)。
+    以前不认识这个状态, 弹窗一直停在「扫一扫」, 绑不上。
     """
     auth_err = self._check_auth(request)
     if auth_err:
@@ -175,6 +178,9 @@ async def _handle_wechat_qr_poll(self, request):
         return web.json_response(
             {"error": "缺 qrcode query 参数"}, status=400,
         )
+    verify_code = "".join(request.query.get("verify_code", "").split())
+    if verify_code and not (verify_code.isascii() and verify_code.isdigit() and len(verify_code) <= 12):
+        return web.json_response({"error": "验证数字只能是数字"}, status=400)
     sess_state = _wechat_qr_sessions.get(qrcode_value)
     if sess_state is None:
         return web.json_response(
@@ -195,6 +201,9 @@ async def _handle_wechat_qr_poll(self, request):
         )
 
     base_url = sess_state.get("base_url") or ""
+    if verify_code:
+        sess_state["verify_code"] = verify_code
+    verify_code = sess_state.get("verify_code") or ""
     try:
         async with aiohttp.ClientSession(
             trust_env=True, connector=_make_ssl_connector(),
@@ -202,7 +211,8 @@ async def _handle_wechat_qr_poll(self, request):
             status_resp = await _api_get(
                 http_sess,
                 base_url=base_url,
-                endpoint=f"{EP_GET_QR_STATUS}?qrcode={qrcode_value}",
+                endpoint=f"{EP_GET_QR_STATUS}?qrcode={qrcode_value}"
+                         + (f"&verify_code={verify_code}" if verify_code else ""),
                 timeout_ms=QR_TIMEOUT_MS,
             )
     except Exception as e:  # noqa: BLE001
@@ -224,8 +234,20 @@ async def _handle_wechat_qr_poll(self, request):
     if status == "wait":
         return web.json_response({"status": "wait"})
 
+    # 也会是 confirmed_but_need_verifycode: 数字没认之前, 返回里有凭证也不算绑上
+    if "need_verifycode" in status:
+        # 只有这次带着的数字才算被拒: 输数字之前发出去的那次 poll 可能现在才回来
+        if verify_code and sess_state.get("verify_code") == verify_code:
+            sess_state.pop("verify_code", None)
+        return web.json_response({"status": "need_code", "code_rejected": bool(verify_code)})
+
     if status == "scaned":
+        sess_state.pop("verify_code", None)  # 认了
         return web.json_response({"status": "scaned"})
+
+    if status == "binded_redirect":
+        _wechat_qr_sessions.pop(qrcode_value, None)
+        return web.json_response({"status": "already_bound"})
 
     if status == "scaned_but_redirect":
         redirect_host = str(status_resp.get("redirect_host") or "")
@@ -234,7 +256,7 @@ async def _handle_wechat_qr_poll(self, request):
         # 前端语义把它归到 scaned (等下次 poll 用新 base_url 拿最终 confirmed).
         return web.json_response({"status": "scaned"})
 
-    if status == "expired":
+    if status in ("expired", "verify_code_blocked"):  # 后者: 数字错太多次, 只能换一张码
         _wechat_qr_sessions.pop(qrcode_value, None)
         return web.json_response({"status": "expired"})
 

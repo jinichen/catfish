@@ -16,7 +16,8 @@
  *   "把这串编码进二维码图给微信扫的内容".
  *
  * - GET /api/platforms/wechat/qr_login/poll?qrcode=<token>
- *   返 { status: "wait" | "scaned" | "confirmed" | "expired",
+ *   返 { status: "wait" | "scaned" | "need_code" | "already_bound" | "confirmed" | "expired",
+ *        code_rejected?,  // need_code: 手机上显示了一个数字, 要输进来 (加 &verify_code=); 上次输的不对时为 true
  *        account_id?, user_id? } — confirmed 时 P30 已 save_weixin_account
  *        (~/.hermes/weixin/accounts/{account_id}.json chmod 600).
  *
@@ -42,12 +43,13 @@ export interface QrStartResponse {
   scan_data: string;
 }
 
-export type QrPollStatus = "wait" | "scaned" | "confirmed" | "expired";
+export type QrPollStatus = "wait" | "scaned" | "need_code" | "already_bound" | "confirmed" | "expired";
 
 export interface QrPollResponse {
   status: QrPollStatus;
   account_id?: string;
   user_id?: string;
+  code_rejected?: boolean;
   _warning?: string;
 }
 
@@ -92,9 +94,10 @@ export async function wechatQrStart(): Promise<QrStartResponse> {
   return (await resp.json()) as QrStartResponse;
 }
 
-export async function wechatQrPoll(qrcode: string): Promise<QrPollResponse> {
+export async function wechatQrPoll(qrcode: string, verifyCode?: string): Promise<QrPollResponse> {
   const [base, auth] = await Promise.all([hermesForcedBase(), hermesForcedAuthHeader()]);
-  const url = `${base}/api/platforms/wechat/qr_login/poll?qrcode=${encodeURIComponent(qrcode)}`;
+  const url = `${base}/api/platforms/wechat/qr_login/poll?qrcode=${encodeURIComponent(qrcode)}`
+    + (verifyCode ? `&verify_code=${encodeURIComponent(verifyCode)}` : "");
   const resp = await fetchViaProxy(url, { headers: { Authorization: auth } });
   if (!resp.ok) {
     const body = await resp.text().catch(() => "");

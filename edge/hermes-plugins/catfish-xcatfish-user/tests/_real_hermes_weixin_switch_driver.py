@@ -44,10 +44,13 @@ def main() -> None:
     import media_gen
     import weixin_switch as ws
 
-    src = inspect.getsource(rt)
+    import gateway.run_turn_persistence as rtp
+    src = inspect.getsource(rt) + inspect.getsource(rtp)  # 取页脚那段 v1.1.3 挪进 run_turn_persistence
     report("一轮里还是按 self 的方法名跑 agent、取页脚", "await self._run_agent(" in src
-           and "self._hmwa_runtime_footer_line(agent_result, source, _turn_seconds)" in src)
-    report("页脚还是拼在回答末尾发出去", "FooteredReply(response, _footer_line)" in src)
+           and ("self._hmwa_runtime_footer_line(agent_result, source, turn_seconds)" in src
+                or "self._hmwa_runtime_footer_line(agent_result, source, _turn_seconds)" in src))
+    report("页脚还是拼在回答末尾发出去", "FooteredReply(response, footer)" in src
+           or "FooteredReply(response, _footer_line)" in src)
 
     async def inner(self, message, context_prompt, history, source, session_id, **kw):
         return {"final_response": "答", "session_id": session_id}

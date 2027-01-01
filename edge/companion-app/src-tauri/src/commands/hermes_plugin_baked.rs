@@ -88,6 +88,9 @@ const BAKED_WEIXIN_QUOTA: &str =
 /// 12/28: 微信里做得久的事, 中途说一声还在做
 const BAKED_WEIXIN_PROGRESS: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_progress.py");
+/// 1/2 P72: 没发到微信的回答, 员工下次说话时按剩余条数补
+const BAKED_WEIXIN_HELD: &str =
+    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_held.py");
 const BAKED_WEIXIN_SWITCH: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_switch.py");
 // 10/24 数据外发记录: hermes 出口挂钩, 带内容 / 发第三方的请求记进 outbound_log.db
@@ -195,7 +198,7 @@ const BAKED_PLUGIN_CRON_CONSENT: &str =
 // 10/22 P62: 模型重试用尽的聊天提示改中文 (见 plugin_failure_copy_zh.py)
 const BAKED_PLUGIN_FAILURE_COPY_ZH: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_failure_copy_zh.py");
-// 12/31 P70: 看大图自动切块放大 (见 plugin_vision_tiles.py)
+// 12/31 P71: 看大图自动切块放大 (见 plugin_vision_tiles.py)
 const BAKED_PLUGIN_VISION_TILES: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/plugin_vision_tiles.py");
 // 10/13 P53: tool_call 转发已提升的 catfish 工具 (见 plugin_bridge_promoted.py)
@@ -244,6 +247,7 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("weixin_quota.py", BAKED_WEIXIN_QUOTA),
     ("weixin_progress.py", BAKED_WEIXIN_PROGRESS),
     ("weixin_switch.py", BAKED_WEIXIN_SWITCH),
+    ("weixin_held.py", BAKED_WEIXIN_HELD),
     ("egress_log.py", BAKED_EGRESS_LOG),
     ("central_tls.py", BAKED_CENTRAL_TLS),
     ("hermes_token_renewal.py", BAKED_HERMES_TOKEN_RENEWAL),

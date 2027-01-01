@@ -26,7 +26,13 @@ def _dangerous_descriptions():
     tree = ast.Module(body=[], type_ignores=[])
     for p in candidates:
         if p.exists():
-            tree.body += ast.parse(p.read_text(encoding="utf-8")).body
+            body = ast.parse(p.read_text(encoding="utf-8")).body
+            # v1.1.3 起有的原因从旁边的模块导进来 (FIND_EXEC_RM_DESCRIPTION), 那个文件也一起看
+            for node in [n for n in body if isinstance(n, ast.ImportFrom) and n.module and n.level == 0]:
+                src = HERMES.joinpath(*node.module.split(".")).with_suffix(".py")
+                if any(a.name.endswith("_DESCRIPTION") for a in node.names) and src.exists():
+                    tree.body += ast.parse(src.read_text(encoding="utf-8")).body
+            tree.body += body
     # v1.0.5 起有的原因写成模块级常量 (_SSH_REMOTE_POWER_DESCRIPTION = "..."), 按名字查回字符串
     consts = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
               and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)

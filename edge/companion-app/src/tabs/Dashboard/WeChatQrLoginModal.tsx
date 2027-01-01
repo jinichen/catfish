@@ -8,6 +8,8 @@
  *      + 1.8s 后自动 onClose (P3.5.198.c 7/8 林舟: v3 老逻辑要员工手动点"完成",
  *      员工反馈"扫码成功后还留着窗口不合理" — 自动关掉减少交互步骤)
  *   5. 状态 = "expired" → 显示过期 + 一键重试按钮
+ *   6. 状态 = "need_code" → 手机上显示了一个数字, 这里给个输入框 (1/2: 腾讯加的一步)
+ *   7. 状态 = "already_bound" → 这个微信号已经连着, 不用再绑
  *
  * # 故意不做
  *   - 不弹原生 dialog: Tauri WebView 行为不稳, 走 in-app overlay
@@ -18,7 +20,7 @@
 import * as React from "react";
 import QRCode from "qrcode";
 
-import { wechatQrStart, wechatQrPoll, type QrPollStatus } from "../../lib/wechat_qr";
+import { wechatQrStart, wechatQrPoll, type QrPollResponse, type QrPollStatus } from "../../lib/wechat_qr";
 import { config } from "../../lib/env";
 import { fetchViaProxy } from "../../lib/http_proxy";
 import { CheckCircle, X } from "@phosphor-icons/react";
@@ -63,6 +65,7 @@ type Phase =
       user_id: string;
       restart: RestartPhase;
     }
+  | { kind: "already_bound" }
   | { kind: "expired" }
   | { kind: "error"; message: string };
 
@@ -80,9 +83,14 @@ export default function WeChatQrLoginModal({ onClose, onConfirmed }: Props) {
   const [phase, setPhase] = React.useState<Phase>({ kind: "loading" });
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
   const aliveRef = React.useRef(true);
+  const [code, setCode] = React.useState("");
+  const [codeNote, setCodeNote] = React.useState("");
+  const [codeBusy, setCodeBusy] = React.useState(false);
 
   const startSession = React.useCallback(async () => {
     setPhase({ kind: "loading" });
+    setCode("");
+    setCodeNote("");
     try {
       const s = await wechatQrStart();
       if (!aliveRef.current) return;
@@ -108,7 +116,7 @@ export default function WeChatQrLoginModal({ onClose, onConfirmed }: Props) {
 
   // 渲染二维码到 canvas
   React.useEffect(() => {
-    if (phase.kind !== "ready") return;
+    if (phase.kind !== "ready" || phase.status === "need_code") return;
     const cv = canvasRef.current;
     if (!cv) return;
     QRCode.toCanvas(cv, phase.scan_data, {
@@ -120,39 +128,66 @@ export default function WeChatQrLoginModal({ onClose, onConfirmed }: Props) {
     });
   }, [phase]);
 
+  const applyPoll = React.useCallback(
+    (ready: Extract<Phase, { kind: "ready" }>, r: QrPollResponse) => {
+      if (r.status === "confirmed") {
+        const info = { account_id: r.account_id ?? "", user_id: r.user_id ?? "" };
+        setPhase({ kind: "confirmed", ...info, restart: { kind: "idle" } });
+        onConfirmed(info);
+      } else if (r.status === "expired" || r.status === "already_bound") {
+        setPhase({ kind: r.status });
+      } else {
+        setPhase({ ...ready, status: r.status });
+      }
+    },
+    [onConfirmed],
+  );
+
   // 轮询 status
   React.useEffect(() => {
     if (phase.kind !== "ready") return;
-    if (phase.status === "confirmed" || phase.status === "expired") return;
+    // need_code: 等员工输数字, 不轮询
+    if (phase.status === "confirmed" || phase.status === "expired" || phase.status === "need_code") return;
 
+    let stale = false; // 状态已经变了才回来的旧响应不算数, 不然会把输入框冲掉
     const handle = window.setInterval(async () => {
       if (!aliveRef.current) return;
       try {
         const r = await wechatQrPoll(phase.qrcode);
-        if (!aliveRef.current) return;
-        if (r.status === "confirmed") {
-          setPhase({
-            kind: "confirmed",
-            account_id: r.account_id ?? "",
-            user_id: r.user_id ?? "",
-            restart: { kind: "idle" },
-          });
-          onConfirmed({
-            account_id: r.account_id ?? "",
-            user_id: r.user_id ?? "",
-          });
-        } else if (r.status === "expired") {
-          setPhase({ kind: "expired" });
-        } else {
-          setPhase({ ...phase, status: r.status });
-        }
+        if (!aliveRef.current || stale) return;
+        applyPoll(phase, r);
       } catch {
         // 不动 phase, 等下次 poll 自然恢复; 真挂会变 expired
       }
     }, POLL_INTERVAL_MS);
 
-    return () => window.clearInterval(handle);
-  }, [phase, onConfirmed]);
+    return () => {
+      stale = true;
+      window.clearInterval(handle);
+    };
+  }, [phase, applyPoll]);
+
+  const submitCode = async () => {
+    if (phase.kind !== "ready" || !code || codeBusy) return;
+    setCodeBusy(true);
+    setCodeNote("");
+    try {
+      const r = await wechatQrPoll(phase.qrcode, code);
+      if (!aliveRef.current) return;
+      if (r.status === "need_code") {
+        setCode("");
+        setCodeNote("数字不对，请看手机上现在显示的数字再输一次");
+      } else if (r._warning) {
+        setCodeNote("没连上微信，请再点一次确定");
+      } else {
+        applyPoll(phase, r);
+      }
+    } catch {
+      if (aliveRef.current) setCodeNote("没连上微信，请再点一次确定");
+    } finally {
+      if (aliveRef.current) setCodeBusy(false);
+    }
+  };
 
   // P3.5.201 (P38 7/8 林舟军规审判 — 撤 P32-P37 中间层):
   //
@@ -366,7 +401,53 @@ export default function WeChatQrLoginModal({ onClose, onConfirmed }: Props) {
           </div>
         )}
 
-        {phase.kind === "ready" && (
+        {phase.kind === "ready" && phase.status === "need_code" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitCode();
+            }}
+          >
+            <label htmlFor="wechat-qr-code" style={{ display: "block", fontSize: 13, marginBottom: 10 }}>
+              请输入手机微信上显示的数字
+            </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                id="wechat-qr-code"
+                autoFocus
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={12}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "6px 10px",
+                  fontSize: 15,
+                  borderRadius: 4,
+                  border: "1px solid var(--catfish-border, #2a2f37)",
+                  background: "var(--catfish-bg, transparent)",
+                  color: "inherit",
+                }}
+              />
+              <button
+                type="submit"
+                disabled={!code || codeBusy}
+                style={{ ...btnPrimary, opacity: !code || codeBusy ? 0.5 : 1 }}
+              >
+                {codeBusy ? "核对中…" : "确定"}
+              </button>
+            </div>
+            {codeNote && (
+              <p role="alert" style={{ fontSize: 12, margin: "10px 0 0", color: "var(--status-err, #c93a3a)" }}>
+                {codeNote}
+              </p>
+            )}
+          </form>
+        )}
+
+        {phase.kind === "ready" && phase.status !== "need_code" && (
           <div>
             <div
               style={{
@@ -492,6 +573,15 @@ export default function WeChatQrLoginModal({ onClose, onConfirmed }: Props) {
               style={{ ...btnPrimary, marginTop: 16 }}
             >
               {phase.restart.kind === "healthy" ? "完成" : "关闭"}
+            </button>
+          </div>
+        )}
+
+        {phase.kind === "already_bound" && (
+          <div style={{ textAlign: "center", padding: "30px 0" }}>
+            <div style={{ fontSize: 13, marginBottom: 14 }}>这个微信号已经连着小鲶了，不用再绑</div>
+            <button type="button" onClick={onClose} style={btnPrimary}>
+              关闭
             </button>
           </div>
         )}

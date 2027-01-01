@@ -1,4 +1,4 @@
-"""P70 (12/31): 看大图时自动切块放大。
+"""P71 (12/31): 看大图时自动切块放大。
 
 # 病
 
@@ -121,7 +121,7 @@ def rebuild(prompt: str, data_url: str) -> Optional[tuple[Optional[list], list]]
     out = [{"type": "text", "text": prompt + NOTE.format(c=c, r=r)}, _part(_jpeg(im, WHOLE_EDGE, 85))]
     for k, t in enumerate(tiles):
         out += [{"type": "text", "text": f"第 {k // c + 1} 行第 {k % c + 1} 列"}, _part(t)]
-    logger.info("P70: %d×%d 的大图切成 %d 列 × %d 行再看", w, h, c, r)
+    logger.info("P71: %d×%d 的大图切成 %d 列 × %d 行再看", w, h, c, r)
     return out, whole
 
 
@@ -150,7 +150,7 @@ def wrap(call: Any) -> Any:
         try:   # 解码 + 压 13 张图要一两秒, 不能堵住别的会话
             plan = await asyncio.to_thread(rebuild, *found)
         except Exception as e:  # noqa: BLE001 —— 切不了就照原样看, 不能让看图失败
-            logger.warning("P70: 大图没切成, 原样发: %s", e)
+            logger.warning("P71: 大图没切成, 原样发: %s", e)
             plan = None
         if plan is None:
             return await real(**kw)
@@ -165,22 +165,22 @@ def wrap(call: Any) -> Any:
         except Exception as e:  # noqa: BLE001
             if _is_timeout(e):   # 已经等了几分钟, 再来一遍只会更久
                 raise
-            logger.warning("P70: 模型没收切块的图, 改发整图: %s", str(e)[:300])
+            logger.warning("P71: 模型没收切块的图, 改发整图: %s", str(e)[:300])
             return await ask(whole)
-    async_call_llm._catfish_p70 = True  # type: ignore[attr-defined]
+    async_call_llm._catfish_p71 = True  # type: ignore[attr-defined]
     return async_call_llm
 
 
-def _patch_p70_vision_tiles() -> None:
+def _patch_p71_vision_tiles() -> None:
     try:
         from tools import vision_tools
     except ImportError as e:
-        logger.warning("P70: hermes 里没有 vision_tools, skip: %s", e)
+        logger.warning("P71: hermes 里没有 vision_tools, skip: %s", e)
         return
     if not hasattr(vision_tools, "async_call_llm") or not hasattr(vision_tools, "_load_auxiliary_client"):
-        logger.warning("P70: vision_tools.async_call_llm 不在 (上游改名?), 大图不切块")
+        logger.warning("P71: vision_tools.async_call_llm 不在 (上游改名?), 大图不切块")
         return
-    if getattr(vision_tools.async_call_llm, "_catfish_p70", False):
+    if getattr(vision_tools.async_call_llm, "_catfish_p71", False):
         return  # 插件重载
 
     def current() -> Any:
@@ -188,4 +188,4 @@ def _patch_p70_vision_tiles() -> None:
         return auxiliary_client.async_call_llm
     # vision_tools 用到时才填这个名字, 已经有值就不覆盖 —— 所以先放进去就行
     vision_tools.async_call_llm = wrap(current)
-    logger.info("P70 看大图自动切块放大")
+    logger.info("P71 看大图自动切块放大")

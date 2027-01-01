@@ -1,4 +1,4 @@
-"""P70 (12/31): 看大图自动切块放大。图是现画的, 模型是假的。"""
+"""P71 (12/31): 看大图自动切块放大。图是现画的, 模型是假的。"""
 import asyncio
 import base64
 import importlib.util
@@ -141,9 +141,9 @@ def test_patch_installs_once_and_uses_the_live_client(monkeypatch):
     tools.vision_tools, agent.auxiliary_client = vt, aux
     for n, m in (("tools", tools), ("tools.vision_tools", vt), ("agent", agent), ("agent.auxiliary_client", aux)):
         monkeypatch.setitem(sys.modules, n, m)
-    p._patch_p70_vision_tiles()
+    p._patch_p71_vision_tiles()
     first = vt.async_call_llm
-    p._patch_p70_vision_tiles()
+    p._patch_p71_vision_tiles()
     assert vt.async_call_llm is first
 
     async def later(**kw):   # 别的补丁后来才换上的

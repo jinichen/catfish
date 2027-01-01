@@ -249,6 +249,13 @@ def main() -> None:
         e = sched._deliver_result(cj.get_job(j["id"]), txt, adapters3, loop)
         cj.update_job(j["id"], {"last_delivery_error": e, "last_status": "delivery_failed"})
         ids.append(j["id"])
+    # v1.1.3 + 微信插件 2.0.8 起上游也会留「要等员工说话」的推送; 定时任务的归我们补, 两边都留就发两遍
+    from gateway import delivery_ledger as dl
+    if hasattr(dl, "claim_after_peer_wrote"):
+        rows = dl.claim_after_peer_wrote.__wrapped__("weixin", CHAT, still_wanted=lambda *_: True)
+        report("定时任务的推送没有同时留在上游 (不会发两遍)", rows == [], str(rows)[:300])
+    else:
+        report("定时任务的推送没有同时留在上游 (不会发两遍)", True, "这版 hermes 不留")
     wr.REPLY_POLL_S = 0.05
 
     def say_something() -> bool:

@@ -4,12 +4,17 @@ encrypted CDN; ``qr_login`` backs the gateway setup wizard."""
 
 from __future__ import annotations
 
-import asyncio, base64, contextlib, hashlib, io, json, logging, mimetypes, os, re, secrets, tempfile, textwrap, time, uuid, wave
+import asyncio, base64, contextlib, hashlib, io, json, logging, mimetypes, os, re, secrets, signal, tempfile, textwrap, threading, time, uuid, wave, weakref
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 from urllib.parse import quote, urlparse
+
+try:
+    from gateway.delivery_ledger import PEER_WAIT_ERROR  # Hermes keeps such a text until the person writes again
+except ImportError:  # newer than our minimum core
+    PEER_WAIT_ERROR = ""
 
 logger = logging.getLogger(__name__)
 WEIXIN_COPY_LINE_WIDTH = 120
@@ -27,13 +32,14 @@ except ImportError:  # pragma: no cover - dependency gate
     default_backend = Cipher = algorithms = modes = None  # type: ignore[assignment]
 CRYPTO_AVAILABLE = Cipher is not None
 
+from gateway import rich_sent_store
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task, greedy_pack_blocks
 from gateway.platforms.access_policy_mixin import OwnAccessPolicyMixin
 from ._i18n import t
 from gateway.platforms.base import (
     gateway_trust_env, BasePlatformAdapter, SendResult, describe_proxy_error, env_proxy_for_redaction,
-    cache_audio_from_bytes_async, cache_document_from_bytes_async, cache_image_from_bytes_async,
+    cache_audio_from_bytes_async, cache_document_from_bytes_async, cache_image_from_bytes_async, t as gateway_t,
 )
 from gateway.platforms.event import MessageEvent, MessageType
 from hermes_constants import get_hermes_home, mkdir_under_hermes_home
@@ -58,10 +64,14 @@ ILINK_APP_ID, CHANNEL_VERSION, ILINK_APP_CLIENT_VERSION = "bot", "2.2.0", (2 << 
 EP_GET_UPDATES, EP_SEND_MESSAGE, EP_SEND_TYPING = "ilink/bot/getupdates", "ilink/bot/sendmessage", "ilink/bot/sendtyping"
 EP_GET_CONFIG, EP_GET_UPLOAD_URL = "ilink/bot/getconfig", "ilink/bot/getuploadurl"
 EP_GET_BOT_QR, EP_GET_QR_STATUS = "ilink/bot/get_bot_qrcode", "ilink/bot/get_qrcode_status"
+# Our own timeout sits above the server's, so a quiet chat gets iLink's empty answer and a timeout means silence.
+LONG_POLL_GRACE_MS, MAX_SILENT_POLLS = 10_000, 3
 LONG_POLL_TIMEOUT_MS, API_TIMEOUT_MS, CONFIG_TIMEOUT_MS, QR_TIMEOUT_MS = 35_000, 15_000, 10_000, 35_000
 MAX_CONSECUTIVE_FAILURES, RETRY_DELAY_SECONDS, BACKOFF_DELAY_SECONDS = 3, 2, 30
 SESSION_EXPIRED_ERRCODE, RATE_LIMIT_ERRCODE = -14, -2  # -2: iLink frequency limit — backoff and retry
 MESSAGE_DEDUP_TTL_SECONDS = 300
+INBOUND_ORDER_WAIT_SECONDS = 60.0  # a message overtakes an earlier one whose download takes longer than this
+HELD_REPLIES_WAIT_SECONDS = 15.0  # how long a new message waits for the replies held for its sender
 MEDIA_DOWNLOAD_RETRY_COUNT = 2
 MEDIA_DOWNLOAD_RETRY_DELAY_SECONDS = 1.0
 MEDIA_UPLOAD_RETRY_COUNT = 2
@@ -77,7 +87,11 @@ PLATFORM_NAME = "weixin"
 _LIVE_ADAPTERS: dict[str, Any] = {}
 _HEADER_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _TABLE_RULE_RE = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
-_FENCE_RE = re.compile(r"^```([^\n`]*)\s*$")
+_LABEL_LINE_RE = re.compile(r"^[^:：]{1,24}(?:: |：)\s*\S")  # "Provider: xiaomi"
+_FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})")
+# Lines the phone has to wrap itself: a newline added inside a list item or Chinese text shows as a new paragraph,
+# inside a Markdown link or inline code it breaks them.
+_NO_WRAP_RE = re.compile(r"^\s*(?:[-+*•]|\d+[.)]|[（(]\d+[）)])\s|\]\([^)]+\)|`|[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
 def _is_stale_session_ret(ret: Optional[int], errcode: Optional[int], errmsg: Optional[str]) -> bool:
@@ -92,6 +106,14 @@ def _is_session_expired(resp: dict[str, Any], ret: Any, errcode: Any) -> bool:
     return SESSION_EXPIRED_ERRCODE in (ret, errcode) or _is_stale_session_ret(ret, errcode, resp.get("errmsg") or resp.get("msg"))
 
 
+def _is_unready_send(ret: Any, errcode: Any, errmsg: Any) -> bool:
+    """A refused *send* that asks for a newer message from the peer. iLink answers an old ``context_token`` (and a
+    used-up reply allowance) with ``-2`` and "rate limited" or no text at all (hermes-agent#35713, #18100); a real
+    frequency limit says "freq limit". Never applied to ``getupdates``: a bare ``-2`` there is no expired login."""
+    return _is_stale_session_ret(ret, errcode, errmsg) or (
+        RATE_LIMIT_ERRCODE in (ret, errcode) and str(errmsg or "").strip().lower() in {"", "rate limited"})
+
+
 _SESSION_NOT_READY = "session not ready:"
 
 
@@ -99,14 +121,23 @@ def _session_not_ready_error(ret: Any, errcode: Any, errmsg: Any) -> RuntimeErro
     """The stale-session ``-2`` after the tokenless re-send is exhausted (or with no token to drop): iLink will not
     prepare a bot-initiated send until this peer messages the bot again. Deterministic, so it is neither retried nor
     fed to the rate-limit breaker (#80125). The text must not contain "rate limit" — ``classify_send_error`` would
-    route it back into the rate-limited redelivery lane."""
-    return _ILinkRejected(
-        f"iLink sendmessage {_SESSION_NOT_READY} ret={ret} errcode={errcode} errmsg={errmsg or 'unknown error'}"
+    route it back into the rate-limited redelivery lane, hence the hyphen."""
+    errmsg = re.sub(r"(?i)rate limit", "rate-limit", str(errmsg or "no text"))
+    return _SessionNotReadyError(
+        f"iLink sendmessage {_SESSION_NOT_READY} ret={ret} errcode={errcode} errmsg={errmsg}"
         " — the user must send the bot a message first (or re-pair)")
 
 
 class _ILinkRejected(RuntimeError):
     """iLink answered ``sendmessage`` with a non-zero ``ret``/``errcode``: the request was refused, not delivered."""
+
+
+class _SessionNotReadyError(_ILinkRejected):
+    """iLink takes nothing more for this peer until they write to the bot again (:func:`_session_not_ready_error`)."""
+
+
+class _RateLimitedError(RuntimeError):
+    """iLink's real frequency limit, or a send not tried because the pause after one still runs."""
 
 
 class _DeliveryUnknownError(RuntimeError):
@@ -195,7 +226,7 @@ def _encrypt_file_to_fd(src_path: str, dest: Any, key: bytes, chunk_size: int = 
     which OOM-killed a 2 GB host on a 386 MB attachment.
     """
     encryptor = Cipher(algorithms.AES(key), modes.ECB(), backend=default_backend()).encryptor()
-    digest = hashlib.md5()
+    digest = hashlib.md5(usedforsecurity=False)
     rawsize = 0
     ciphertext_size = 0
     pending = b""
@@ -352,17 +383,18 @@ class TypingTicketCache:
 
     def __init__(self, ttl_seconds: float = 600.0):
         self._ttl_seconds = ttl_seconds
-        self._cache: dict[str, tuple[str, float]] = {}
+        self._cache: dict[str, tuple[str, float, float]] = {}
 
     def get(self, user_id: str) -> Optional[str]:
         entry = self._cache.get(user_id)
-        if entry and time.time() - entry[1] < self._ttl_seconds:
+        # The wall clock can be set back and the monotonic one stops while the machine sleeps: the older age counts.
+        if entry and max(time.monotonic() - entry[1], time.time() - entry[2]) < self._ttl_seconds:
             return entry[0]
         self._cache.pop(user_id, None)
         return None
 
     def set(self, user_id: str, ticket: str) -> None:
-        self._cache[user_id] = (ticket, time.time())
+        self._cache[user_id] = (ticket, time.monotonic(), time.time())
 
 
 def _parse_aes_key(aes_key_b64: str) -> bytes:
@@ -417,7 +449,7 @@ async def _get_updates(session: aiohttp.ClientSession, *, base_url: str, token: 
     try:
         return await _api_post(session, base_url=base_url, endpoint=EP_GET_UPDATES, payload={"get_updates_buf": sync_buf}, token=token, timeout_ms=timeout_ms)
     except TimeoutError:
-        return {"ret": 0, "msgs": [], "get_updates_buf": sync_buf}
+        return {"ret": 0, "msgs": [], "get_updates_buf": sync_buf, "timed_out": True}
 
 
 async def _send_items(
@@ -440,6 +472,31 @@ async def _send_message(
     return await _send_items(session, base_url=base_url, token=token, to=to, item_list=item_list, context_token=context_token, client_id=client_id)
 
 
+def _extract_server_message_id(response: Any, client_id: str = "") -> Optional[str]:
+    """Only accept message_id in successful response envelopes, never quoted/request IDs."""
+    if not isinstance(response, dict):
+        return None
+    client_ids = {client_id}
+    for envelope in (response, response.get("data")):
+        if not isinstance(envelope, dict):
+            continue
+        if any(envelope.get(field) not in (None, 0, "0") for field in ("ret", "errcode", "code")):
+            return None
+        if envelope.get("error") or envelope.get("success") is False:
+            return None
+        client_ids.add(str(envelope.get("client_id") or "").strip())
+        value = envelope.get("message_id")
+        if type(value) is int and value > 0:
+            candidate = str(value)
+        elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,32}", value.strip()) and int(value) > 0:
+            candidate = value.strip()
+        else:
+            continue
+        if candidate not in client_ids:
+            return candidate
+    return None
+
+
 async def _get_config(session: aiohttp.ClientSession, *, base_url: str, token: str, user_id: str, context_token: Optional[str]) -> dict[str, Any]:
     payload: dict[str, Any] = {"ilink_user_id": user_id}
     if context_token:
@@ -449,11 +506,13 @@ async def _get_config(session: aiohttp.ClientSession, *, base_url: str, token: s
 
 async def _get_upload_url(
     session: aiohttp.ClientSession, *, base_url: str, token: str, to_user_id: str, media_type: int, filekey: str, rawsize: int,
-    rawfilemd5: str, filesize: int, aeskey_hex: str,
+    rawfilemd5: str, filesize: int, aeskey_hex: str, context_token: Optional[str] = None,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "filekey": filekey, "media_type": media_type, "to_user_id": to_user_id, "rawsize": rawsize, "rawfilemd5": rawfilemd5,
         "filesize": filesize, "no_need_thumb": True, "aeskey": aeskey_hex}
+    if context_token:
+        payload["context_token"] = context_token
     return await _api_post(session, base_url=base_url, endpoint=EP_GET_UPLOAD_URL, payload=payload, token=token, timeout_ms=API_TIMEOUT_MS)
 
 
@@ -582,14 +641,25 @@ async def _download_and_decrypt_media(
 
 
 def _walk_markdown_lines(content: str):
-    """Yield ``(rstripped line, is_fence, in_code_block)`` per line; ``in_code_block`` is the state *before* a fence toggles it."""
-    in_code_block = False
+    """Yield ``(line, is_fence, in_code_block)`` per line, preserving whitespace in code bodies.
+
+    ``in_code_block`` is the state before a fence toggles it.
+    """
+    fence = ""
     for raw_line in content.splitlines():
         line = raw_line.rstrip()
-        is_fence = bool(_FENCE_RE.match(line.strip()))
-        yield line, is_fence, in_code_block
-        if is_fence:
-            in_code_block = not in_code_block
+        stripped = line.lstrip()
+        if fence:
+            # Only a bare run of the same marker, at least as long, closes the block.
+            closing = stripped.startswith(fence) and not stripped.strip(fence[0])
+            yield line if closing else raw_line, closing, True
+            if closing:
+                fence = ""
+        else:
+            opening = _FENCE_RE.match(stripped)
+            yield line, bool(opening), False
+            if opening:
+                fence = opening.group(1)
 
 
 def _image_tag_patterns(url: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
@@ -616,14 +686,14 @@ def _normalize_markdown_blocks(content: str) -> str:
 
 
 def _wrap_copy_friendly_lines_for_weixin(content: str) -> str:
-    """Wrap long display lines that are hard to copy in WeChat clients (not code/table lines)."""
+    """Wrap long display lines that are hard to copy in WeChat clients (not code, tables or ``_NO_WRAP_RE``)."""
     if not content:
         return content
     wrapped: list[str] = []
     for line, is_fence, in_code_block in _walk_markdown_lines(content):
         stripped = line.strip()
         keep = is_fence or in_code_block or len(line) <= WEIXIN_COPY_LINE_WIDTH or not stripped or stripped.startswith("|")
-        if keep or _TABLE_RULE_RE.match(stripped):
+        if keep or _TABLE_RULE_RE.match(stripped) or _NO_WRAP_RE.search(line):
             wrapped.append(line)
         else:
             wrapped.extend(textwrap.wrap(
@@ -687,6 +757,8 @@ def _should_split_short_chat_block_for_weixin(block: str) -> bool:
     first = lines[0].strip()
     if _HEADER_RE.match(first) or (len(first) <= 24 and first.endswith((":", "："))):
         return False
+    if 2 * sum(bool(_LABEL_LINE_RE.match(line.strip())) for line in lines) > len(lines):
+        return False  # mostly "label: value" lines, such as the answer to /model: a list, not chat
     return all(_looks_like_chatty_line_for_weixin(line) for line in lines)
 
 
@@ -725,7 +797,44 @@ def _coerce_bool(value: Any, default: bool = True) -> bool:
     return True if text in {"1", "true", "yes", "on"} else False if text in {"0", "false", "no", "off"} else default
 
 
-def _quoted_prefix(item: dict[str, Any]) -> str:
+def _index_key(account_id: str, chat_id: str) -> str:
+    """``rich_sent_store`` key of one chat of one bot account: another account's text must never answer a quote."""
+    return f"weixin:{account_id}:{chat_id}"
+
+
+async def _record_message(account_id: str, chat_id: str, message_id: Optional[str], text: str, media: Optional[list[tuple[str, str]]] = None) -> None:
+    if not message_id:
+        return
+    key = _index_key(account_id, chat_id)
+    await rich_sent_store.record_media_async(key, message_id, media or [])
+    await rich_sent_store.record_async(key, message_id, text)
+
+
+_Replies = list[tuple[str, str, str]]
+_CRON_HEADER = "Cronjob Response: "  # first line of a scheduled report core delivered (``cron.wrap_response``)
+
+
+def _cron_header(account_id: str, chat_id: str, ref_id: str) -> str:
+    """Header line of the scheduled report message ``ref_id`` was a chunk of, else ``""``.
+
+    Core writes that marker under its own ``weixin:<chat_id>`` key, without the account, so it counts
+    only for a message this account has indexed itself."""
+    lookup_marker = getattr(rich_sent_store, "lookup_marker", None)  # newer than our minimum core
+    if not (lookup_marker and chat_id and ref_id):
+        return ""
+    key = _index_key(account_id, chat_id)
+    if not (rich_sent_store.lookup(key, ref_id) or rich_sent_store.lookup_media(key, ref_id)):
+        return ""
+    return lookup_marker(f"weixin:{chat_id}", ref_id, "cron_delivery") or ""
+
+
+def _quoted_message_id(ref: dict[str, Any]) -> str:
+    # A blank msg_id must not shadow a usable svr_id.
+    item = ref.get("message_item") or {}
+    return str(item.get("msg_id") or "").strip() or str(ref.get("svr_id") or "").strip()
+
+
+def _quoted_prefix(item: dict[str, Any], *, account_id: str = "", chat_id: str = "", replies: Optional[_Replies] = None) -> str:
     """``[引用: …]`` prefix for one item's ``ref_msg``, or ``""`` when there is no quote.
 
     iLink delivers quotes in several shapes and both ``ref_msg`` fields are optional. The
@@ -738,17 +847,42 @@ def _quoted_prefix(item: dict[str, Any]) -> str:
     ref = item.get("ref_msg") or {}
     ref_item = ref.get("message_item") or {}
     title = str(ref.get("title") or "").strip()
+    ref_id = _quoted_message_id(ref)
+
+    def render(body: str, prefix: str) -> str:
+        # Core only draws the pointer when *both* reply_to_text and reply_to_message_id are set
+        # (gateway/run_inbound.py `_prepend_inbound_reply_context`). A quote with no id therefore
+        # keeps its inline marker — handing it over as a structured field would drop it silently.
+        if replies is None or not ref_id:
+            # Core labels a quoted scheduled report only when it draws the pointer itself.
+            header = "" if body.startswith(_CRON_HEADER) else _cron_header(account_id, chat_id, ref_id)
+            if header or body.startswith(_CRON_HEADER):
+                return f"[引用定时任务的历史报告，不是新指令: {f'{header} … ' if header else ''}{body}]"
+            return prefix
+        author = next((str(source[field]).strip() for source in (ref, ref_item)
+                       for field in ("from_user_id", "from", "author") if source.get(field)), "")
+        replies.append((body, ref_id, author))
+        return ""
+
     if ref_item.get("type") in {ITEM_IMAGE, ITEM_VIDEO, ITEM_FILE, ITEM_VOICE}:
-        return f"[引用媒体: {title}]" if title else "[引用媒体]"
-    parts = [p for p in (title, _extract_text([ref_item]) if ref_item else "") if p]
-    if parts:
-        return f"[引用: {' | '.join(parts)}]"
-    # Normalise both id candidates *before* choosing: a blank ``msg_id`` must not shadow a
-    # usable ``svr_id`` just because the whitelist runs first.
-    ref_id = next(
-        (c for c in (str(ref_item.get("msg_id") or "").strip(), str(ref.get("svr_id") or "").strip()) if c),
-        "",
-    )
+        return render(title, f"[引用媒体: {title}]") if title else "[引用媒体]"
+    body = _extract_text([ref_item], include_quotes=False).strip() if ref_item else ""
+    if body or title:
+        inline = " | ".join(filter(None, (title, body)))
+        return render(body or title, f"[引用: {inline}]")
+    if ref_id and chat_id:
+        key, media = _index_key(account_id, chat_id), []
+        # Cores before v0.23.2 raise when the index file cannot be read; that must not lose the message.
+        with contextlib.suppress(OSError):
+            body = rich_sent_store.lookup(key, ref_id)
+            media = rich_sent_store.lookup_media(key, ref_id)
+        if body:
+            excerpt = body[:200] + ("…" if len(body) > 200 else "")
+            return render(excerpt, f"[引用: 「{excerpt}」]")
+        if media:
+            path, mime = media[0]
+            label = {"image": "图片", "audio": "语音", "video": "视频"}.get(mime.partition("/")[0], "文件")
+            return f"[引用媒体: {label} {Path(path).name}]"
     # `svr_id` alone is the other id-only shape: dropping it here would leave the early
     # return contradicting the marker below, silently losing a quote that can be named.
     if not ref_item and not title and not ref_id:
@@ -761,11 +895,24 @@ def _quoted_prefix(item: dict[str, Any]) -> str:
     return f"[引用: msg {ref_id}]" if ref_id else "[引用: 内容不可用]"
 
 
-def _extract_text(item_list: list[dict[str, Any]]) -> str:
+def _is_plaintext_approval_reply(item_list: list[dict[str, Any]], text: str) -> bool:
+    """True for a message that is only one of the words the gateway takes as an approval answer (English and the
+    active language). The gateway still decides what the answer does."""
+    if len(item_list) != 1 or item_list[0].get("type") != ITEM_TEXT or item_list[0].get("ref_msg"):
+        return False
+    words = {"👍", "👎"}
+    for choice in ("approve", "deny", "always", "session"):
+        key = f"approval.inputs.{choice}"
+        words.update(word.strip().lower() for raw in (gateway_t(key, lang="en"), gateway_t(key)) for word in raw.split(","))
+    return text.strip().lower() in words
+
+
+def _extract_text(item_list: list[dict[str, Any]], *, account_id: str = "", chat_id: str = "",
+                  include_quotes: bool = True, replies: Optional[_Replies] = None) -> str:
     for item in item_list:
         if item.get("type") == ITEM_TEXT:
             text = str((item.get("text_item") or {}).get("text") or "")
-            prefix = _quoted_prefix(item)
+            prefix = _quoted_prefix(item, account_id=account_id, chat_id=chat_id, replies=replies) if include_quotes else ""
             return f"{prefix}\n{text}".strip() if prefix else text
     for item in item_list:
         if item.get("type") == ITEM_VOICE:
@@ -792,6 +939,9 @@ _MIME_PREFIX_TYPES = (("image/", MessageType.PHOTO), ("video/", MessageType.VIDE
 # Per-attachment voice intent (``MessageEvent.media_is_voice``) exists only on a core that carries it; an older core
 # still gets the message-level VOICE/AUDIO split.
 _EVENT_HAS_VOICE_FLAGS = "media_is_voice" in getattr(MessageEvent, "__dataclass_fields__", {})
+_EVENT_HAS_REPLY_TEXT = {"reply_to_text", "reply_to_message_id", "reply_to_is_own_message"}.issubset(
+    getattr(MessageEvent, "__dataclass_fields__", {})
+)
 
 
 def _message_type_from_media(media_types: list[str], text: str) -> MessageType:
@@ -830,6 +980,25 @@ def _print_qr(qrcode_value: str, qrcode_url: str, *, report_render_error: bool) 
             print(f"（终端二维码渲染失败: {_qr_exc}，请直接打开上面的二维码链接）")
 
 
+def _read_verify_code(prompt: str) -> str:
+    """Ask in the terminal for the number WeChat shows after the scan; ``""`` when there is no input to read.
+
+    Blocks the event loop on purpose: only the login runs on it. ``asyncio.run`` turns the first Ctrl-C into a
+    task cancel, which a blocking read never notices, so Python's own handler is active while we wait."""
+    on_main = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler) if on_main else None
+    try:
+        while True:
+            code = "".join(input(prompt).split())
+            if code.isascii() and code.isdigit():
+                return code
+    except EOFError:
+        return ""
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
+
+
 async def qr_login(hermes_home: str, *, bot_type: str = "3", timeout_seconds: int = 480) -> Optional[dict[str, str]]:
     if not AIOHTTP_AVAILABLE:
         raise RuntimeError("aiohttp is required for Weixin QR login")
@@ -845,28 +1014,45 @@ async def qr_login(hermes_home: str, *, bot_type: str = "3", timeout_seconds: in
         print("\n请使用微信扫描以下二维码：")
         _print_qr(qrcode_value, qrcode_url, report_render_error=True)
         deadline = time.monotonic() + timeout_seconds
-        current_base_url, refresh_count = ILINK_BASE_URL, 0
+        current_base_url, refresh_count, verify_code = ILINK_BASE_URL, 0, ""
         while time.monotonic() < deadline:
             try:
-                status_resp = await _api_get(session, base_url=current_base_url, endpoint=f"{EP_GET_QR_STATUS}?qrcode={qrcode_value}", timeout_ms=QR_TIMEOUT_MS)
+                endpoint = f"{EP_GET_QR_STATUS}?qrcode={qrcode_value}" + (f"&verify_code={verify_code}" if verify_code else "")
+                status_resp = await _api_get(session, base_url=current_base_url, endpoint=endpoint, timeout_ms=QR_TIMEOUT_MS)
             except Exception as exc:
                 if not isinstance(exc, asyncio.TimeoutError):
                     logger.warning("weixin: QR poll error: %s", exc)
                 await asyncio.sleep(1)
                 continue
             status = str(status_resp.get("status") or "wait")
+            # Also "confirmed_but_need_verifycode": credentials count only after the number was accepted.
+            if "need_verifycode" in status:
+                asked_at = time.monotonic()
+                verify_code = _read_verify_code(
+                    "\n数字不匹配，请重新输入手机微信显示的数字: " if verify_code else "\n请输入手机微信显示的数字以继续连接: ")
+                if not verify_code:
+                    print("\n未能读取数字，微信登录已停止。请在可以输入的终端中重新执行。")
+                    return None
+                deadline += time.monotonic() - asked_at
+                continue
             if status == "wait":
                 print(".", end="", flush=True)
             elif status == "scaned":
+                verify_code = ""  # accepted
                 print("\n已扫码，请在微信里确认...")
             elif status == "scaned_but_redirect" and status_resp.get("redirect_host"):
                 current_base_url = f"https://{status_resp['redirect_host']}"
-            elif status == "expired":
+            elif status == "binded_redirect":
+                print("\n此微信已连接过 Hermes，现有登录仍然有效，无需重复连接。")
+                return None
+            elif status in {"expired", "verify_code_blocked"}:
+                verify_code = ""
                 refresh_count += 1
+                reason = "二维码已过期" if status == "expired" else "数字多次输入错误"
                 if refresh_count > 3:
-                    print("\n二维码多次过期，请重新执行登录。")
+                    print(f"\n{reason}，请稍后重新执行登录。")
                     return None
-                print(f"\n二维码已过期，正在刷新... ({refresh_count}/3)")
+                print(f"\n{reason}，正在刷新二维码... ({refresh_count}/3)")
                 try:
                     qrcode_value, qrcode_url = await _fetch_qr(session, bot_type)
                     _print_qr(qrcode_value, qrcode_url, report_render_error=False)
@@ -938,10 +1124,23 @@ def _transcode_silk_to_wav_bytes(silk_data: bytes, sample_rate: int = 24000) -> 
         return None
 
 
+def _inbound_image_format(data: bytes) -> tuple[str, str]:
+    # Native image items have no reliable filename. Match the cache's raster signatures.
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif", "image/gif"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    if data.startswith(b"BM"):
+        return ".bmp", "image/bmp"
+    return ".jpg", "image/jpeg"
+
+
 # Inbound media dispatch: item type -> (item key, download timeout, cache fn, mime or None (= guess from
 # file_name), log label). Cache fns are lambdas so monkeypatching the module names takes effect at call time.
 _INBOUND_MEDIA: dict[int, tuple[str, float, Callable[[bytes, str], Awaitable[str]], Optional[str], str]] = {
-    ITEM_IMAGE: ("image_item", 30.0, lambda data, _name: cache_image_from_bytes_async(data, ".jpg"), "image/jpeg", "image"),
+    ITEM_IMAGE: ("image_item", 30.0, lambda data, ext: cache_image_from_bytes_async(data, ext), "image/jpeg", "image"),
     ITEM_VIDEO: ("video_item", 120.0, lambda data, _name: cache_document_from_bytes_async(data, "video.mp4"), "video/mp4", "video"),
     ITEM_FILE: ("file_item", 60.0, lambda data, name: cache_document_from_bytes_async(data, name), None, "file"),
     ITEM_VOICE: ("voice_item", 60.0, lambda data, _name: cache_audio_from_bytes_async(data, ".silk"), "audio/silk", "voice"),
@@ -998,11 +1197,14 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         self._poll_session: Optional[aiohttp.ClientSession] = None
         self._send_session: Optional[aiohttp.ClientSession] = None
         self._poll_task: Optional[asyncio.Task] = None
+        self._inbound_tasks: set[asyncio.Task] = set()
+        self._inbound_order: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = weakref.WeakValueDictionary()
         self._dedup = MessageDeduplicator(ttl_seconds=MESSAGE_DEDUP_TTL_SECONDS)
         self._seen_message_ids: dict[str, float] = {}
         self._dedup_write_lock = asyncio.Lock()
         self._dedup_state_path = Path(hermes_home) / "weixin" / "seen_message_ids.json"
         self._load_seen_message_ids()
+        self._known_group_chats: dict[str, None] = {}
         self._account_id = _extra_or_secret(extra, "account_id")
         self._token = str(config.token or extra.get("token") or _wx_secret("WEIXIN_TOKEN", "")).strip()
         self._base_url = _extra_or_secret(extra, "base_url", ILINK_BASE_URL).rstrip("/")
@@ -1092,11 +1294,17 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         self._mark_disconnected()
         logger.info("[%s] Disconnected", self.name)
 
+    def _track_task(self, task: asyncio.Task) -> asyncio.Task:
+        """Hold a reference until the task ends: asyncio keeps only a weak one, so a pending message could vanish."""
+        self._inbound_tasks.add(task)
+        task.add_done_callback(self._inbound_tasks.discard)
+        return task
+
     async def _poll_loop(self) -> None:
         assert self._poll_session is not None
         sync_buf = _load_sync_buf(self._hermes_home, self._account_id)
         timeout_ms = LONG_POLL_TIMEOUT_MS
-        consecutive_failures = 0
+        consecutive_failures = silent_polls = 0
 
         async def backoff() -> int:
             """Sleep for the failure streak; returns the new streak count (0 after a full streak)."""
@@ -1106,7 +1314,18 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
 
         while self._running:
             try:
-                response = await _get_updates(self._poll_session, base_url=self._base_url, token=self._token, sync_buf=sync_buf, timeout_ms=timeout_ms)
+                response = await _get_updates(self._poll_session, base_url=self._base_url, token=self._token, sync_buf=sync_buf, timeout_ms=timeout_ms + LONG_POLL_GRACE_MS)
+                if response.get("timed_out"):
+                    silent_polls += 1
+                    if silent_polls % MAX_SILENT_POLLS == 0:  # warned about once, then about every 20 minutes
+                        level = logging.WARNING if silent_polls % (MAX_SILENT_POLLS * 10) == MAX_SILENT_POLLS else logging.DEBUG
+                        logger.log(level, "[%s] WeChat did not answer the last %d checks for new messages; "
+                                   "opening a new connection", self.name, silent_polls)
+                        await self._recycle_poll_session()
+                    continue
+                if silent_polls >= MAX_SILENT_POLLS:
+                    logger.info("[%s] WeChat answers again after %d checks without an answer", self.name, silent_polls)
+                silent_polls = 0
                 suggested_timeout = response.get("longpolling_timeout_ms")
                 if isinstance(suggested_timeout, int) and suggested_timeout > 0:
                     timeout_ms = suggested_timeout
@@ -1130,7 +1349,7 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
                 # Dispatch before persisting: the off-loop write is an await, and a disconnect that
                 # cancels it must not leave the advanced cursor on disk with this batch undelivered.
                 for message in response.get("msgs") or []:
-                    asyncio.create_task(self._process_message_safe(message))
+                    self._track_task(asyncio.create_task(self._process_message_safe(message)))
                 # atomic_json_write fsyncs + renames: persist off the loop, and only when the cursor
                 # moved (an empty long-poll echoes the same buffer back every cycle).
                 if response.get("get_updates_buf") and str(response["get_updates_buf"]) != sync_buf:
@@ -1164,11 +1383,30 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             except Exception as exc:
                 logger.debug("[%s] old poll session close failed: %s", self.name, exc)
 
+    def _skips_inbound_order(self, message: dict[str, Any], sender_id: str, chat_type: str, chat_id: str) -> bool:
+        """A command (``/stop``) or the answer to a waiting approval never waits for a picture to download."""
+        item_list = message.get("item_list") or []
+        text = _extract_text(item_list, include_quotes=False).lstrip()
+        return text.startswith("/") or (
+            _is_plaintext_approval_reply(item_list, text) and self._approval_pending(sender_id, chat_type, chat_id))
+
     async def _process_message_safe(self, message: dict[str, Any]) -> None:
+        """Handle one message, after the earlier ones of the same person in the same chat."""
+        order: Optional[asyncio.Lock] = None
         try:
+            sender_id = str(message.get("from_user_id") or "").strip()
+            chat_type, chat_id = _guess_chat_type(message, self._account_id)
+            if not self._skips_inbound_order(message, sender_id, chat_type, chat_id):
+                lock = self._inbound_order.setdefault((chat_id, sender_id), asyncio.Lock())
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(lock.acquire(), INBOUND_ORDER_WAIT_SECONDS)
+                    order = lock
             await self._process_message(message)
         except Exception as exc:
             logger.error("[%s] unhandled inbound error from=%s: %s", self.name, _safe_id(message.get("from_user_id")), exc, exc_info=True)
+        finally:
+            if order is not None:
+                order.release()
 
     _PERSISTENT_DEDUP_TTL = 86400
     _PERSISTENT_DEDUP_MAX = 1000
@@ -1222,36 +1460,80 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         message_id = str(message.get("message_id") or "").strip()
         if not sender_id or sender_id == self._account_id or (message_id and await self._is_duplicate_message_id(message_id)):
             return
-        # Secondary content-fingerprint dedup: upstream re-sends identical text under new message_ids.
         item_list = message.get("item_list") or []
         text = _extract_text(item_list)
         words = text.split(maxsplit=1)
         is_approval_command = bool(words) and words[0].split("@", 1)[0].lower() in {"/approve", "/deny"}
-        # Identical approval commands can answer different prompts. When creation time is
-        # unavailable, the delivery-ID check above is the only dedup for these commands.
-        created_at = message.get("create_time_ms") if is_approval_command else None
-        has_creation_time = type(created_at) is int and created_at > 0
         chat_type, effective_chat_id = _guess_chat_type(message, self._account_id)
-        if text and (not is_approval_command or has_creation_time):
-            dedup_chat_id = sender_id if chat_type == "dm" else effective_chat_id
-            dedup_material = json.dumps(
-                [sender_id, chat_type, dedup_chat_id, hashlib.md5(text.encode()).hexdigest(), created_at if has_creation_time else None,
-                 _inbound_media_refs(item_list)],
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            fingerprint = f"content:v2:{hashlib.md5(dedup_material.encode()).hexdigest()}"
-            if self._dedup.is_duplicate(fingerprint):
-                logger.debug("[%s] Content-dedup: skipping duplicate message from %s", self.name, sender_id)
-                return
+        is_approval_reply = (
+            _is_plaintext_approval_reply(item_list, text) and self._approval_pending(sender_id, chat_type, effective_chat_id))
+        # The creation time tells a text sent again (a new time) from a copy iLink delivers again under a new ID.
+        # Without it the same text within the TTL counts as a copy, except for approval answers: identical ones
+        # can answer different prompts, so the delivery-ID check above is the only dedup for them.
+        created_at = message.get("create_time_ms")
+        has_creation_time = type(created_at) is int and created_at > 0
         if chat_type == "group":
             if not self._is_group_allowed(effective_chat_id):
                 return
             dm_approved = True
+            self._known_group_chats[effective_chat_id] = None
+            if len(self._known_group_chats) > 512:
+                del self._known_group_chats[next(iter(self._known_group_chats))]
         elif not self._is_dm_intake_allowed(sender_id):
             return
         else:
             dm_approved = self._is_dm_sender_approved(sender_id, effective_chat_id)
+        # Secondary content-fingerprint dedup: upstream re-sends identical text under new message_ids.
+        # Authorized traffic only: a DM rejected while the sender is still unpaired must not put its
+        # text in the TTL cache, or the same text sent again after pairing is approved is dropped here.
+        if dm_approved and text:
+            dedup_chat_id = sender_id if chat_type == "dm" else effective_chat_id
+
+            def _fingerprint(created: Optional[int]) -> str:
+                dedup_material = json.dumps(
+                    [sender_id, chat_type, dedup_chat_id, hashlib.md5(text.encode(), usedforsecurity=False).hexdigest(), created,
+                     _inbound_media_refs(item_list),
+                     # Distinct quoted messages can render the same preview.
+                     [_quoted_message_id(item["ref_msg"]) for item in item_list if item.get("ref_msg")]],
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                return f"content:v2:{hashlib.md5(dedup_material.encode(), usedforsecurity=False).hexdigest()}"
+
+            if is_approval_reply:
+                # Remember the bare text too: iLink's re-send of this answer may land after the prompt is gone.
+                self._dedup.is_duplicate(_fingerprint(None))
+            is_answer = is_approval_command or is_approval_reply
+            if (not is_answer or has_creation_time) and self._dedup.is_duplicate(_fingerprint(created_at if has_creation_time else None)):
+                logger.info("[%s] skipped a second copy of a message from=%s", self.name, _safe_id(sender_id))
+                return
+        if chat_type == "dm" and self._dm_policy == "pairing":
+            can_index = dm_approved and self._authorization_check is not None
+        else:
+            can_index = self._authorization_check is None or self._is_sender_authorized(sender_id, chat_type, effective_chat_id) is True
+        body_text = text
+        reply_kwargs = {}
+        quote_count = sum(bool(item.get("ref_msg")) for item in item_list)
+        if quote_count:
+            body_text = _extract_text(item_list, include_quotes=False)
+            # Only a slash command, which must start the text, hands its quote over in the reply fields.
+            # Any other quote stays in the text: that is all core carries into a running turn.
+            is_command = body_text.lstrip().startswith("/")
+            replies = [] if is_command and _EVENT_HAS_REPLY_TEXT and quote_count == 1 else None
+            quote_chat = effective_chat_id if can_index else ""
+            if any(item.get("type") == ITEM_TEXT for item in item_list):
+                text = _extract_text(item_list, account_id=self._account_id, chat_id=quote_chat, replies=replies)
+            else:
+                quoted = next(item for item in item_list if item.get("ref_msg"))
+                prefix = _quoted_prefix(quoted, account_id=self._account_id, chat_id=quote_chat, replies=replies)
+                text = f"{prefix}\n{text}".strip() if prefix else text
+            if replies is not None and len(replies) == 1:
+                body, ref_id, author = replies[0]
+                reply_kwargs = {
+                    "reply_to_text": body,
+                    "reply_to_message_id": ref_id,
+                    "reply_to_is_own_message": bool(author) and author == self._account_id,
+                }
         context_token = str(message.get("context_token") or "").strip()
         if not dm_approved and context_token:
             self._pending_context_tokens.pop(sender_id, None)
@@ -1262,12 +1544,15 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             self._pending_context_tokens.pop(sender_id, None)
             if context_token:
                 await self._token_store.set(self._account_id, sender_id, context_token)
+            await self._release_held_replies(effective_chat_id, body_text)
             if self._poll_session and self._token and not self._typing_cache.get(sender_id):
-                asyncio.create_task(self._fetch_typing_ticket(self._poll_session, sender_id, context_token or None, "getConfig failed"))
+                self._track_task(asyncio.create_task(
+                    self._fetch_typing_ticket(self._poll_session, sender_id, context_token or None, "getConfig failed")))
         media_paths: list[str] = []
         media_types: list[str] = []
         failed_downloads: list[str] = []
         voice_flags: list[bool] = []
+        own_media: list[tuple[str, str]] = []
         if dm_approved:
             for item in item_list:
                 ref_item = (item.get("ref_msg") or {}).get("message_item")
@@ -1275,8 +1560,16 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
                     before = len(media_paths)
                     failed_downloads.extend(await self._collect_media(candidate, media_paths, media_types))
                     voice_flags.extend([candidate.get("type") == ITEM_VOICE] * (len(media_paths) - before))
-        if not text and not media_paths and not failed_downloads:
+                    if candidate is item:
+                        own_media.extend(zip(media_paths[before:], media_types[before:]))
+        if can_index and message_id:
+            await _record_message(self._account_id, effective_chat_id, message_id, body_text, own_media)
+        if not text and not reply_kwargs and not media_paths and not failed_downloads:
             if dm_approved:
+                # Types only: what is in an item the adapter cannot read must not reach the log.
+                types = ", ".join(sorted({str(item.get("type")) for item in item_list})) or "none"
+                logger.warning("[%s] inbound from=%s has nothing this plugin can read (item types: %s); not passed on",
+                               self.name, _safe_id(sender_id), types)
                 return
             text = "[Pending pairing]"
         if failed_downloads:
@@ -1288,12 +1581,32 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         event = MessageEvent(
             text=text, message_type=message_type,
             source=source, raw_message=message, message_id=message_id or None, media_urls=media_paths,
-            media_types=media_types, timestamp=datetime.now(), **voice_kwargs)
+            media_types=media_types, timestamp=datetime.now(), **voice_kwargs, **reply_kwargs)
         logger.info("[%s] inbound from=%s type=%s media=%d", self.name, _safe_id(sender_id), source.chat_type, len(media_paths))
-        if event.message_type == MessageType.TEXT:
+        if event.message_type == MessageType.TEXT and not is_approval_reply:
             self._enqueue_text_event(event)
         else:
             await self.handle_message(event)
+
+    async def _release_held_replies(self, chat_id: str, text: str) -> None:
+        """Have Hermes send what iLink refused until this peer wrote again (``PEER_WAIT_ERROR``). It goes first:
+        handling the new message can start a new conversation, and that drops the replies held for the old one."""
+        redeliver = getattr(self, "redeliver_after_peer_wrote", None)  # newer than our minimum core
+        if redeliver is None:
+            return
+
+        async def _redeliver() -> None:
+            try:
+                await redeliver(chat_id, text)
+            except Exception as exc:
+                logger.warning("[%s] sending held replies to %s failed: %s", self.name, _safe_id(chat_id), exc)
+        await asyncio.wait({self._track_task(asyncio.create_task(_redeliver()))}, timeout=HELD_REPLIES_WAIT_SECONDS)
+
+    def _approval_pending(self, sender_id: str, chat_type: str, chat_id: str) -> bool:
+        """True while the agent run of this chat is blocked on an approval prompt."""
+        from tools.approval import has_blocking_approval  # lazy: keep adapter light
+        source = self.build_source(chat_id=chat_id, chat_type=chat_type, user_id=sender_id, user_name=sender_id)
+        return has_blocking_approval(self._event_session_key(MessageEvent(text="", source=source)))
 
     def _is_dm_sender_approved(self, sender_id: str, chat_id: str) -> bool:
         """Under pairing policy, True only when the gateway's own authorization check (allowlists, allow-all, the
@@ -1335,6 +1648,17 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             data = await _download_and_decrypt_media(
                 self._poll_session, cdn_base_url=self._cdn_base_url, encrypted_query_param=media.get("encrypt_query_param"),
                 aes_key_b64=aes_key_b64, full_url=media.get("full_url"), timeout_seconds=timeout_seconds)
+            if item_key == "image_item":
+                ext, mime = _inbound_image_format(data)
+                return await cache_fn(data, ext), mime
+            # iLink CDN content dedup can reuse an encrypted blob while
+            # returning a different media.aes_key. Validate the sender's
+            # plaintext MD5 before caching so a failed decrypt is reported
+            # instead of silently becoming a corrupt document (#150499).
+            if item_key == "file_item" and payload.get("md5"):
+                expected_md5 = str(payload["md5"]).strip().lower()
+                if hashlib.md5(data, usedforsecurity=False).hexdigest() != expected_md5:
+                    raise ValueError("decrypted file checksum does not match file_item.md5")
             if item_key == "voice_item":
                 wav_data = await asyncio.to_thread(_transcode_silk_to_wav_bytes, data)
                 if wav_data is not None:
@@ -1370,13 +1694,13 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             self._rate_limit_circuit_until = max(self._rate_limit_circuit_until, time.monotonic() + self._rate_limit_circuit_open_seconds)
         return self._rate_limit_cooldown_remaining() > 0
 
-    async def _send_text_chunk(self, *, chat_id: str, chunk: str, context_token: Optional[str], client_id: str) -> Optional[str]:
+    async def _send_text_chunk(self, *, chat_id: str, chunk: str, context_token: Optional[str], client_id: str) -> tuple[Optional[str], Optional[str]]:
         """Send one text chunk with retry/backoff under the adapter-wide text gate. A stale-session response (``-14``,
-        or ``-2`` with ``prepare failed``/``unknown error``) is re-sent once *without* ``context_token`` — iLink accepts
+        or a ``-2`` that :func:`_is_unready_send` knows) is re-sent once *without* ``context_token`` — iLink accepts
         tokenless sends as a degraded fallback, which keeps cron pushes working when no user message refreshed the
         session. A ``-2`` that survives that fails fast via ``_session_not_ready_error``.
 
-        Returns the ``context_token`` the delivered request carried (None after the tokenless fallback), so the
+        Returns the server ID alongside the ``context_token`` the delivered request carried (None after the tokenless fallback), so the
         caller's later chunks do not replay a token iLink just refused. The stored token is discarded only once the
         tokenless re-send is ACCEPTED: when that fails too, the peer session is not ready and the token is not the
         cause, so it is kept for the next send."""
@@ -1387,7 +1711,7 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             attempt = 0  # counts real failures only — the tokenless re-send must not eat the retry budget
             while True:
                 if self._rate_limit_cooldown_remaining() > 0:
-                    last_error = RuntimeError(f"iLink sendmessage rate limited; cooldown active for {self._rate_limit_cooldown_remaining():.1f}s")
+                    last_error = _RateLimitedError(f"iLink sendmessage rate limited; cooldown active for {self._rate_limit_cooldown_remaining():.1f}s")
                     break
                 try:
                     resp = await _send_message(
@@ -1396,20 +1720,21 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
                     ret, errcode = (resp.get("ret"), resp.get("errcode")) if resp and isinstance(resp, dict) else (None, None)
                     if (ret is not None and ret != 0) or (errcode is not None and errcode != 0):
                         errmsg = resp.get("errmsg") or resp.get("msg")
-                        if _is_session_expired(resp, ret, errcode) and stale_token is None and context_token:
+                        unready = _is_unready_send(ret, errcode, errmsg)
+                        if (unready or SESSION_EXPIRED_ERRCODE in (ret, errcode)) and stale_token is None and context_token:
                             stale_token, context_token = context_token, None
                             logger.warning("[%s] session expired for %s; retrying without context_token", self.name, _safe_id(chat_id))
                             continue
-                        if _is_stale_session_ret(ret, errcode, errmsg):
+                        if unready:
                             # break, not raise: a raise here is caught below and re-enters the retry ladder.
                             last_error = _session_not_ready_error(ret, errcode, errmsg)
                             break
                         if ret != RATE_LIMIT_ERRCODE and errcode != RATE_LIMIT_ERRCODE:
                             raise _ILinkRejected(f"iLink sendmessage error: ret={ret} errcode={errcode} errmsg={errmsg or 'unknown error'}")
                         # Keep a descriptive error for when the loop exhausts while still limited.
-                        last_error = RuntimeError(f"iLink sendmessage rate limited: ret={ret} errcode={errcode} errmsg={errmsg or 'rate limited'}")
+                        last_error = _RateLimitedError(f"iLink sendmessage rate limited: ret={ret} errcode={errcode} errmsg={errmsg or 'rate limited'}")
                         if self._record_rate_limit_event():
-                            last_error = RuntimeError(
+                            last_error = _RateLimitedError(
                                 f"iLink sendmessage rate limited (ret={ret} errcode={errcode} errmsg={errmsg or 'rate limited'}); "
                                 f"cooldown active for {self._rate_limit_cooldown_remaining():.1f}s")
                             break
@@ -1424,7 +1749,7 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
                     self._rate_limit_circuit_until = 0.0
                     if stale_token is not None:
                         await self._discard_refused_token(chat_id, stale_token)
-                    return context_token
+                    return context_token, _extract_server_message_id(resp, client_id)
                 except Exception as exc:
                     last_error = exc
                     delivery_unknown = delivery_unknown or not isinstance(exc, _UNDELIVERED_SEND_ERRORS)
@@ -1448,14 +1773,19 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         raw = result.raw_response
         return (isinstance(raw, dict) and bool(raw.get("delivery_uncertain"))) or _SESSION_NOT_READY in (result.error or "")
 
-    def _send_failure(self, label: str, chat_id: str, exc: Exception, *, retryable: bool = False) -> SendResult:
-        """Log and wrap a failed send; the shown text may echo the proxy URL, so it is redacted the same way."""
+    def _send_failure(self, label: str, chat_id: str, exc: Exception, *, retryable: bool = False, hold: bool = False) -> SendResult:
+        """Log and wrap a failed send; the shown text may echo the proxy URL, so it is redacted the same way.
+        ``hold``: a text of which nothing arrived, so Hermes may keep it and send all of it once the peer writes."""
         shown = describe_proxy_error(exc, env_proxy_for_redaction(self._base_url, self._cdn_base_url, trust_env=gateway_trust_env())) or str(exc)
+        if hold and PEER_WAIT_ERROR and isinstance(exc, _SessionNotReadyError):
+            shown = f"{PEER_WAIT_ERROR}: {shown}"
         logger.error("[%s] %s failed to=%s: %s", self.name, label, _safe_id(chat_id), shown)
         uncertain = isinstance(exc, _DeliveryUnknownError)
+        # Core's own 2 s and 4 s retries would both fall into our pause: say how long it lasts.
+        pause = self._rate_limit_cooldown_remaining() if isinstance(exc, _RateLimitedError) else 0.0
         return SendResult(
             success=False, error=shown, raw_response={"delivery_uncertain": True} if uncertain else None,
-            retryable=retryable and not uncertain)
+            retryable=retryable and not uncertain, retry_after=pause or None)
 
     async def _discard_refused_token(self, chat_id: str, token: str) -> None:
         """iLink refused ``token`` and then accepted the same payload without it: forget it (persistently)."""
@@ -1493,6 +1823,11 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             final_content = final_content.replace(token, original)
         return local_files, final_content
 
+    def _can_index_outbound(self, chat_id: str) -> bool:
+        if chat_id in self._known_group_chats:
+            return True
+        return self._is_sender_authorized(chat_id, "dm", chat_id) is not False
+
     async def send(self, chat_id: str, content: str, reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> SendResult:
         if not self._send_session or not self._token:
             return SendResult(success=False, error="Not connected")
@@ -1507,25 +1842,31 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             local_files, final_content = self._extract_local_files_preserving_image_tags(cleaned_content)
             deliveries = [(p, v, "media") for p, v in self.filter_media_delivery_paths(media_files)]
             deliveries += [(p, False, "local file") for p in self.filter_local_delivery_paths(local_files)]
+        landed = False  # a file that is (or may be) in the chat already: the whole reply must not be sent again
         try:
             for path, is_voice, label in deliveries:
                 ext = Path(path).suffix.lower()
                 sender, key = next(((m, k) for exts, m, k in _OUTBOUND_BY_EXT if is_voice or ext in exts), ("send_document", "file_path"))
                 try:
-                    await getattr(self, sender)(chat_id=chat_id, metadata=metadata, **{key: path})
+                    sent = await getattr(self, sender)(chat_id=chat_id, metadata=metadata, **{key: path})
+                    landed = landed or sent.success or bool((sent.raw_response or {}).get("delivery_uncertain"))
                 except Exception as exc:
                     logger.warning("[%s] %s delivery failed for %s: %s", self.name, label, path, exc)
             # Image tags reach send() only from send_message/cron (core's reply paths deliver them first):
             # send each natively (send_image falls back to the URL as text), and keep the tag as text
             # when that fails, so the image is never silently lost. Their ids seed the text chunks' delivered list.
             delivered: list[str] = []
+            delivered_count = 0
             for url, alt in images.items():
                 try:
                     result = await self.send_image(chat_id, url, alt, metadata=metadata)
                 except Exception as exc:
                     logger.warning("[%s] image delivery failed for %s: %s", self.name, url, exc)
                     continue
+                landed = landed or result.success or bool((result.raw_response or {}).get("delivery_uncertain"))
                 if result.success:
+                    delivered_count += 1 + len(result.continuation_message_ids)
+                    delivered.extend(result.continuation_message_ids)
                     if result.message_id:
                         delivered.append(result.message_id)
                     for pattern in _image_tag_patterns(url):
@@ -1536,27 +1877,35 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             return self._send_failure("send", chat_id, exc)
         # One client_id per chunk, fixed up front: a resumed tail re-sends its chunks under the same ids.
         pending = [(chunk, f"hermes-weixin-{uuid.uuid4().hex}") for chunk in chunks]
-        return await self._send_text_chunks(chat_id, context_token, pending, delivered)
+        return await self._send_text_chunks(chat_id, context_token, pending, delivered, delivered_count, delivered_count + len(pending), hold=not landed)
 
     async def _send_text_chunks(
         self, chat_id: str, context_token: Optional[str], pending: list[tuple[str, str]], delivered: list[str],
+        delivered_count: int, total_chunks: int, hold: bool = False,
     ) -> SendResult:
         """Send ``(chunk, client_id)`` pairs in order, appending each landed id to ``delivered`` (pre-seeded with the
         head's ids on resume). The first failure stops the loop and returns :meth:`_with_partial_send`'s result."""
+        last_id = delivered[-1] if delivered else None
         for idx, (chunk, client_id) in enumerate(pending):
             try:
-                context_token = await self._send_text_chunk(chat_id=chat_id, chunk=chunk, context_token=context_token, client_id=client_id)
+                context_token, server_id = await self._send_text_chunk(chat_id=chat_id, chunk=chunk, context_token=context_token, client_id=client_id)
             except Exception as exc:
                 retryable = aiohttp is not None and isinstance(exc, aiohttp.ClientConnectorError)
-                failure = self._send_failure("send", chat_id, exc, retryable=retryable)
-                return self._with_partial_send(failure, pending[idx:], delivered)
-            delivered.append(client_id)
+                failure = self._send_failure("send", chat_id, exc, retryable=retryable, hold=hold and idx == 0)
+                return self._with_partial_send(failure, pending[idx:], delivered, delivered_count + idx, total_chunks)
+            last_id = server_id
+            if server_id:
+                delivered.append(server_id)
+            if server_id and self._can_index_outbound(chat_id):
+                await _record_message(self._account_id, chat_id, server_id, chunk)
             if idx < len(pending) - 1 and self._send_chunk_delay_seconds > 0:
                 await asyncio.sleep(self._send_chunk_delay_seconds)
-        return SendResult(success=True, message_id=delivered[-1] if delivered else None)
+        return SendResult(success=True, message_id=last_id, continuation_message_ids=tuple(delivered[:-1] if last_id else delivered))
 
     @staticmethod
-    def _with_partial_send(result: SendResult, remaining: list[tuple[str, str]], delivered: list[str]) -> SendResult:
+    def _with_partial_send(
+        result: SendResult, remaining: list[tuple[str, str]], delivered: list[str], delivered_count: int, total_chunks: int,
+    ) -> SendResult:
         """Mark a split-send failure with core's partial-delivery contract (the keys Telegram sets): after earlier
         chunks landed it is ``partial_overflow``, so no caller re-sends the visible head. ``remaining`` starts at the
         chunk that failed. iLink refused it: it and the rest are ``undelivered_chunks``. Its delivery is unknown
@@ -1567,10 +1916,10 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         resumable = remaining[1:] if uncertain else remaining
         if uncertain and resumable:
             raw["unattempted_chunks"] = tuple(chunk for chunk, _ in resumable)
-        if delivered:
+        if delivered_count:
             raw.update({
-                "partial_overflow": True, "delivered_chunks": len(delivered), "total_chunks": len(delivered) + len(remaining),
-                "last_message_id": delivered[-1], "delivered_message_ids": tuple(delivered)})
+                "partial_overflow": True, "delivered_chunks": delivered_count, "total_chunks": total_chunks,
+                "last_message_id": delivered[-1] if delivered else None, "delivered_message_ids": tuple(delivered)})
             if not uncertain:
                 raw["undelivered_chunks"] = tuple(chunk for chunk, _ in resumable)
         if raw.get("undelivered_chunks") or raw.get("unattempted_chunks"):
@@ -1590,7 +1939,7 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             return None
         return await self._send_text_chunks(
             chat_id, self._token_store.get(self._account_id, chat_id), list(zip(chunks, client_ids)),
-            list(raw.get("delivered_message_ids") or ()))
+            list(raw.get("delivered_message_ids") or ()), raw.get("delivered_chunks", 0), raw.get("total_chunks", len(chunks)))
 
     async def _ensure_typing_ticket(self, chat_id: str) -> Optional[str]:
         """Return a valid typing ticket, refreshing via getConfig once the 600s TTL evicts it —
@@ -1641,7 +1990,7 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         if not self._send_session or not self._token:
             return SendResult(success=False, error="Not connected")
         try:
-            return SendResult(success=True, message_id=await self._send_file(chat_id, path, caption, **kwargs))
+            return await self._send_file(chat_id, path, caption, **kwargs)
         except Exception as exc:
             return self._send_failure(label, chat_id, exc)
 
@@ -1668,7 +2017,7 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             handle.write(data)
             return handle.name
 
-    async def _send_file(self, chat_id: str, path: str, caption: str, force_file_attachment: bool = False) -> str:
+    async def _send_file(self, chat_id: str, path: str, caption: str, force_file_attachment: bool = False) -> SendResult:
         assert self._send_session is not None and self._token is not None
         media_type, item_builder = self._outbound_media_builder(path, force_file_attachment=force_file_attachment)
         filekey, aes_key = secrets.token_hex(16), secrets.token_bytes(16)
@@ -1680,16 +2029,19 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             with open(ciphertext_path, "wb") as cipher_out:  # off the event loop: a large file takes seconds
                 rawsize, rawfilemd5, ciphertext_size = await asyncio.to_thread(_encrypt_file_to_fd, path, cipher_out, aes_key)
             async def _grant_upload_url() -> str:
-                upload_response = await _get_upload_url(
-                    self._send_session, base_url=self._base_url, token=self._token, to_user_id=chat_id, media_type=media_type, filekey=filekey,
-                    rawsize=rawsize, rawfilemd5=rawfilemd5, filesize=ciphertext_size, aeskey_hex=aes_key.hex())
-                upload_param = str(upload_response.get("upload_param") or "")
-                # Prefer upload_full_url (direct CDN), else construct from upload_param. Both use POST — PUT 404s on the CDN.
-                url = str(upload_response.get("upload_full_url") or "") or (upload_param and (
-                    f"{self._cdn_base_url.rstrip('/')}/upload?encrypted_query_param={quote(upload_param, safe='')}&filekey={quote(filekey, safe='')}"))
-                if not url:
-                    raise RuntimeError(f"getUploadUrl returned neither upload_param nor upload_full_url: {upload_response}")
-                return url
+                # Some accounts get no usable upload without the conversation token (#80166); an old token must not
+                # cost an upload that works without one.
+                for grant_token in dict.fromkeys((self._token_store.get(self._account_id, chat_id), None)):
+                    upload_response = await _get_upload_url(
+                        self._send_session, base_url=self._base_url, token=self._token, to_user_id=chat_id, media_type=media_type, filekey=filekey,
+                        rawsize=rawsize, rawfilemd5=rawfilemd5, filesize=ciphertext_size, aeskey_hex=aes_key.hex(), context_token=grant_token)
+                    upload_param = str(upload_response.get("upload_param") or "")
+                    # Prefer upload_full_url (direct CDN), else construct from upload_param. Both use POST — PUT 404s on the CDN.
+                    url = str(upload_response.get("upload_full_url") or "") or (upload_param and (
+                        f"{self._cdn_base_url.rstrip('/')}/upload?encrypted_query_param={quote(upload_param, safe='')}&filekey={quote(filekey, safe='')}"))
+                    if url:
+                        return url
+                raise RuntimeError(f"getUploadUrl returned neither upload_param nor upload_full_url: {upload_response}")
             encrypted_query_param = await _upload_ciphertext(
                 self._send_session, ciphertext_path=ciphertext_path, upload_url=await _grant_upload_url(), refresh_upload_url=_grant_upload_url)
         finally:
@@ -1703,39 +2055,50 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         if media_type == MEDIA_VOICE and path.endswith(".silk"):
             item_kwargs.update(encode_type=6, sample_rate=24000, bits_per_sample=16)
         item_lists: list[list[dict[str, Any]]] = [[item_builder(**item_kwargs)]]
+        caption = self.format_message(caption)
         if caption:
-            item_lists.insert(0, [{"type": ITEM_TEXT, "text_item": {"text": self.format_message(caption)}}])
-        last_message_id = ""
+            item_lists.insert(0, [{"type": ITEM_TEXT, "text_item": {"text": caption}}])
+        earlier_ids: list[str] = []
         stale_token: Optional[str] = None
         for item_list in item_lists:
-            last_message_id = f"hermes-weixin-{uuid.uuid4().hex}"
+            client_id = f"hermes-weixin-{uuid.uuid4().hex}"
             while True:
                 try:
                     resp = await _send_items(
                         self._send_session, base_url=self._base_url, token=self._token, to=chat_id, item_list=item_list,
-                        context_token=context_token, client_id=last_message_id)
+                        context_token=context_token, client_id=client_id)
                 except _UNDELIVERED_SEND_ERRORS:
                     raise
                 except Exception as exc:  # the upload legs above are pre-send; only this request may have landed
                     raise _DeliveryUnknownError(exc) from exc
                 ret, errcode = (resp.get("ret"), resp.get("errcode")) if resp and isinstance(resp, dict) else (None, None)
                 if (ret is None or ret == 0) and (errcode is None or errcode == 0):
+                    server_message_id = _extract_server_message_id(resp, client_id)
+                    if server_message_id:
+                        if item_list[0]["type"] == ITEM_TEXT:
+                            earlier_ids.append(server_message_id)
+                            if self._can_index_outbound(chat_id):
+                                await _record_message(self._account_id, chat_id, server_message_id, caption)
+                        elif self._can_index_outbound(chat_id):
+                            mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+                            await _record_message(self._account_id, chat_id, server_message_id, caption, [(path, mime)])
                     break
                 # Same stale-session fallback as _send_text_chunk: re-send once without context_token. Dropping the
                 # token for this send also covers the remaining item lists (caption, then media) and bounds this loop;
                 # the stored token is discarded only once a tokenless send is accepted.
-                if _is_session_expired(resp, ret, errcode) and context_token:
+                errmsg = resp.get("errmsg") or resp.get("msg")
+                unready = _is_unready_send(ret, errcode, errmsg)
+                if (unready or SESSION_EXPIRED_ERRCODE in (ret, errcode)) and context_token:
                     stale_token, context_token = context_token, None
                     logger.warning("[%s] session expired for %s; re-sending media without context_token", self.name, _safe_id(chat_id))
                     continue
-                errmsg = resp.get("errmsg") or resp.get("msg")
-                if _is_stale_session_ret(ret, errcode, errmsg):
+                if unready:
                     raise _session_not_ready_error(ret, errcode, errmsg)
                 raise RuntimeError(f"iLink sendmessage error: ret={ret} errcode={errcode} errmsg={errmsg or 'unknown error'}")
             if stale_token is not None:
                 await self._discard_refused_token(chat_id, stale_token)
                 stale_token = None
-        return last_message_id
+        return SendResult(success=True, message_id=server_message_id, continuation_message_ids=tuple(earlier_ids))
 
     def _outbound_media_builder(self, path: str, force_file_attachment: bool = False):
         if force_file_attachment:
@@ -1761,18 +2124,32 @@ async def _deliver_direct(
     adapter: WeixinAdapter, chat_id: str, message: str, media_files: Optional[list[tuple[str, bool]]], context_token: Optional[str],
 ) -> dict[str, Any]:
     last_result: Optional[SendResult] = None
+    earlier_ids: list[str] = []
     cleaned = adapter.format_message(message)
     if cleaned:
         last_result = await adapter.send(chat_id, cleaned)
         if not last_result.success:
             return {"error": f"Weixin send failed: {last_result.error}"}
+    result: dict[str, Any] = {"success": True, "platform": "weixin", "chat_id": chat_id, "context_token_used": bool(context_token)}
     for media_path, _is_voice in media_files or []:
         sender = adapter.send_image_file if Path(media_path).suffix.lower() in _DIRECT_IMAGE_EXTS else adapter.send_document
-        last_result = await sender(chat_id, media_path)
-        if not last_result.success:
-            return {"error": f"Weixin media send failed: {last_result.error}"}
+        media_result = await sender(chat_id, media_path)
+        if not media_result.success:
+            result = {"error": f"Weixin media send failed: {media_result.error}"}
+            break
+        if last_result:
+            earlier_ids.extend(last_result.continuation_message_ids)
+            if last_result.message_id:
+                earlier_ids.append(last_result.message_id)
+        last_result = media_result
     message_id = last_result.message_id if last_result else None
-    return {"success": True, "platform": "weixin", "chat_id": chat_id, "message_id": message_id, "context_token_used": bool(context_token)}
+    if message_id or "error" not in result:
+        result["message_id"] = message_id
+    if last_result:
+        earlier_ids.extend(last_result.continuation_message_ids)
+    if earlier_ids:
+        result["continuation_message_ids"] = tuple(earlier_ids)
+    return result
 
 
 async def send_weixin_direct(
@@ -1903,7 +2280,7 @@ def interactive_setup() -> None:
     print()
     _print_info_lines(
         "  1. Hermes will open Tencent iLink QR login in this terminal.",
-        "  2. Use WeChat to scan and confirm the QR code.",
+        "  2. Use WeChat to scan and confirm the QR code. If WeChat shows a number, type it here.",
         "  3. Hermes will store the returned account_id/token in ~/.hermes/.env.",
         "  4. This adapter supports native text, image, video, and document delivery.",
     )
@@ -1988,7 +2365,7 @@ _PLATFORM_HINT = (
     "supported, and other files arrive as downloadable documents. You can also include image URLs in markdown "
     "format ![alt](url) and they will be downloaded and sent as native media when possible."
 )
-_SEND_TARGET_RE = re.compile(r"^\s*((?:wxid|gh|v\d+|wm|wb)_[A-Za-z0-9_-]+|[A-Za-z0-9._-]+@chatroom|filehelper)\s*$")
+_SEND_TARGET_RE = re.compile(r"^\s*((?:wxid|gh|v\d+|wm|wb)_[A-Za-z0-9_-]+|[A-Za-z0-9._-]+@(?:chatroom|im\.wechat)|filehelper)\s*$")
 
 
 def _standalone_send_policy() -> StandaloneSendPolicy:

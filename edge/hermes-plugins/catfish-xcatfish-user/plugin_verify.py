@@ -173,9 +173,10 @@ _PATCH_TARGETS = [
     # P61b: 摘要篇幅上限 —— 包 ContextCompressor._build_summary_prompt
     ("agent.context_compressor", "ContextCompressor", "attr"),
     # P61c: 摘要请求里的工具调用改成文字 —— 换 typed_summary_messages / TYPED_TURNS_POINTER
-    # (定义它的模块 v1.1.2 搬了家, context_compressor 新旧版都从顶层导入它们, 认这里; 换在哪见 _typed_input_modules)
-    ("agent.context_compressor", "typed_summary_messages", "attr"),
-    ("agent.context_compressor", "TYPED_TURNS_POINTER", "attr"),
+    # (v1.1.2 起真正用它的是 agent.compaction.summary, v1.1.3 起 context_compressor 不再导入它;
+    #  更老的只有 context_compressor 有。「|」= 有一处在就行, 跟 _typed_input_modules 认的两处一样)
+    ("agent.compaction.summary|agent.context_compressor", "typed_summary_messages", "attr"),
+    ("agent.compaction.summary|agent.context_compressor", "TYPED_TURNS_POINTER", "attr"),
     # P66: api 对话的员工消息别存成 internal_notification —— 包 display_kind_for_event
     # (run_turn 里是 from-import, 静态检查看不到; 运行时 patch 两处都换)
     ("gateway.response_filters", "display_kind_for_event", "func"),
@@ -443,7 +444,7 @@ def _verify_patch_targets() -> None:
             if not _check_attr_in_file(weixin_file, attr):
                 missing.append(f"{weixin_file}:{attr} (expected {kind})")
             continue
-        if not _check_attr_in_source(module_path, attr):
+        if not any(_check_attr_in_source(m, attr) for m in module_path.split("|")):
             missing.append(f"{module_path}.{attr} (expected {kind})")
     if weixin_skipped:
         logger.warning(

@@ -52,7 +52,7 @@ def main() -> None:
 
     async def go() -> None:
         with gate._lock:
-            gate._gateway_queues["s1"] = [types.SimpleNamespace(data={})]
+            gate._gateway_queues["s1"] = [types.SimpleNamespace(data={}, ended=None)]  # ended: v1.1.3 起要看提问的人还在不在等
         task = asyncio.create_task(runner._run_agent_notify_long_running(None, ctx, [None]))
         await asyncio.sleep(0.6)
         report("真审批队列里有在等的: 不说", not sent)

@@ -247,6 +247,10 @@ def install() -> bool:
     except Exception:  # noqa: BLE001
         logger.warning("微信补发: 没数上发了几条 (补发照常, 只是可能占掉回答的额度)", exc_info=True)
     try:
+        _sibling("weixin_held").install(_quota, _sibling("weixin_compat").when_adapter_module)
+    except Exception:  # noqa: BLE001
+        logger.warning("微信补回答没装上 (定时任务的补发照常)", exc_info=True)
+    try:
         _invite().install()
     except Exception:  # noqa: BLE001
         logger.warning("微信推送: 结尾那一句没装上 (推送和补发照常)", exc_info=True)

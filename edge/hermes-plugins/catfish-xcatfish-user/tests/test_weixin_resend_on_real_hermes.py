@@ -43,6 +43,7 @@ MUST_RUN = (
     "带上 attach_to_session 后 hermes 认: 推送会记进这个微信号的对话",
     "gateway.mirror.mirror_to_session 还是这组参数",
     "条数统计装在网关真正用的微信模块上",
+    "定时任务的推送没有同时留在上游 (不会发两遍)",
     "员工的回答每次都先送到, 补发后还剩 2 条以上",
     "日报分几次补完, 每行正好一次, 失败补推那份不重复发",
     "两个任务的没送达状态都清掉了",
@@ -57,7 +58,8 @@ MUST_RUN = (
 @pytest.fixture(scope="module")
 def results(tmp_path_factory):
     home = tmp_path_factory.mktemp("hermes-home")
-    env = {"HOME": str(home), "HERMES_HOME": str(home / ".hermes"), "PATH": "/usr/bin:/bin"}
+    env = {"HOME": str(home), "HERMES_HOME": str(home / ".hermes"), "PATH": "/usr/bin:/bin",
+           "HERMES_STATE_DB_GUARD_BYPASS": "1"}  # 从 pytest 起的子进程, 用的是临时 HERMES_HOME
     proc = subprocess.run(
         [str(HERMES_PY), "-I", str(DRIVER), str(HERMES_ROOT), str(PLUGIN_DIR)],
         cwd=home, env=env, capture_output=True, text=True, timeout=600,

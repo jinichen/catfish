@@ -58,7 +58,7 @@ INTENTIONALLY_ADDED: dict[str, str] = {
         "11/27 加 (hermes v0.23 跑 api 排队那一轮时 event.internal=True, 员工的话被存成 internal_notification,\n"
         "Companion 把它折成「系统提示」)。只改正在跑的 api 提交那一轮自己的 display_kind, 其它 internal 事件不动。"
     ),
-    "_patch_p70_vision_tiles": (
+    "_patch_p71_vision_tiles": (
         "12/31 加 (A1 施工图整张看, 编号读错一半还不说看不清; 单边超 8000 像素的图 DeepSeek 直接拒收)。\n"
         "改了什么: 先占住 tools.vision_tools.async_call_llm (上游用到时才填), 大而且像图纸 / 表格的图换成「整图 + 12 块」一次发。\n"
         "影响面: 只有看图工具那一次辅助调用, 图多 token 约 12 倍; 照片和一般截图原样。模型不收就退回整图。\n"

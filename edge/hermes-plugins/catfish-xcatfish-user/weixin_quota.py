@@ -29,13 +29,25 @@ _FOOTER_RE = re.compile(r"\n+To stop or manage this job, send me a new message \
 
 _lock = threading.Lock()
 _used: dict[str, int] = {}
+#: 这句话到的时候已经归零过的 (weixin_held: 分发前先补旧回答), 分发时不再归零, 不然补掉的几条就漏数了
+_counted: set[str] = set()
 _partial: Optional[tuple[float, str]] = None
 
 
 def reset(chat_id: Any) -> None:
-    """员工说话了: 重新从 0 数。"""
+    """员工说话了: 重新从 0 数 (这句话已经归零过的就不再归)。"""
+    with _lock:
+        if str(chat_id) in _counted:
+            _counted.discard(str(chat_id))
+            return
+        _used[str(chat_id)] = 0
+
+
+def inbound(chat_id: Any) -> None:
+    """员工的话刚到、还没分发: 现在就归零, 分发时的 reset 不再归一次。"""
     with _lock:
         _used[str(chat_id)] = 0
+        _counted.add(str(chat_id))
 
 
 def add(chat_id: Any, n: int = 1) -> None:

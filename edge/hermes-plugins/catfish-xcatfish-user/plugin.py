@@ -170,7 +170,7 @@ _patch_p58_locale_zh = plugin_locale_zh._patch_p58_locale_zh  # noqa: F401  (re-
 plugin_failure_copy_zh = _import_sibling("plugin_failure_copy_zh")
 _patch_p62_failure_copy_zh = plugin_failure_copy_zh._patch_p62_failure_copy_zh  # noqa: F401  (re-export · 见 plugin_failure_copy_zh.py)
 plugin_vision_tiles = _import_sibling("plugin_vision_tiles")
-_patch_p70_vision_tiles = plugin_vision_tiles._patch_p70_vision_tiles  # noqa: F401  (re-export · 见 plugin_vision_tiles.py)
+_patch_p71_vision_tiles = plugin_vision_tiles._patch_p71_vision_tiles  # noqa: F401  (re-export · 见 plugin_vision_tiles.py)
 plugin_bridge_promoted = _import_sibling("plugin_bridge_promoted")
 _patch_p53_bridge_promoted_catfish_tools = plugin_bridge_promoted._patch_p53_bridge_promoted_catfish_tools  # noqa: F401  (re-export · 见 plugin_bridge_promoted.py)
 
@@ -464,8 +464,8 @@ def _apply_patches() -> None:
     _try_patch(_patch_p66_api_turn_display_kind, "P66: _patch_p66_api_turn_display_kind 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
     # P67 (12/24 hermes v1.1.0): 聊天里建定时任务多了同意闸 —— 不收窄工具, 微信里亲口要的直接建, 其余弹中文卡。
     _try_patch(_patch_p67_cron_consent, "P67: _patch_p67_cron_consent 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
-    # P70 (12/31): 看图工具遇到图纸 / 大表格这种大图, 整图 + 切 12 块放大一次发; 单边超 8000 像素的先缩 (DeepSeek 直接拒收)。
-    _try_patch(_patch_p70_vision_tiles, "P70: _patch_p70_vision_tiles 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
+    # P71 (12/31): 看图工具遇到图纸 / 大表格这种大图, 整图 + 切 12 块放大一次发; 单边超 8000 像素的先缩 (DeepSeek 直接拒收)。
+    _try_patch(_patch_p71_vision_tiles, "P71: _patch_p71_vision_tiles 顶层异常 (跳过, 不阻塞 hermes 启动): %s")
     # P50 (10/6 林舟"中间有三次任务停下来了"): 模型回了一句"逐项目比对。"这种
     # 打算、没调工具、finish_reason=stop, 回合就结束了 —— 10/5 一晚三次。hermes
     # 没有"承诺了动作却没动作"的续跑 (v0.22 原生续跑只认英文 / 泰文), 这里替员工按最多两次「继续」。
