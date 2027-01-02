@@ -91,6 +91,9 @@ const BAKED_WEIXIN_PROGRESS: &str =
 /// 1/2 P72: 没发到微信的回答, 员工下次说话时按剩余条数补
 const BAKED_WEIXIN_HELD: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_held.py");
+/// 1/2 P73: 微信语音先用腾讯转好的文字, 没有再用随包小模型转
+const BAKED_WEIXIN_VOICE: &str =
+    include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_voice.py");
 const BAKED_WEIXIN_SWITCH: &str =
     include_str!("../../../../hermes-plugins/catfish-xcatfish-user/weixin_switch.py");
 // 10/24 数据外发记录: hermes 出口挂钩, 带内容 / 发第三方的请求记进 outbound_log.db
@@ -248,6 +251,7 @@ pub(crate) const BAKED_FILES: &[(&str, &str)] = &[
     ("weixin_progress.py", BAKED_WEIXIN_PROGRESS),
     ("weixin_switch.py", BAKED_WEIXIN_SWITCH),
     ("weixin_held.py", BAKED_WEIXIN_HELD),
+    ("weixin_voice.py", BAKED_WEIXIN_VOICE),
     ("egress_log.py", BAKED_EGRESS_LOG),
     ("central_tls.py", BAKED_CENTRAL_TLS),
     ("hermes_token_renewal.py", BAKED_HERMES_TOKEN_RENEWAL),

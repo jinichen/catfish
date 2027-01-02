@@ -94,6 +94,9 @@ tar tzf "$RESOURCES/cpython-${PYTHON_VERSION}-embed.tar.gz" | tr -d '\r' | grep 
     || { echo "❌ Windows Python 包里没有 python/python.exe (pbs 布局变了?)"; exit 1; }
 echo "  OK uv.exe · cpython-${PYTHON_VERSION}-embed.tar.gz"
 
+# 1.3.64: 小语音模型 (聊天框 🎤 + 微信语音), 见 services/speech_pack.rs
+bash "$SCRIPT_DIR/build-speech-pack.sh" "$TARGET" "$RESOURCES/catfish-speech.tar.gz" "$HOST_PY"
+
 echo ""
 echo "=== [3/6] hermes 源码 $HERMES_TAG + catfish 插件 ==="
 HERMES_SRC="$WORK/hermes-agent-src"

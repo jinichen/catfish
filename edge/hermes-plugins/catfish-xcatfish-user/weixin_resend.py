@@ -262,6 +262,10 @@ def install() -> bool:
         _sibling("weixin_switch").install(lambda: _sibling("media_gen"))
     except Exception:  # noqa: BLE001
         logger.warning("微信换模型说明没装上 (回答照常)", exc_info=True)
+    try:
+        _sibling("weixin_voice").install(_sibling("weixin_compat").when_adapter_module)
+    except Exception:  # noqa: BLE001
+        logger.warning("微信语音没装上 (文字消息照常)", exc_info=True)
     return True
 
 

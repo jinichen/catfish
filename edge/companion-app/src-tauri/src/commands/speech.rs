@@ -7,7 +7,7 @@
 //!
 //! 现在:
 //!   录音 = services::meeting_recorder (进程内 cpal, 系统默认麦克风, 10 分钟上限)
-//!   转写 = 会议组件包 (FunASR) 的 meeting_asr.py, `--speakers 0` 不分说话人
+//!   转写 (上传的录音) = 会议组件包 (FunASR) 的 meeting_asr.py, `--speakers 0` 不分说话人
 //!   解码 = macOS 自带 afconvert / Windows 组件包里的 PyAV (上传的 mp3 / m4a / 视频音轨 → 16k wav)
 //!
 //! 10/2: Windows 也开了 (原来非 macOS 一律"只支持 macOS")。录音本来就是 cpal 跨平台,
@@ -15,8 +15,10 @@
 //!
 //! 命令名和返回形状不变, 聊天输入框一行不用改。(录屏学习的旁白原来也用它, 10/20 录屏学习拿掉。)
 //!
-//! 冷启动耗时: 实测 6 秒语音约 18 秒出字 (其中加载模型 ~17 秒) —— 跟原来 whisper
-//! medium 差不多 (9/29 日志: 停止到出字 16 秒)。常驻进程能降到 1 秒内, 另记。
+//! 1.3.64: 聊天框 🎤 改用随包的小模型 (services::speech_pack) —— 不用先装 2 GB 的会议组件包,
+//! 说完不到 1 秒出字 (原来每次要先加载模型, 6 秒的话等 ~18 秒)。小模型不在 (被杀毒软件隔离 /
+//! 开发构建没解过) 而会议组件包装了的, 照旧用会议组件包。上传的录音、会议转写不变;
+//! 外语练习的中 / 英文装了会议组件包就还用它 (读错要听得出来), 没装才用小模型。
 //!
 //! ⚠ 录音器全局只有一个, 会议录音也用它: 停 / 取消前先确认在录的是**语音输入自己的
 //! 目录**, 绝不能把一场正在录的会议停掉。
@@ -29,7 +31,7 @@ mod imp {
 
     use crate::services::meeting_asr::{self as asr, AudioInput, TranscribeArgs};
     use crate::services::meeting_recorder as rec;
-    use crate::services::meeting_store;
+    use crate::services::{meeting_audio, meeting_store, speech_pack};
 
     /// 语音输入最长 10 分钟 (说一段话, 不是开会)。
     const DICTATE_MAX_SECS: u32 = 600;
@@ -47,8 +49,34 @@ mod imp {
             .ok_or_else(|| "语音转文字要先在「会议」页下载并安装会议组件包 (一次就好)".to_string())
     }
 
+    /// 能不能转语音输入: 小模型或者会议组件包, 有一个就行。
+    fn need_dictation() -> Result<(), String> {
+        let home = meeting_store::home()?;
+        if speech_pack::installed(&home).is_some() || asr::installed(&home).is_some() {
+            return Ok(());
+        }
+        Err("语音识别的程序不在 (可能被杀毒软件拦了)。重开一次鲶鱼会自动补上; 还不行就把鲶鱼加进杀毒软件的信任名单".into())
+    }
+
+    /// 一段话 → 文字。小模型出错时, 装了会议组件包的再用它转一遍 (话已经说完了, 别让员工重说)。
+    fn dictation_text(dir: &Path) -> Result<String, String> {
+        let home = meeting_store::home()?;
+        let Some(pack) = speech_pack::installed(&home) else {
+            return transcribe(AudioInput::Dir(dir));
+        };
+        match speech_pack::transcribe_wavs(&pack, &meeting_audio::list_segments(dir)) {
+            Ok(t) if t.is_empty() => Err("没识别出文字 (音频太短 / 没有人声?)".into()),
+            Ok(t) => Ok(t),
+            Err(e) if asr::installed(&home).is_some() => {
+                log::warn!("[speech] 小模型没转成, 改用会议组件包: {e}");
+                transcribe(AudioInput::Dir(dir))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     pub(super) fn start() -> Result<(), String> {
-        need_asr()?;
+        need_dictation()?;
         let st = rec::status();
         if st.recording {
             return Err(if is_dictating() { "已经在录音中, 先停止".into() } else { "会议正在录音, 结束会议录音后再用语音输入".into() });
@@ -61,6 +89,10 @@ mod imp {
 
     /// 停录音并转写; 阻塞 (调用方放 spawn_blocking)。
     pub(super) fn stop_and_transcribe() -> Result<String, String> {
+        stop_and(dictation_text)
+    }
+
+    fn stop_and(to_text: impl FnOnce(&Path) -> Result<String, String>) -> Result<String, String> {
         if !is_dictating() {
             return Err("没在语音输入".into());
         }
@@ -70,7 +102,7 @@ mod imp {
             if sum.seconds < 0.5 {
                 return Err("录音太短".to_string());
             }
-            transcribe(AudioInput::Dir(&dir))
+            to_text(&dir)
         })();
         let _ = std::fs::remove_dir_all(&dir);
         result
@@ -80,7 +112,10 @@ mod imp {
     pub(super) fn stop_and_transcribe_lang(language: &str) -> Result<String, String> {
         use crate::services::meeting_asr_hq as hq;
         if !hq::clip_needs_hq(language) {
-            return stop_and_transcribe();
+            return stop_and(|dir| match need_asr() {
+                Ok(_) => transcribe(AudioInput::Dir(dir)),
+                Err(_) => dictation_text(dir),
+            });
         }
         let home = meeting_store::home()?;
         let Some(inst) = hq::installed(&home) else {

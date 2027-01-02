@@ -21,6 +21,10 @@ License 2.0 and remain available under those terms.
 | `edge/hermes-plugins/hermes-weixin/` | Nous Research | MIT (目录内 LICENSE) |
 | `skills/creative/huashu-design/` | alchaincyf | MIT (目录内 LICENSE) |
 | `edge/tool-bridge/src/catfish_tool_bridge/data/a2ui/` 中拷自 A2UI 的目录文件 | a2ui-project | Apache 2.0 (见目录内 NOTICE.md) |
+| `edge/hermes-plugins/catfish-xcatfish-user/tests/fixtures/voice_zh.silk` (只用于测试) | Google FLEURS | CC BY 4.0 |
 | `fonts/opensource/` | 各字体作者 | 见目录内 README |
+
+安装包里的语音输入小模型: [hermes-asr](https://github.com/NousResearch/hermes-asr) 与
+[TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (Apache 2.0)、Silero VAD (MIT), 许可文件随包解到 `~/.catfish/speech/`。
 
 运行时依赖 (hermes-agent、Tauri、React、FastAPI 等) 按各自许可证分发。

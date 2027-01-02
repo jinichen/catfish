@@ -209,6 +209,9 @@ for script in (APP / "scripts" / "build-msi-local.ps1",
     text = script.read_text(encoding="utf-8")
     if "build_edge_runtime.py" not in text:
         bad("R7", script.relative_to(REPO).as_posix(), "没调 build_edge_runtime.py —— 包里不会有 tool-bridge / local-search / 文件解析脚本")
+    # 1.3.64: 小语音模型; Windows 两处经由 build-windows-hermes-resources.sh 调
+    if "build-speech-pack.sh" not in text and "build-windows-hermes-resources.sh" not in text:
+        bad("R7", script.relative_to(REPO).as_posix(), "没调 build-speech-pack.sh —— 包里不会有语音输入的小模型")
     # 9/28: hermes 额外依赖三处都得走同一个脚本、读同一份清单 (src-tauri/hermes-extra-packages.txt)。
     # 10/14: 换成 build_hermes_wheelhouse.py (额外包跟 hermes 依赖一起锁版本); Windows 两处经由
     # build-windows-hermes-resources.sh 调它。

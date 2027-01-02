@@ -249,6 +249,7 @@ const CATFISH: &[(Pat, Class, &str)] = &[
     (Exact("meeting-asr"), Rebuild, "会议组件包 (重新下载)"),
     (Exact("meeting-asr-hq"), Rebuild, "高精度转写组件 (重新下载)"),
     (Prefix("edge-runtime"), Rebuild, "运行环境"),
+    (Prefix("speech"), Rebuild, "语音输入的小模型 (随安装包)"),
     (Exact("runtime"), Rebuild, "运行环境"),
     (Exact("venv"), Rebuild, "运行环境"),
     (Exact("bin"), Rebuild, "运行环境"),

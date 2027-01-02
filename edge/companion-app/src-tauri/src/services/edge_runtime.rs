@@ -65,9 +65,9 @@ pub fn file_parse_script(name: &str) -> Option<PathBuf> {
     Some(runtime_root()?.join(FILE_PARSE_DIR).join(name))
 }
 
-fn archive_in(resource_dir: &Path) -> PathBuf {
+pub(crate) fn archive_in(resource_dir: &Path, name: &str) -> PathBuf {
     let platform = if cfg!(windows) { "windows" } else { "mac" };
-    resource_dir.join("resources").join(platform).join(ARCHIVE)
+    resource_dir.join("resources").join(platform).join(name)
 }
 
 fn sha256_file(p: &Path) -> Result<String> {
@@ -77,7 +77,7 @@ fn sha256_file(p: &Path) -> Result<String> {
 
 /// 启动时调一次。任何失败都只 warn —— 缺了这几个组件 Companion 照样能聊天。
 pub fn ensure_extracted(resource_dir: &Path) {
-    match ensure_extracted_at(&archive_in(resource_dir), runtime_root().as_deref()) {
+    match ensure_extracted_at(&archive_in(resource_dir, ARCHIVE), runtime_root().as_deref()) {
         Ok(Some(dir)) => log::info!("[edge-runtime] 已解压新版 tool-bridge / local-search / file-parse → {}", dir.display()),
         Ok(None) => log::debug!("[edge-runtime] 已是最新, 不动"),
         Err(e) => log::warn!(
@@ -88,6 +88,12 @@ pub fn ensure_extracted(resource_dir: &Path) {
 
 /// 返回 `Some(dir)` = 这次解了; `None` = 已是最新 / 包里没带 (开发构建)。
 pub(crate) fn ensure_extracted_at(archive: &Path, root: Option<&Path>) -> Result<Option<PathBuf>> {
+    sync_archive(archive, root, &MUST_EXIST)
+}
+
+/// 归档 → 目录, 按归档指纹决定要不要重解。1.3.64 起小语音模型 (speech_pack.rs) 也用这一份。
+/// 指纹没变但文件少了 (被杀毒软件隔离 / 手工删了) 也重解。
+pub(crate) fn sync_archive(archive: &Path, root: Option<&Path>, must_exist: &[&str]) -> Result<Option<PathBuf>> {
     let Some(root) = root else {
         anyhow::bail!("找不到家目录");
     };
@@ -97,13 +103,14 @@ pub(crate) fn ensure_extracted_at(archive: &Path, root: Option<&Path>) -> Result
     }
     let want = sha256_file(archive)?;
     let have = fs::read_to_string(root.join(STAMP)).unwrap_or_default();
-    if have.trim() == want {
+    if have.trim() == want && must_exist.iter().all(|m| root.join(m).exists()) {
         return Ok(None);
     }
 
-    let parent = root.parent().context("edge-runtime 没有父目录")?;
+    let parent = root.parent().context("解压目标没有父目录")?;
+    let name = root.file_name().and_then(|n| n.to_str()).context("解压目标没有目录名")?;
     fs::create_dir_all(parent)?;
-    let tmp = parent.join("edge-runtime.new");
+    let tmp = parent.join(format!("{name}.new"));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp)?;
 
@@ -120,7 +127,7 @@ pub(crate) fn ensure_extracted_at(archive: &Path, root: Option<&Path>) -> Result
         let _ = fs::remove_dir_all(&tmp);
         anyhow::bail!("tar 解压失败: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    for must in MUST_EXIST {
+    for must in must_exist {
         if !tmp.join(must).exists() {
             let _ = fs::remove_dir_all(&tmp);
             anyhow::bail!("归档里缺 {must} —— 打包脚本坏了?");
@@ -129,7 +136,7 @@ pub(crate) fn ensure_extracted_at(archive: &Path, root: Option<&Path>) -> Result
     fs::write(tmp.join(STAMP), &want)?;
 
     // 换名: 先挪走老的再挪进新的。Windows 上 rename 不能覆盖已存在的目录。
-    let old = parent.join("edge-runtime.old");
+    let old = parent.join(format!("{name}.old"));
     let _ = fs::remove_dir_all(&old);
     if root.exists() {
         fs::rename(root, &old).with_context(|| {

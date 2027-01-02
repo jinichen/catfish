@@ -110,7 +110,7 @@ export default function ChatInput({
   // 用 parseLabel 区分 "正在解析文件" vs "正在转录音频".
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [parseLabel, setParseLabel] = useState<string>("正在解析文件…");
-  // 🎤 语音录音状态 (10/1 起: 进程内录音 + 会议组件包本机转写, 见 speech.rs)
+  // 🎤 语音录音状态 (进程内录音 + 随包小模型本机转写, 见 speech.rs)
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [speechHint, setSpeechHint] = useState<string | null>(null);
@@ -145,9 +145,9 @@ export default function ChatInput({
     }
   }, [pendingPrefill, consumePrefill]);
 
-  // 🎤 录音逻辑 — 全本地 (10/1 起: 进程内录系统默认麦克风 + 会议组件包 FunASR 转写)
+  // 🎤 录音逻辑 — 全本地 (进程内录系统默认麦克风 + 1.3.64 起随包小模型转写)
   // 按下 🎤: invoke speech_start_recording
-  // 再按 🎤: invoke speech_stop_and_transcribe → 文字 append (冷启动约 15-20 秒, 跟原来 whisper medium 相当)
+  // 再按 🎤: invoke speech_stop_and_transcribe → 文字 append (不到 1 秒)
   // (绕过 WKWebView 不支持 navigator.mediaDevices.getUserMedia 的限制)
   async function startRecording() {
     if (isRecording || isTranscribing) return;
@@ -485,7 +485,7 @@ export default function ChatInput({
             store/auto_continue.ts autoContinueDecision —— "正常 stop 但没做完" 前端判断不了。 */}
         <AutoContinueToggleButton isStreaming={isStreaming} />
 
-        {/* 🎤 语音输入按钮 — 10/1 起本机 FunASR 转写 (会议组件包)
+        {/* 🎤 语音输入按钮 — 本机转写 (1.3.64 起随包小模型, 不用装会议组件)
            按一下开始录音, 再按一下停止 → 自动转文字填到 textarea. 数据 100% 本地. */}
         <button
           type="button"

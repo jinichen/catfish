@@ -13,6 +13,7 @@
       "resources/windows/chromium-embed.tar.gz": "./resources/windows/chromium-embed.tar.gz",
       "resources/windows/catfish-email-dist.tar.gz": "./resources/windows/catfish-email-dist.tar.gz",
       "resources/windows/install-catfish-email.ps1": "./resources/windows/install-catfish-email.ps1",
+      "resources/windows/catfish-speech.tar.gz": "./resources/windows/catfish-speech.tar.gz",
       "resources/windows/catfish-edge-runtime.tar.gz": "./resources/windows/catfish-edge-runtime.tar.gz",
       "resources/windows/catfish-wechat-reader-dist.tar.gz": "./resources/windows/catfish-wechat-reader-dist.tar.gz",
       "resources/windows/install-wechat-reader.ps1": "./resources/windows/install-wechat-reader.ps1"

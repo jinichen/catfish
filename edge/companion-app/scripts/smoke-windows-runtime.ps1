@@ -56,6 +56,14 @@ try {
     & $Python (Join-Path $PSScriptRoot 'smoke_local_search.py') --source (Join-Path $Edge 'local-search\src')
     if ($LASTEXITCODE -ne 0) { throw 'Packaged local search failed its document / OCR smoke' }
 
+    # 1.3.64: bundled speech model really transcribes a WeChat (silk) clip with the packaged Python + engine
+    $Speech = Join-Path $Work 'speech'
+    New-Item -ItemType Directory -Force -Path $Speech | Out-Null
+    tar -xzf (Join-Path $Resources 'catfish-speech.tar.gz') -C $Speech
+    if ($LASTEXITCODE -ne 0) { throw 'Speech archive extraction failed' }
+    & $Python (Join-Path $PSScriptRoot 'smoke_speech.py') --speech $Speech
+    if ($LASTEXITCODE -ne 0) { throw 'Bundled speech model smoke failed' }
+
     $Installer = Join-Path $Resources 'install-catfish-email.ps1'
     $Distribution = Join-Path $Resources 'catfish-email-dist.tar.gz'
     # Use Windows PowerShell 5.1, the exact shell used by the desktop installer.

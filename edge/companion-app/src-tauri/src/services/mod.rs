@@ -55,6 +55,7 @@ pub mod embedding_local;
 pub mod embed_model;      // 10/6: 向量模型组件包 (BGE-M3) 从中央下载后的本机安装, 跟 meeting_asr 同链
 pub mod embedding_remote;
 pub mod desktop_notify;  // 9/23: 系统通知三平台一个入口 (原来只有 macOS)
+pub mod speech_pack;  // 1.3.64: 随包的小语音模型 (聊天框语音输入 + 微信语音)
 pub mod edge_runtime;  // 9/23: tool-bridge / local-search 从安装包解到 ~/.catfish/edge-runtime
 pub mod endpoints;
 pub mod phishing_llm; // LLM batch 复审 (8/15 从 phishing_scan 切出)

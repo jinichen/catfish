@@ -342,6 +342,14 @@ pub fn run() {
             // Escape hatch: CATFISH_HERMES_PLUGIN_NO_BOOTSTRAP=1 跳全部 (调试用).
             commands::hermes_plugin::bootstrap_hermes_plugin();
 
+            // 1.3.64: 语音输入的小模型。不等 hermes 装好 —— 它不依赖 Python。
+            {
+                use tauri::Manager;
+                if let Ok(res) = app.path().resource_dir() {
+                    std::thread::spawn(move || services::speech_pack::ensure_extracted(&res));
+                }
+            }
+
             // 首次启动后台准备 Hermes。MSI 只负责落盘，Windows 也走同一条 GUI
             // bootstrap，避免安装事务中运行 PowerShell 导致黑窗和长时间卡住。
             // Escape: CATFISH_HERMES_INSTALL_NO_BOOTSTRAP=1 (dev 已装本地 hermes).

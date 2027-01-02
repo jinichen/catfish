@@ -270,6 +270,8 @@ fi
     --commit "$HERMES_COMMIT" --branch main --base-version "${HERMES_TAG#v}" --distance 0 \
     --source catfish --update-mechanism external || { echo "❌ 写安装戳失败"; exit 1; }
 python3 "$(dirname "$0")/build_edge_runtime.py" "$RESOURCES/catfish-edge-runtime.tar.gz" || { echo "❌ edge-runtime 打包失败 (tool-bridge/local-search/文件解析脚本, 见 edge_runtime.rs)"; exit 1; }
+# 1.3.64: 小语音模型 (聊天框 🎤 + 微信语音), 见 services/speech_pack.rs
+bash "$(dirname "$0")/build-speech-pack.sh" "$UV_ARCH" "$RESOURCES/catfish-speech.tar.gz" "$EMBED_PY" || { echo "❌ 小语音模型打包失败"; exit 1; }
 
 # ─── 6. Chromium (Python playwright 自己下) · tar 打包 ─────
 
