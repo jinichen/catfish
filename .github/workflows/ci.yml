@@ -81,6 +81,9 @@ jobs:
       - name: web 容器 HTTPS / 80 跳转启动脚本 (11/08)
         run: bash central/web/test_ssl_entrypoint.sh
 
+      - name: 门户转发跟得上容器地址变化 (真起容器)
+        run: bash central/web/test_proxy_reresolve.sh
+
       # 9/22: 中央端六个镜像的版本号。
       #
       # 版本号是**算出来的** (日期 + 源码内容哈希, 见 scripts/central_version.sh),
