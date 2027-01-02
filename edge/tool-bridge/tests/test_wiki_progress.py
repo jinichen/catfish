@@ -58,19 +58,20 @@ def rig(tmp_path, monkeypatch):
     r = {"page": page, "home": tmp_path, "asked": [], "notes": [], "triage": {"pages": [{"page": 0, "logs": [0]}]},
          "edits": [{"old": "示例科技 2026-09-04 中标，走签约。", "new": "示例科技 2026-09-04 中标，三项已出证，12-17 已提交结算材料。", "why": "12-20 你说已提交结算材料"}]}
 
-    def llm(prompt, careful):
-        r["asked"].append((careful, prompt))
-        v = r["edits"] if careful else r["triage"]
+    def llm(prompt):
+        edit = "逐句给出改法" in prompt
+        r["asked"].append((edit, prompt))
+        v = r["edits"] if edit else r["triage"]
         if isinstance(v, Exception):
             raise v
-        return v if isinstance(v, str) else json.dumps({"edits": v} if careful else v, ensure_ascii=False)
+        return v if isinstance(v, str) else json.dumps({"edits": v} if edit else v, ensure_ascii=False)
     r["run"] = lambda now=NOW, **k: wp.check_once(now, llm=llm, search=lambda q: [], notify=lambda t, b: r["notes"].append(b), **k)
     return r
 
 
 def test_准备好改法但不写_提醒一次(rig):
     assert rig["run"]() == {"ok": True, "entries": 1, "staged": 1, "more": False}
-    assert [c for c, _ in rig["asked"]] == [False, True]      # 找页用默认模型, 写改法用员工选的
+    assert [c for c, _ in rig["asked"]] == [False, True]      # 先找页, 再写改法
     assert "示例二期采购作废了" not in rig["asked"][0][1] and "刚说的" not in rig["asked"][0][1]   # 没总结成的 / 刚说完的不看
     assert rig["page"].read_text(encoding="utf-8") == PAGE
     assert "「示例二期采购」" in rig["notes"][0] and "点同意才会改" in rig["notes"][0]
@@ -194,3 +195,33 @@ def test_有一段对不上_整页不改(rig, edits, why):
 def test_没有变更历史的页_在页尾新建(rig):
     out = wiki_edits.add_history("# 页\n\n正文\n", "2026-12-26", ["旧的\n两行"])
     assert out.endswith("## 变更历史\n\n- 2026-12-26 更新，原来写的：旧的 / 两行\n")
+
+
+def test_两步都用员工选的模型(monkeypatch, tmp_path):
+    """1/2 员工问「不是所有的都用用户选择的模型吗」: 找页固定用中央默认的, 换了模型它不跟。"""
+    from catfish_tool_bridge import browser_locate, gateway_llm, picker_state, role_resolver
+    used = []
+
+    async def call(messages, model=None, **kw):
+        used.append(gateway_llm.resolve_model(model))
+        return "{}"
+    monkeypatch.setattr(browser_locate, "_read_id_token", lambda: "t")
+    monkeypatch.setattr(picker_state, "read_picker_model", lambda: "picked")
+    monkeypatch.setattr(role_resolver, "resolve", lambda role: "central-default")
+    monkeypatch.setattr(gateway_llm, "call_llm", call)
+    wp._ask(wp._llm, wp._triage_prompt([{"text": "x"}], [], lambda p: ""))
+    wp._ask(wp._llm, wp._edit_prompt("页", "x", [{"text": "x"}], "2027-01-02"))
+    assert used and set(used) == {"picked"}
+
+
+def test_工具服务里没有哪处绕过员工选的模型():
+    """问中央默认模型的地方, 前面必须先读员工选的 (picker)。新功能写漏了就在这里红。"""
+    src = Path(wp.__file__).parent
+    bad = []
+    for f in sorted(src.glob("**/*.py")):
+        if f.name == "role_resolver.py":
+            continue
+        lines = f.read_text(encoding="utf-8").splitlines()
+        bad += [f"{f.name}:{i + 1}" for i, line in enumerate(lines)
+                if 'resolve("chat_default")' in line and "read_picker_model()" not in "\n".join(lines[max(0, i - 2):i + 1])]
+    assert bad == []

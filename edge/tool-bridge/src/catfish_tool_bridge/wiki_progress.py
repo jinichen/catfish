@@ -5,9 +5,10 @@
 这里补的就是这一步, 规矩不变 —— **不经员工点头, 一个字都不写**:
 
 - 每 10 分钟看一次日志 (employee_journal.md) 有没有新条目; 没总结成的原文 (session-raw) 不算
-- 代码先找可能相关的页 (条目里点到名字的 + 检索), 一批问一次默认模型: 哪几条是真进展、动到哪几页
-- 动到的页各问一次员工对话选的模型: 哪句过时了、换成什么。「原来写的」必须是页里刚好出现一次的原话, 「改成」里的数字 / 编号
+- 代码先找可能相关的页 (条目里点到名字的 + 检索), 一批问一次模型: 哪几条是真进展、动到哪几页
+- 动到的页各问一次: 哪句过时了、换成什么。「原来写的」必须是页里刚好出现一次的原话, 「改成」里的数字 / 编号
   必须在日志或原页里有, 对不上的整条丢掉 (代码查, 不靠模型自觉)
+- 两步都用员工在对话里选的模型 (1/2 改: 找页原来固定用中央默认的, 员工换了模型它不跟)
 - 存进 ~/.catfish/wiki_progress/<id>.json, 一页一份; 同一页又有新进展就带着上次用到的日志重做一份
 - 员工同意: 旧话直接换掉, 原话收进页尾「变更历史」, 改前照常备份 (wiki_guard.snapshot); 不要: 同一句话 90 天内不再提
 - 页面后来被改过、原话对不上了: 那一条自动消失
@@ -157,18 +158,15 @@ class ModelDown(RuntimeError):
     """模型没回 (限流 / 断网 / 没登录)。这批不算看过, 过会儿再来。"""
 
 
-def _llm(prompt: str, careful: bool) -> str:
-    """careful=False 找页: 中央默认模型 (便宜)。careful=True 写改法: 员工对话选的那个 ——
-    12/26 拿真实的三页试过, 默认的小模型会漏掉过时的概述, 还把「待登记」写成「已登记」。限流就等, 不换别的模型代写。"""
-    from . import role_resolver  # noqa: PLC0415
+def _llm(prompt: str) -> str:
+    """员工对话选的那个模型 (不传 model, call_llm 自己读)。限流就等, 不换别的模型代做。"""
     from .browser_locate import GATEWAY_URL, _read_id_token  # noqa: PLC0415
     from .gateway_llm import call_llm  # noqa: PLC0415
     token = _read_id_token()
     if not token:
         raise ModelDown("还没登录")
-    model = None if careful else role_resolver.resolve("chat_default")
     try:
-        return asyncio.run(call_llm([{"role": "user", "content": prompt}], model, source=SOURCE, gateway_url=GATEWAY_URL,
+        return asyncio.run(call_llm([{"role": "user", "content": prompt}], source=SOURCE, gateway_url=GATEWAY_URL,
                                     auth_token=token, timeout_s=180, temperature=0.1, max_tokens=4000))
     except Exception as error:  # noqa: BLE001
         text = str(error)
@@ -188,11 +186,11 @@ def _json(text: str) -> dict[str, Any] | None:
         return None
 
 
-def _ask(llm: Callable[[str, bool], str], prompt: str, careful: bool) -> dict[str, Any]:
+def _ask(llm: Callable[[str], str], prompt: str) -> dict[str, Any]:
     """两次都不是 JSON 就当没有 —— 不能让同一批永远卡在队头。"""
-    data = _json(llm(prompt, careful))
+    data = _json(llm(prompt))
     if data is None:
-        text = llm(f"{prompt}\n\n(上次的输出不是合法 JSON。只输出那一个 JSON 对象, 字符串里引用用「」, 不要没转义的英文双引号。)", careful)
+        text = llm(f"{prompt}\n\n(上次的输出不是合法 JSON。只输出那一个 JSON 对象, 字符串里引用用「」, 不要没转义的英文双引号。)")
         data = _json(text)
         if data is None:
             logger.warning("知识库进度: 模型两次都没按 JSON 回, 跳过: %s", text[:120])
@@ -309,7 +307,7 @@ def notify(title: str, body: str) -> None:
     send(title, body)
 
 
-def check_once(now: float | None = None, *, llm: Callable[[str, bool], str] = _llm, search: Callable[[str], list[str]] = _search,
+def check_once(now: float | None = None, *, llm: Callable[[str], str] = _llm, search: Callable[[str], list[str]] = _search,
                notify: Callable[[str, str], None] = notify, manual: bool = False) -> dict[str, Any]:
     """看一批新日志。→ {ok, entries: 看了几条, staged: 准备了几页, more: 还有没看完的}"""
     now = time.time() if now is None else now
@@ -366,7 +364,7 @@ def _propose(batch, entries, now, llm, search) -> int:
     cands = candidates(batch, pages, search)
     if not cands:
         return 0
-    data = _ask(llm, _triage_prompt(batch, cands, _read), False)
+    data = _ask(llm, _triage_prompt(batch, cands, _read))
     today = date.fromtimestamp(now).isoformat()
     by_key = {e["key"]: e for e in entries}
     staged = 0
@@ -383,7 +381,7 @@ def _propose(batch, entries, now, llm, search) -> int:
         # 这一页上次的建议还没批: 连上次用到的日志一起重做, 不丢也不叠
         old_logs = [by_key[k] for k in prev.get("logs") or [] if k in by_key]
         logs = sorted({e["key"]: e for e in [*old_logs, *logs]}.values(), key=lambda e: e["at"])[-12:]
-        answer = _ask(llm, _edit_prompt(page["title"], content, logs, today), True)
+        answer = _ask(llm, _edit_prompt(page["title"], content, logs, today))
         edits = check_edits(answer.get("edits"), content, logs, today, set(_declined(now)), rel)
         if not edits:
             continue
