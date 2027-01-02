@@ -48,10 +48,12 @@ wait_for /authorize "identity /authorize" 20 && ok "登录自己恢复" || bad "
 
 echo "── 门户比另外两个先起来 (服务器重启时先后不定) ──"
 docker rm -f "$T-gateway" "$T-identity" "$T-web" >/dev/null
-docker run -d --name "$T-web" --network "$NET" ${MOUNT[@]+"${MOUNT[@]}"} "$IMG" >/dev/null
+# --dns 127.0.0.1 = 外部 DNS 不通 (断网机房): 查不到的名字回「失败」, 不是「没有」, nginx 走另一条重试路
+docker run -d --name "$T-web" --network "$NET" --dns 127.0.0.1 ${MOUNT[@]+"${MOUNT[@]}"} "$IMG" >/dev/null
 wait_for /healthz ok 10 && ok "门户照样起得来" || bad "门户起不来: $(docker logs --tail 2 "$T-web" 2>&1)"
+sleep 3
 svc gateway 8999; svc identity 8998
-wait_for /api/me "gateway /api/me" 20 && ok "网关起来后接口就通" || bad "接口不通: $(get /api/me)"
+wait_for /api/me "gateway /api/me" 12 && ok "网关起来后接口就通" || bad "接口不通: $(get /api/me)"
 wait_for /token "identity /token" 20 && ok "登录服务起来后登录就通" || bad "登录不通: $(get /token)"
 
 echo ""
