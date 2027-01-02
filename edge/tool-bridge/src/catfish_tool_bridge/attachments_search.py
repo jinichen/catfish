@@ -21,11 +21,14 @@ schema description 已引导.
 # 设计原则
 
   - 中央 0 红线 — attachments.db 在边缘 ~/.catfish/, 不上中央
-  - user_id 强制隔离 — query 必带 WHERE user_id = ?
+  - user_id 强制隔离 — query 必带 WHERE user_id = ?, 值取当前登录的账号 (_me), 不让模型填
+    (1/2 查历史: 模型调了 78 次, 70 次没填被退回, 8 次填错 —— 填错就回「没找到」, 员工以为真没有)
   - 永不抛 — db 不存在/损坏返空 + 友好 summary, LLM 看到接得住
 """
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import os
 import sqlite3
@@ -39,6 +42,20 @@ logger = logging.getLogger("catfish.tool_bridge.attachments_search")
 _DEFAULT_DAYS_BACK = 90
 _DEFAULT_LIMIT = 20
 _MAX_LIMIT = 100
+
+
+def _me() -> str:
+    """当前登录的账号 (邮箱), Companion 记附件时用的就是它。没登录返 ""。"""
+    from .browser_locate import _read_id_token  # noqa: PLC0415
+    try:
+        body = (_read_id_token() or "").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        return str(claims.get("email") or claims.get("sub") or "").strip()
+    except (IndexError, ValueError, AttributeError):
+        return ""
+
+
+_NOT_SIGNED_IN = {"ok": False, "error": "还没登录鲶鱼账号, 查不了上传过的附件"}
 
 
 def _db_path() -> Path | None:
@@ -127,14 +144,13 @@ def tool_search_attachments(args: dict[str, Any]) -> dict[str, Any]:
     内容搜走 local_search (catfish-local-search MCP).
 
     args:
-      user_id: str (必填) — 限定员工
       query: str (必填) — 关键字 (匹配文件名)
       days_back: int (默认 90)
       limit: int (默认 20, 上限 100)
     """
-    user_id = (args.get("user_id") or "").strip()
+    user_id = _me()
     if not user_id:
-        return {"ok": False, "error": "user_id 必填 — 防止跨员工串数据"}
+        return dict(_NOT_SIGNED_IN)
     query = (args.get("query") or "").strip()
     if not query:
         return {"ok": False, "error": "query 必填"}
@@ -264,16 +280,15 @@ def tool_list_my_attachments(args: dict[str, Any]) -> dict[str, Any]:
     """catfish_list_my_attachments tool 入口.
 
     args:
-      user_id: str (必填)
       file_kind: str (可选) — 'pdf' / 'xlsx' / ... filter
       days_back: int (默认 90)
       limit: int (默认 50, 上限 500)
 
     返每条文件 + 它被引用过的所有 session_id (反向索引).
     """
-    user_id = (args.get("user_id") or "").strip()
+    user_id = _me()
     if not user_id:
-        return {"ok": False, "error": "user_id 必填"}
+        return dict(_NOT_SIGNED_IN)
     file_kind = (args.get("file_kind") or "").strip() or None
     try:
         days_back = int(args.get("days_back") or _DEFAULT_DAYS_BACK)

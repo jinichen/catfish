@@ -2,7 +2,7 @@
 //!
 //! # 设计 (方案 B, 6/16 林舟拍)
 //!
-//! `chat.ts` 发请求前 fire-and-forget invoke `picker_state_save(model)`. Rust atomic write
+//! 员工选模型 → `set_picker_model` (services/picker_config.rs) → 这里 atomic write
 //! 到 `~/.catfish/picker_state.json`. catfish-memory plugin (in-hermes) `_get_summarize_model`
 //! 加新优先级 picker_state.json > yaml > env. plugin sync_turn 自动跟随 picker.
 //!
@@ -85,15 +85,6 @@ pub(crate) fn write_picker_state_file(model: &str) -> Result<(), String> {
             .map_err(|e2| format!("fallback 直写 picker_state.json 失败: {e2}"));
     }
     Ok(())
-}
-
-/// P3.5.2.1 (6/16 林舟): chat.ts / ChatModelPicker fire-and-forget 调.
-///
-/// 8/9 改成走 `persist_picker_model` —— 它把 picker_model 和 picker_state.json
-/// 两份一起写。之前这里只写 json 那一份, 是两条独立写入路径之一。
-#[tauri::command(rename_all = "camelCase")]
-pub async fn picker_state_save(model: String) -> Result<(), String> {
-    crate::services::picker_config::persist_picker_model(&model)
 }
 
 /// 调试用: 前端 cross-check 当前持久化的 picker model.

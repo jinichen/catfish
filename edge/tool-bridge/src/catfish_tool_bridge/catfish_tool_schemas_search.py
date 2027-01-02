@@ -99,10 +99,6 @@ SEARCH_TOOLS: List[Dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "user_id": {
-                    "type": "string",
-                    "description": "员工 ID (email 或 openid@im.platform)",
-                },
                 "query": {
                     "type": "string",
                     "description": "文件名关键字",
@@ -116,7 +112,7 @@ SEARCH_TOOLS: List[Dict[str, Any]] = [
                     "description": "默认 20, 上限 100",
                 },
             },
-            "required": ["user_id", "query"],
+            "required": ["query"],
         },
         "emoji": "📎",
         "toolset": "catfish_native",
@@ -133,10 +129,6 @@ SEARCH_TOOLS: List[Dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "user_id": {
-                    "type": "string",
-                    "description": "员工 ID",
-                },
                 "file_kind": {
                     "type": "string",
                     "description": "pdf / xlsx / docx / csv / md / image / audio 等",
@@ -150,7 +142,7 @@ SEARCH_TOOLS: List[Dict[str, Any]] = [
                     "description": "默认 50, 上限 500",
                 },
             },
-            "required": ["user_id"],
+            "required": [],
         },
         "emoji": "📚",
         "toolset": "catfish_native",

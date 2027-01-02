@@ -53,7 +53,8 @@ pub struct RecorderStatus {
     pub error: Option<String>,
     /// 写满上限自动停了
     pub limit_reached: bool,
-    /// 11/06: 丢了几小段声音 (cpal Xrun: 电脑太忙, 音频没及时取走, 每次几十毫秒)。录音照常继续, 不算错误
+    /// 11/06: 丢了几小段声音 (电脑太忙, 音频没及时取走, 每次几十毫秒)。录音照常继续, 不算错误。
+    /// 1/2 起按声音块的时间戳数 (GapMeter), 不再把系统报的「忙」当成丢了
     pub glitches: u32,
     /// 11/06: 不影响录音的提示 (系统换了麦克风, 录音自动跟过去了)
     pub notice: Option<String>,
@@ -76,8 +77,8 @@ pub struct SystemTrackStatus {
 /// occurred」, 其实录音一直在继续, 只是某一瞬间丢了几十毫秒 —— 红字还一直挂到录完, 看着像坏了)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StreamIssue {
-    /// 瞬间丢了一小段 (Xrun), 计数
-    Glitch,
+    /// 系统报忙 (Xrun)。不等于丢了声音, 只记日志; 丢没丢看 GapMeter
+    Busy,
     /// 系统换了录音设备, 流自动跟过去了, 提示一句
     Rerouted,
     /// 真出错了 (设备被拔掉 / 后端报错 ...), 红字
@@ -86,9 +87,37 @@ enum StreamIssue {
 
 fn classify(kind: cpal::ErrorKind) -> StreamIssue {
     match kind {
-        cpal::ErrorKind::Xrun => StreamIssue::Glitch,
+        cpal::ErrorKind::Xrun => StreamIssue::Busy,
         cpal::ErrorKind::DeviceChanged => StreamIssue::Rerouted,
         _ => StreamIssue::Fatal,
+    }
+}
+
+/// 声音到底断没断: 每块都带着「什么时候录的」, 这一块应该紧接上一块的结尾, 晚了就是中间少了一段。
+///
+/// 1/2: 以前系统一报「忙」就当丢了声音。翻历次日志, 29 次录音 13 次都是刚打开麦克风那一秒报的
+/// (MacBook 自带麦克风打开时的常态), 会议页却跟员工说「丢了一小段声音」。
+#[derive(Default)]
+struct GapMeter {
+    expected: Option<cpal::StreamInstant>,
+}
+
+/// 时间戳本身会抖 (蓝牙耳机更明显), 短于这个不算
+const GAP_MIN: Duration = Duration::from_millis(50);
+
+impl GapMeter {
+    /// 送进一块: 录制时刻 + 帧数。返回这一块前面少了多长 (没少 = None)。
+    fn feed(&mut self, at: cpal::StreamInstant, frames: usize, rate: u32) -> Option<Duration> {
+        let gap = self.expected.and_then(|e| at.checked_duration_since(e)).filter(|g| *g >= GAP_MIN);
+        self.expected = at.checked_add(Duration::from_secs_f64(frames as f64 / rate.max(1) as f64));
+        gap
+    }
+}
+
+fn note_glitch(shared: &Shared, why: &str) {
+    let n = shared.glitches.fetch_add(1, Ordering::Relaxed) + 1;
+    if n <= 3 || n % 50 == 0 {
+        log::warn!("[meeting] 录音丢了一小段 (第 {n} 次): {why}");
     }
 }
 
@@ -348,12 +377,7 @@ fn open_input(
 
     let (err_shared, err_lost) = (shared.clone(), lost.clone());
     let on_error = move |e: cpal::Error| match classify(e.kind()) {
-        StreamIssue::Glitch => {
-            let n = err_shared.glitches.fetch_add(1, Ordering::Relaxed) + 1;
-            if n == 1 || n % 50 == 0 {
-                log::warn!("[meeting] 录音丢了一小段 (第 {n} 次, 电脑太忙): {e}");
-            }
-        }
+        StreamIssue::Busy => log::debug!("[meeting] 系统报音频忙 (不一定丢声音): {e}"),
         StreamIssue::Rerouted => {
             log::info!("[meeting] 系统换了录音设备, 录音自动跟过去了: {e}");
             *err_shared.notice.lock().unwrap() = Some("系统换了录音设备 (比如插上 / 拔掉了耳机), 录音已自动跟过去, 照常继续".into());
@@ -368,13 +392,19 @@ fn open_input(
 
     macro_rules! build {
         ($t:ty) => {{
-            let tx = tx.clone();
+            let (tx, shared) = (tx.clone(), shared.clone());
+            let mut meter = GapMeter::default();
             device.build_input_stream(
                 config.clone().into(),
-                move |data: &[$t], _: &cpal::InputCallbackInfo| {
+                move |data: &[$t], info: &cpal::InputCallbackInfo| {
+                    if let Some(gap) = meter.feed(info.timestamp().capture, data.len() / channels.max(1), sample_rate) {
+                        note_glitch(&shared, &format!("中间少了 {} 毫秒", gap.as_millis()));
+                    }
                     let f: Vec<f32> = data.iter().map(|s| <f32 as cpal::FromSample<$t>>::from_sample_(*s)).collect();
                     // 写盘跟不上时丢块而不是阻塞音频回调 (阻塞会让整个流卡死)
-                    let _ = tx.try_send(downmix_to_mono_i16(&f, channels));
+                    if let Err(mpsc::TrySendError::Full(_)) = tx.try_send(downmix_to_mono_i16(&f, channels)) {
+                        note_glitch(&shared, "写盘跟不上");
+                    }
                 },
                 on_error,
                 None,
@@ -562,10 +592,67 @@ mod stream_issue_tests {
     use super::*;
 
     #[test]
-    fn 丢一小段和换设备不算出错_其余才红字() {
-        assert_eq!(classify(cpal::ErrorKind::Xrun), StreamIssue::Glitch);
+    fn 系统报忙和换设备不算出错_其余才红字() {
+        assert_eq!(classify(cpal::ErrorKind::Xrun), StreamIssue::Busy);
         assert_eq!(classify(cpal::ErrorKind::DeviceChanged), StreamIssue::Rerouted);
         assert_eq!(classify(cpal::ErrorKind::DeviceNotAvailable), StreamIssue::Fatal);
         assert_eq!(classify(cpal::ErrorKind::BackendError), StreamIssue::Fatal);
+    }
+
+    #[test]
+    fn 时间戳接得上就没丢_中间断了才算() {
+        let ms = cpal::StreamInstant::from_millis;
+        let mut m = GapMeter::default();
+        assert_eq!(m.feed(ms(1000), 480, 48_000), None, "第一块没有上一块可比");
+        assert_eq!(m.feed(ms(1010), 480, 48_000), None);
+        assert_eq!(m.feed(ms(1035), 480, 48_000), None, "抖 15 毫秒不算");
+        assert_eq!(m.feed(ms(1040), 480, 48_000), None, "抖回来也不算");
+        assert_eq!(m.feed(ms(1250), 480, 48_000), Some(Duration::from_millis(200)), "1050 该来, 1250 才来");
+        assert_eq!(m.feed(ms(1260), 480, 48_000), None, "断过之后接着比, 不重复报");
+    }
+
+    /// 真麦克风: 打开时系统报几次忙、声音实际断没断。只看时间戳, 不存声音。手动跑:
+    /// cargo test --lib 真麦克风 -- --ignored --nocapture   (BUSY=1 时同时占满 CPU)
+    #[test]
+    #[ignore]
+    fn 真麦克风_报忙时声音断没断() {
+        let busy = std::env::var_os("BUSY").is_some();
+        let stop = Arc::new(AtomicBool::new(false));
+        let load: Vec<_> = (0..if busy { 16 } else { 0 })
+            .map(|_| {
+                let stop = stop.clone();
+                std::thread::spawn(move || while !stop.load(Ordering::Relaxed) { std::hint::spin_loop() })
+            })
+            .collect();
+        for round in 1..=6 {
+            let device = cpal::default_host().default_input_device().expect("没有麦克风");
+            let config = device.default_input_config().unwrap();
+            let (rate, channels) = (config.sample_rate(), config.channels() as usize);
+            let (xruns, gaps, blocks) = (Arc::new(AtomicU32::new(0)), Arc::new(Mutex::new(vec![])), Arc::new(AtomicU32::new(0)));
+            let (x, g, b, mut meter) = (xruns.clone(), gaps.clone(), blocks.clone(), GapMeter::default());
+            let stream = device
+                .build_input_stream(
+                    config.clone().into(),
+                    move |data: &[f32], info: &cpal::InputCallbackInfo| {
+                        b.fetch_add(1, Ordering::Relaxed);
+                        if let Some(gap) = meter.feed(info.timestamp().capture, data.len() / channels, rate) {
+                            g.lock().unwrap().push(gap.as_millis());
+                        }
+                    },
+                    move |e: cpal::Error| {
+                        if e.kind() == cpal::ErrorKind::Xrun {
+                            x.fetch_add(1, Ordering::Relaxed);
+                        }
+                    },
+                    None,
+                )
+                .unwrap();
+            stream.play().unwrap();
+            std::thread::sleep(Duration::from_secs(2));
+            drop(stream);
+            println!("第 {round} 次: {} 块, 报忙 {} 次, 断了 {:?} 毫秒", blocks.load(Ordering::Relaxed), xruns.load(Ordering::Relaxed), gaps.lock().unwrap());
+        }
+        stop.store(true, Ordering::Relaxed);
+        load.into_iter().for_each(|t| t.join().unwrap());
     }
 }

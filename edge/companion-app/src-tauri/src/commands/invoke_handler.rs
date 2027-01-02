@@ -383,7 +383,6 @@ pub(crate) fn handler(
             crate::commands::dream::dream_distill_run,
             crate::commands::dream::dream_distill_status,
             // P3.5.2 (6/16 林舟): chat picker 持久化 → plugin sync_turn 跟随 picker (绕过 hermes API 没透传 picker 限制)
-            crate::commands::picker_state::picker_state_save,
             crate::commands::picker_state::picker_state_get,
             // P3.5.91 (6/23 林舟): 早安 task → canonical taskUid client cache —
             // 治 LLM advisor refresh 给同 title 新 uid 导致 session 关联失联问题

@@ -21,7 +21,6 @@
  */
 
 import { useCatalog } from "../../hooks/useCatalog";
-import { savePickerState } from "../../lib/picker_state";
 import { codexBackendSelectModel } from "../../lib/tauri";
 import { useChatStore } from "../../store/chat";
 import type { CatalogModel } from "../../types/catalog";
@@ -112,7 +111,7 @@ export default function ChatModelPicker({ current, onChange, onNewChat }: Props)
       // 对齐失败通常意味着上一次选的 Codex shim 还挂着。
       setError(`已切到 ${next}，但后台没能同步：${detail}`);
     }
-    savePickerState(next);
+    // 落盘在 setModel 里 (set_picker_model)。1/2 以前这里还单独存一遍, 两次同时写同一个临时文件, 互相抢。
     onChange(next, true, true);
     window.dispatchEvent(new CustomEvent("catfish:catalog-refresh"));
     setSwitching(false);

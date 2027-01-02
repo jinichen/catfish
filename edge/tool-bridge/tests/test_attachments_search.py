@@ -56,6 +56,13 @@ def tmp_db(monkeypatch):
         os.environ.pop("CATFISH_HOME", None)
 
 
+def _as(user, fn, args):
+    """以某个登录账号调工具。"""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(attachments_search, "_me", lambda: user)
+        return fn(args)
+
+
 def _insert(conn, *, id, user_id, session_id, name, file_kind="pdf",
             kept_path=None, parsed_text_path=None, created_at=None):
     import time
@@ -141,21 +148,49 @@ def test_search_by_name_db_missing_returns_empty(monkeypatch, tmp_path):
 # tool_search_attachments (入口)
 # ───────────────────────────────────────────────────────────────
 
-def test_tool_missing_user_id(tmp_db):
-    out = attachments_search.tool_search_attachments({"query": "x"})
+def test_tool_not_signed_in(tmp_db):
+    out = _as("", attachments_search.tool_search_attachments, {"query": "x"})
     assert out["ok"] is False
-    assert "user_id" in out["error"]
+    assert "还没登录" in out["error"]
+
+
+def test_模型填的编号不算_只认当前登录的账号(tmp_db):
+    """1/2: 填错编号时回「没找到」, 员工以为真没传过。"""
+    conn, _ = tmp_db
+    _insert(conn, id="1", user_id="me@x.com", session_id="s", name="合同.pdf")
+    _insert(conn, id="2", user_id="other@x.com", session_id="s", name="合同乙.pdf")
+    for wrong in ({}, {"user_id": "员工"}, {"user_id": "other@x.com"}):
+        out = _as("me@x.com", attachments_search.tool_search_attachments, {"query": "合同", **wrong})
+        assert [m["name"] for m in out["matches"]] == ["合同.pdf"]
+        out = _as("me@x.com", attachments_search.tool_list_my_attachments, dict(wrong))
+        assert [f["name"] for f in out["files"]] == ["合同.pdf"]
+
+
+def test_账号从登录凭证里读(monkeypatch):
+    import base64
+    import json
+    from catfish_tool_bridge import browser_locate
+    body = base64.urlsafe_b64encode(json.dumps({"email": "me@x.com", "sub": "s1"}).encode()).decode().rstrip("=")
+    for token, want in ((f"h.{body}.s", "me@x.com"), (None, ""), ("坏的", ""), ("a.!!.c", "")):
+        monkeypatch.setattr(browser_locate, "_read_id_token", lambda t=token: t)
+        assert attachments_search._me() == want
+
+
+def test_工具说明不再要编号():
+    from catfish_tool_bridge.catfish_tool_schemas_search import __dict__ as mod
+    tools = [t for v in mod.values() if isinstance(v, list) for t in v if isinstance(t, dict) and "attachments" in str(t.get("name"))]
+    assert len(tools) == 2
+    assert all("user_id" not in t["input_schema"]["properties"] and "user_id" not in t["input_schema"]["required"] for t in tools)
 
 
 def test_tool_missing_query(tmp_db):
-    out = attachments_search.tool_search_attachments({"user_id": "u@x.com"})
+    out = _as("u@x.com", attachments_search.tool_search_attachments, {})
     assert out["ok"] is False
     assert "query" in out["error"]
 
 
 def test_tool_no_matches_returns_summary(tmp_db):
-    out = attachments_search.tool_search_attachments({
-        "user_id": "u@x.com", "query": "不存在的关键字",
+    out = _as("u@x.com", attachments_search.tool_search_attachments, {"query": "不存在的关键字",
     })
     assert out["ok"] is True
     assert out["count"] == 0
@@ -166,8 +201,7 @@ def test_tool_name_search(tmp_db):
     """Phase 4: 已无 mode 参数, 只 name 搜."""
     conn, _ = tmp_db
     _insert(conn, id="a", user_id="u", session_id="s", name="客户合同.pdf")
-    out = attachments_search.tool_search_attachments({
-        "user_id": "u", "query": "客户合同",
+    out = _as("u", attachments_search.tool_search_attachments, {"query": "客户合同",
     })
     assert out["ok"] is True
     assert out["count"] == 1
@@ -180,14 +214,12 @@ def test_tool_summary_includes_file_kind(tmp_db):
     _insert(conn, id="b", user_id="u", session_id="s", name="b.pdf", file_kind="pdf")
     _insert(conn, id="c", user_id="u", session_id="s", name="c.xlsx", file_kind="xlsx")
 
-    out = attachments_search.tool_search_attachments({
-        "user_id": "u", "query": "",
+    out = _as("u", attachments_search.tool_search_attachments, {"query": "",
     })
     # query 空 → 工具拒绝 (ok=False)
     assert out["ok"] is False
 
-    out = attachments_search.tool_search_attachments({
-        "user_id": "u", "query": ".",
+    out = _as("u", attachments_search.tool_search_attachments, {"query": ".",
     })
     assert out["count"] == 3
     # summary 含 kind 统计
@@ -199,8 +231,7 @@ def test_tool_unknown_mode_ignored(tmp_db):
     """Phase 4: mode 参数已退役, 传啥都不影响 (向后兼容老 LLM call)."""
     conn, _ = tmp_db
     _insert(conn, id="a", user_id="u", session_id="s", name="x.pdf")
-    out = attachments_search.tool_search_attachments({
-        "user_id": "u", "query": "x", "mode": "garbage_mode",
+    out = _as("u", attachments_search.tool_search_attachments, {"query": "x", "mode": "garbage_mode",
     })
     assert out["ok"] is True
 
@@ -264,12 +295,12 @@ def test_grouped_user_isolation(tmp_db):
 
 
 def test_tool_list_my_attachments_missing_user(tmp_db):
-    out = attachments_search.tool_list_my_attachments({})
+    out = _as("", attachments_search.tool_list_my_attachments, {})
     assert out["ok"] is False
 
 
 def test_tool_list_my_attachments_empty(tmp_db):
-    out = attachments_search.tool_list_my_attachments({"user_id": "u@x.com"})
+    out = _as("u@x.com", attachments_search.tool_list_my_attachments, {})
     assert out["ok"] is True
     assert out["count"] == 0
     assert "没上传过" in out["summary"]
@@ -279,7 +310,7 @@ def test_tool_list_my_attachments_summary_includes_top_files(tmp_db):
     conn, _ = tmp_db
     for i in range(7):
         _insert(conn, id=f"r{i}", user_id="u", session_id=f"s{i}", name=f"doc_{i}.pdf")
-    out = attachments_search.tool_list_my_attachments({"user_id": "u", "limit": 10})
+    out = _as("u", attachments_search.tool_list_my_attachments, {"limit": 10})
     assert out["ok"] is True
     assert out["count"] == 7
     # top 5 在 summary 里

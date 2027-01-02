@@ -74,7 +74,7 @@ pub fn get_picker_model() -> Option<String> {
 ///
 /// 8/9 之前**写入侧是两条独立路径**:
 ///   store/chat.ts setModel        → set_picker_model  → 只写 picker_model
-///   ChatModelPicker / chat.ts send → picker_state_save → 只写 picker_state.json
+///   ChatModelPicker / chat.ts send → picker_state_save (1/2 已删) → 只写 picker_state.json
 ///
 /// 于是它们会**不一致**, 而且是静默的。实测过的一种:
 ///   新机器员工打开 Chat tab → ChatTab 的 catalog.default 注入触发 setModel
@@ -94,6 +94,9 @@ pub fn get_picker_model() -> Option<String> {
 ///
 /// 任一副本写失败都返 Err —— 不允许"写了一半算成功", 那正是漂移的来源。
 pub fn persist_picker_model(name: &str) -> Result<(), String> {
+    // 1/2: 两次保存撞在一起会抢同一个临时文件; 也免得两个副本各存了一半 A 一半 B
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err("picker model name 真空, 不写".to_string());
