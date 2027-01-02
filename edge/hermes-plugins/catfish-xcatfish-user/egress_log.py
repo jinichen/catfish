@@ -79,6 +79,7 @@ _SOURCE_PURPOSE = {
     "companion-email-draft": "邮件草稿",
     "companion-email-scheduler": "邮件整理",
     "companion-phishing-scan": "钓鱼邮件检查",
+    "companion-speech-fix": "语音输入改错字",
     "companion-wiki-relation-suggest": "关系类型建议",
     "companion-wiki-suggest": "知识链接建议",
     # 10/25: hermes 自己的辅助调用 (请求头 X-Catfish-Source, 鲶鱼插件 P3 打的)

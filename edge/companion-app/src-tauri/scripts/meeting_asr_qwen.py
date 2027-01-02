@@ -205,16 +205,119 @@ def _run_clip(ma, args) -> int:
         return 1
 
 
+# ── 聊天框 🎤 (1.3.65) ──────────────────────────────────────────────
+#
+# 随包的小模型 1 秒出字, 但带口音的话错得多 (实测错字率 29%, 这个模型 0.5%)。每次现起要先加载 ~15 秒, 所以留一个
+# 常驻的: 员工一按 🎤 Companion 就起它, 说话那几秒正好加载; 之后从 stdin 一行一段地要。闲 SERVE_IDLE_S 自己退, 还内存。
+SERVE_IDLE_S = 300.0
+#: 没有显卡加速时实测 10 秒的话要转 30 秒、占 7.5GB 内存, 不如不用; 内存小于这个数的电脑也不常驻
+SERVE_MIN_MEMORY = 12e9
+CUT_MIN_S, CUT_MAX_S = 8.0, 20.0
+
+
+def cut_at_pauses(wav) -> list[dict[str, Any]]:
+    """一段话 → ≤ 20 秒的小段, 切在 8–20 秒之间最安静的地方 (平均切会把字切成两半)。"""
+    import numpy as np
+
+    frame = SR // 50
+    n = len(wav) // frame
+    loud = np.abs(np.asarray(wav[: n * frame])).reshape(n, frame).mean(axis=1) if n else np.zeros(0)
+    smooth = np.convolve(loud, np.ones(15) / 15, mode="same") if n else loud
+    out, start = [], 0
+    while len(wav) - start > CUT_MAX_S * SR:
+        lo, hi = (start + int(CUT_MIN_S * SR)) // frame, (start + int(CUT_MAX_S * SR)) // frame
+        cut = (lo + int(np.argmin(smooth[lo:hi]))) * frame
+        out.append({"start": start / SR, "end": cut / SR})
+        start = cut
+    if len(wav) > start:
+        out.append({"start": start / SR, "end": len(wav) / SR})
+    return out
+
+
+def _too_slow_here() -> str:
+    """这台电脑不适合常驻的原因; 空串 = 可以。"""
+    if device() == "cpu":
+        return "没有显卡加速"
+    try:
+        memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, ValueError, OSError):   # Windows: 走到这里的都有独立显卡
+        return ""
+    return "内存不够" if memory < SERVE_MIN_MEMORY else ""
+
+
+def _serve_one(ma, model, req: dict[str, Any]) -> str:
+    import soundfile as sf
+
+    with tempfile.TemporaryDirectory(prefix="catfish-clip-") as td:
+        wav_path = Path(td) / "clip-16k.wav"
+        ma.concat_to_16k(ma.list_segments(Path(req["dir"])), wav_path)
+        wav = sf.read(str(wav_path), dtype="float32")[0]
+    return "".join(transcribe(model, {None: wav}, cut_at_pauses(wav), "")).strip()
+
+
+def _serve(ma, args) -> int:
+    """stdin 一行 {"id", "dir"} → stdout 一行 clip 事件。stdin 关了或闲久了就退。"""
+    import queue
+    import threading
+
+    lines: queue.Queue = queue.Queue()
+
+    def read() -> None:
+        # 不用 sys.stdin.buffer: 闲着退出时这个线程还堵在里面占着它的锁, Python 会当场崩掉 (rc -6, 系统弹崩溃报告)
+        with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as pipe:
+            for raw in pipe:
+                lines.put(raw)
+        lines.put(None)
+
+    threading.Thread(target=read, daemon=True, name="requests").start()
+    try:
+        why = _too_slow_here()
+        if why:
+            ma.emit("unavailable", message=why)
+            return 0
+        if not (args.models / QWEN_DIR / "config.json").is_file():
+            raise RuntimeError(f"高精度组件不全: {args.models / QWEN_DIR} (重新安装高精度组件)")
+        _, model = load_model(args.models)
+        import numpy as np
+
+        # 第一次转要多花两三秒编译, 趁员工还在说话先跑一遍
+        transcribe(model, {None: np.zeros(SR, dtype="float32")}, [{"start": 0.0, "end": 1.0}], "")
+    except Exception as e:  # noqa: BLE001
+        ma.emit("error", message=f"{type(e).__name__}: {e}")
+        return 1
+    ma.emit("ready")
+    while True:
+        try:
+            raw = lines.get(timeout=args.idle)
+        except queue.Empty:
+            return 0
+        if raw is None:
+            return 0
+        req: dict[str, Any] = {}
+        try:
+            req = json.loads(raw)
+            ma.emit("clip", id=req["id"], text=_serve_one(ma, model, req))
+        except Exception as e:  # noqa: BLE001 —— 一段坏了不影响下一段
+            ma.emit("clip", id=str(req.get("id", "")), error=f"{type(e).__name__}: {e}")
+
+
 def _run(ma, argv: list[str] | None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--clip", action="store_true", help="语音输入的一小段 (不要 --transcript)")
+    ap.add_argument("--serve", action="store_true", help="聊天框 🎤: 常驻, 从 stdin 一段段要")
+    ap.add_argument("--idle", type=float, default=SERVE_IDLE_S)
     ap.add_argument("--language", default="zh")
     ap.add_argument("--transcript", type=Path)
-    ap.add_argument("--audio-dir", required=True, type=Path)
+    ap.add_argument("--audio-dir", type=Path)
     ap.add_argument("--models", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--hotwords", default="")
     args = ap.parse_args(argv)
+    if args.serve:
+        ma.exit_with_parent()
+        return _serve(ma, args)
+    if args.audio_dir is None or args.out is None:
+        ap.error("要 --audio-dir 和 --out")
     ma.lower_priority()
     ma.exit_with_parent()
     if args.clip:

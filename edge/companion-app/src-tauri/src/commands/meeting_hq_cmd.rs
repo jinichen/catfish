@@ -54,6 +54,7 @@ pub fn meeting_hq_install(app: tauri::AppHandle) -> Result<(), String> {
     }
     log::info!("[meeting-hq] 安装 {version}");
     tauri::async_runtime::spawn_blocking(move || {
+        crate::services::dictation_hq::release();
         let emit_app = app.clone();
         let r = hq::install(&pack, &home, &base, |step| {
             let _ = emit_app.emit("meeting_hq_progress", json!({ "step": step, "done": false }));
@@ -96,6 +97,7 @@ pub fn meeting_transcribe_hq(app: tauri::AppHandle, id: String) -> Result<(), St
     set_progress(&meta.id, "starting", None, None);
 
     tauri::async_runtime::spawn_blocking(move || {
+        crate::services::dictation_hq::release(); // 🎤 常驻的那份让出来, 内存不叠加
         let r = run(&app, &home, &root, &inst, &script, &meta);
         let mut meta = store::load(&root, &meta.id).unwrap_or(meta);
         // 失败也还是「已转写」: 原来的转写没动 (脚本只在成功时整份替换), 只是报错

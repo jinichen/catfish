@@ -59,6 +59,8 @@ import QueuedMessagesStrip from "./components/QueuedMessagesStrip";
 // 不再作独立 button render. 未来若需彻底删可 grep 无 caller 后再动.
 // import TeachingToggleButton from "./components/TeachingToggleButton";
 // 9/23: 拖入微信「合并转发」导出的 ZIP → 确认框 → 导入本机 → 作为附件发给模型
+import { applyRefined, insertSpoken, type Dictated, type SpokenSpan } from "../../lib/dictation";
+import { fixSpoken } from "../../lib/speechFix";
 import WeChatImportDialog from "./components/WeChatImportDialog";
 import {
   discardWeChatStage,
@@ -114,6 +116,10 @@ export default function ChatInput({
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [speechHint, setSpeechHint] = useState<string | null>(null);
+  // 等着换成更准文字的几段 (lib/dictation.ts)。textRef: 异步回来时要看最新的字
+  const spansRef = useRef<SpokenSpan[]>([]);
+  const textRef = useRef(text);
+  textRef.current = text;
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -147,7 +153,7 @@ export default function ChatInput({
 
   // 🎤 录音逻辑 — 全本地 (进程内录系统默认麦克风 + 1.3.64 起随包小模型转写)
   // 按下 🎤: invoke speech_start_recording
-  // 再按 🎤: invoke speech_stop_and_transcribe → 文字 append (不到 1 秒)
+  // 再按 🎤: invoke speech_stop_quick → 文字 append (不到 1 秒); 再 speech_refine → 更准的换上去 (1.3.65)
   // (绕过 WKWebView 不支持 navigator.mediaDevices.getUserMedia 的限制)
   async function startRecording() {
     if (isRecording || isTranscribing) return;
@@ -168,18 +174,40 @@ export default function ChatInput({
     setIsTranscribing(true);
     setSpeechHint("识别中…");
     try {
-      const transcript = await invoke<string>("speech_stop_and_transcribe");
-      // 把文字 append 到当前 text (不覆盖已写内容)
-      setText((cur) => (cur ? cur + " " + transcript : transcript));
-      setSpeechHint(null);
+      const said = await invoke<Dictated>("speech_stop_quick");
+      const put = insertSpoken(textRef.current, said.text);
+      setText((textRef.current = put.text));
+      spansRef.current.push({ clip: said.clip, draft: draftKeyRef.current, base: put.base, shown: put.shown });
       taRef.current?.focus();
+      void refineSpoken(said);
     } catch (err) {
-      console.error("speech_stop_and_transcribe failed:", err);
-      setSpeechHint(`识别失败: ${(err as Error).message || err}`);
-      setTimeout(() => setSpeechHint(null), 4000);
+      console.error("speech_stop_quick failed:", err);
+      flashHint(`识别失败: ${(err as Error).message || err}`, 4000);
     } finally {
       setIsTranscribing(false);
     }
+  }
+
+  function flashHint(hint: string, ms: number) {
+    setSpeechHint(hint);
+    setTimeout(() => setSpeechHint((cur) => (cur === hint ? null : cur)), ms);
+  }
+
+  /** 更准的文字出来就换掉刚才那段; 员工改过那段、已经发了、换了会话的都不动 */
+  async function refineSpoken(said: Dictated) {
+    const checking = said.text ? "正在核对听错的字… 不用等，可以直接发" : "这段不好认，正在仔细听…";
+    setSpeechHint(checking);
+    const heard = await invoke<string | null>("speech_refine", { clip: said.clip }).catch((err) => {
+      console.error("speech_refine failed:", err);
+      return null;
+    });
+    const better = heard ?? (await fixSpoken(said.text, useChatStore.getState().model));
+    const done = applyRefined(textRef.current, draftKeyRef.current, spansRef.current, said.clip, better);
+    spansRef.current = done.spans;
+    if (done.changed) setText((textRef.current = done.text));
+    // 这时又在录下一段的话, 提示已经换成「正在录音」, 别盖掉
+    setSpeechHint((cur) => (cur === checking ? null : cur));
+    if (!said.text && !better) flashHint("没识别出文字 (说得太短 / 没有人声?)", 4000);
   }
 
   /** 把一组 File 加进 attachments, 校验失败显示在 attachError */
@@ -300,6 +328,7 @@ export default function ChatInput({
     //   ingestAttachmentSourceFireForget(att);
     // }
     setText("");
+    spansRef.current = [];
     setAttachments([]);
     setAttachError(null);
   }

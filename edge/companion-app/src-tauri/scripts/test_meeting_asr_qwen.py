@@ -100,3 +100,65 @@ def test_clip_errors_become_events(tmp_path: Path, capsys):
     rc = mq.main(["--clip", "--language", "ja", "--audio-dir", str(tmp_path), "--models", str(tmp_path), "--out", str(tmp_path / "o.json")])
     ev = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.strip()]
     assert rc == 1 and "高精度组件不全" in ev[-1]["message"]
+
+
+# ── 聊天框 🎤 常驻 (1.3.65) ──
+
+def _serve(tmp_path, monkeypatch, capsys, requests: bytes, *, slow: str = ""):
+    import sys
+
+    monkeypatch.setattr(mq, "_too_slow_here", lambda: slow)
+    monkeypatch.setattr(mq, "load_model", lambda models: ("mps", FakeModel()))
+    (tmp_path / "stdin").write_bytes(requests)
+    with open(tmp_path / "stdin", encoding="utf-8") as stdin:
+        monkeypatch.setattr(sys, "stdin", stdin)
+        rc = mq.main(["--serve", "--models", str(tmp_path)])
+    return rc, [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.strip()]
+
+
+def test_serve_answers_each_clip_and_survives_a_bad_one(tmp_path: Path, monkeypatch, capsys):
+    (tmp_path / mq.QWEN_DIR).mkdir()
+    (tmp_path / mq.QWEN_DIR / "config.json").write_text("{}")
+    monkeypatch.setattr(mq, "_serve_one", lambda ma, model, req: "转好了 " + req["dir"])
+    asks = "\n".join(json.dumps({"id": i, "dir": d}) for i, d in (("1", "甲"), ("2", None), ("3", "乙"))) + "\n"
+    rc, ev = _serve(tmp_path, monkeypatch, capsys, asks.encode())
+    assert rc == 0 and [e["event"] for e in ev] == ["ready", "clip", "clip", "clip"]
+    assert ev[1] == {"event": "clip", "id": "1", "text": "转好了 甲"} and "error" in ev[2] and ev[3]["text"] == "转好了 乙"
+
+
+def test_serve_says_unavailable_or_error(tmp_path: Path, monkeypatch, capsys):
+    rc, ev = _serve(tmp_path, monkeypatch, capsys, b"", slow="没有显卡加速")
+    assert rc == 0 and ev == [{"event": "unavailable", "message": "没有显卡加速"}]
+    rc, ev = _serve(tmp_path, monkeypatch, capsys, b"")
+    assert rc == 1 and "高精度组件不全" in ev[-1]["message"]
+
+
+def test_cut_at_pauses_cuts_in_the_quiet_part():
+    rng = np.random.default_rng(1)
+    wav = rng.standard_normal(mq.SR * 45).astype("float32")
+    for quiet in (14, 29):
+        wav[quiet * mq.SR: int((quiet + 0.6) * mq.SR)] = 0
+    us = mq.cut_at_pauses(wav)
+    assert us[0]["start"] == 0 and us[-1]["end"] == 45 and all(u["end"] - u["start"] <= mq.CUT_MAX_S for u in us)
+    assert all(a["end"] == b["start"] for a, b in zip(us, us[1:]))
+    assert 14 <= us[0]["end"] <= 14.6 and 29 <= us[1]["end"] <= 29.6
+    assert mq.cut_at_pauses(wav[:0]) == [] and len(mq.cut_at_pauses(wav[: mq.SR * 5])) == 1
+
+
+def test_serve_exits_cleanly_when_idle(tmp_path: Path):
+    """闲着退出时读 stdin 的线程还堵着: 退出码得是 0, 不能崩。"""
+    import subprocess
+    import sys
+
+    (tmp_path / mq.QWEN_DIR).mkdir()
+    (tmp_path / mq.QWEN_DIR / "config.json").write_text("{}")
+    code = ("import meeting_asr_qwen as mq\nmq._too_slow_here=lambda:''\nmq.load_model=lambda m:('x',None)\n"
+            "mq.transcribe=lambda *a,**k:['']\nimport sys\n"
+            f"sys.exit(mq.main(['--serve','--idle','0.3','--models',{str(tmp_path)!r}]))")
+    p = subprocess.Popen([sys.executable, "-c", code], cwd=Path(mq.__file__).parent, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert p.wait(30) == 0, p.stderr.read().decode()
+        assert b"ready" in p.stdout.read()
+    finally:
+        p.kill()

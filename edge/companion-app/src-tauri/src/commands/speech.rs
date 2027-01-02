@@ -20,6 +20,10 @@
 //! 开发构建没解过) 而会议组件包装了的, 照旧用会议组件包。上传的录音、会议转写不变;
 //! 外语练习的中 / 英文装了会议组件包就还用它 (读错要听得出来), 没装才用小模型。
 //!
+//! 1.3.65: 小模型带口音的话错得多 (实测 29%), 聊天框分两步 —— [`speech_stop_quick`] 先给小模型的字,
+//! [`speech_refine`] 再给更准的: 装了高精度组件、电脑又跑得动的重转一遍 (services::dictation_hq)。返回 None 时
+//! 界面只把文字发给员工当前选的模型改同音字 (src/lib/speechFix.ts)。更准的没出来就用原来的, 不报错。
+//!
 //! ⚠ 录音器全局只有一个, 会议录音也用它: 停 / 取消前先确认在录的是**语音输入自己的
 //! 目录**, 绝不能把一场正在录的会议停掉。
 
@@ -31,7 +35,7 @@ mod imp {
 
     use crate::services::meeting_asr::{self as asr, AudioInput, TranscribeArgs};
     use crate::services::meeting_recorder as rec;
-    use crate::services::{meeting_audio, meeting_store, speech_pack};
+    use crate::services::{dictation_hq, meeting_audio, meeting_store, speech_pack};
 
     /// 语音输入最长 10 分钟 (说一段话, 不是开会)。
     const DICTATE_MAX_SECS: u32 = 600;
@@ -84,7 +88,71 @@ mod imp {
         let dir = dictate_dir();
         let _ = std::fs::remove_dir_all(&dir);
         rec::start(&dir, None, DICTATE_MAX_SECS, DICTATE_MAX_SECS, None)?;
+        sweep_clips();
+        // 趁员工说话把高精度模型加载好
+        if let Some((home, script)) = refiner() {
+            dictation_hq::warm(&home, &script);
+        }
         Ok(())
+    }
+
+    const CLIP_PREFIX: &str = "catfish-dictate-clip-";
+
+    fn clip_dir(clip: &str) -> Result<PathBuf, String> {
+        if clip.is_empty() || !clip.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("录音编号不对".into());
+        }
+        Ok(std::env::temp_dir().join(format!("{CLIP_PREFIX}{clip}")))
+    }
+
+    /// 上次没来得及核对就关了鲶鱼的, 录音别一直留在电脑上。
+    fn sweep_clips() {
+        for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+            let old = || e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 3600);
+            if e.file_name().to_string_lossy().starts_with(CLIP_PREFIX) && old() {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+
+    /// 高精度组件现在能不能用 (会议正在转写时不抢内存)。
+    fn refiner() -> Option<(PathBuf, PathBuf)> {
+        let home = meeting_store::home().ok()?;
+        if !dictation_hq::usable(&home) || super::super::meeting_asr_cmd::transcribing() {
+            return None;
+        }
+        Some((home, super::super::file_parse_env::find_script("meeting_asr_qwen.py").ok()?))
+    }
+
+    /// 停录音, 先给小模型的字; 录音留着给 [`refine`]。
+    pub(super) fn stop_quick() -> Result<super::Dictated, String> {
+        let clip = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0).to_string();
+        let kept = clip_dir(&clip)?;
+        let can_refine = refiner().is_some();
+        let text = stop_and(|dir| {
+            let text = dictation_text(dir);
+            // 小模型一个字没听出来, 高精度的也许能
+            if (text.is_ok() || can_refine) && std::fs::rename(dir, &kept).is_ok() {
+                return Ok(text.unwrap_or_default());
+            }
+            text
+        })?;
+        Ok(super::Dictated { text, clip })
+    }
+
+    /// 高精度组件重转一遍; None = 用不了 / 没转成。录音用完就删。
+    pub(super) fn refine(clip: &str) -> Result<Option<String>, String> {
+        let dir = clip_dir(clip)?;
+        let text = refiner().and_then(|(home, script)| match dictation_hq::transcribe(&home, &script, &dir) {
+            Ok(t) if !t.is_empty() => Some(t),
+            Ok(_) => None,
+            Err(e) => {
+                log::warn!("[speech] 高精度没转成: {e}");
+                None
+            }
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(text)
     }
 
     /// 停录音并转写; 阻塞 (调用方放 spawn_blocking)。
@@ -244,6 +312,51 @@ pub async fn speech_stop_and_transcribe(_window: Window) -> Result<String, Strin
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         Err(UNSUPPORTED.into())
+    }
+}
+
+/// 聊天框 🎤 第一步的结果。`text` 可能是空的 (小模型没听出来, 等第二步)。
+#[derive(Debug, serde::Serialize)]
+pub struct Dictated {
+    pub text: String,
+    pub clip: String,
+}
+
+/// 聊天框 🎤: 停录音, 先给小模型的字 (不到 1 秒)。
+#[tauri::command]
+pub async fn speech_stop_quick(_window: Window) -> Result<Dictated, String> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let d = tauri::async_runtime::spawn_blocking(imp::stop_quick)
+            .await
+            .map_err(|e| format!("转写任务异常: {e}"))??;
+        log::info!("[speech] 小模型 {} 字", d.text.chars().count());
+        Ok(d)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// 聊天框 🎤 第二步: 高精度组件重转的文字。None = 用不了 / 没转成。
+#[tauri::command]
+pub async fn speech_refine(_window: Window, clip: String) -> Result<Option<String>, String> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let started = std::time::Instant::now();
+        let better = tauri::async_runtime::spawn_blocking(move || imp::refine(&clip))
+            .await
+            .map_err(|e| format!("转写任务异常: {e}"))??;
+        if let Some(t) = &better {
+            log::info!("[speech] 高精度 {} 字 · {:.1}s", t.chars().count(), started.elapsed().as_secs_f64());
+        }
+        Ok(better)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = clip;
+        Ok(None)
     }
 }
 

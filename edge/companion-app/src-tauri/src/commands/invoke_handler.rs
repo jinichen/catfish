@@ -324,6 +324,8 @@ pub(crate) fn handler(
             // speech (五一 sprint Day 1 方案 C+: ffmpeg 录 + Whisper.cpp 转, 全本地)
             crate::commands::speech::speech_start_recording,
             crate::commands::speech::speech_stop_and_transcribe,
+            crate::commands::speech::speech_stop_quick,
+            crate::commands::speech::speech_refine,
             crate::commands::speech::speech_stop_and_transcribe_lang,
             crate::commands::speech::speech_cancel_recording,
             // BL-VOICE3 (5/10): 拖音频文件转文字 (mp3/m4a/wav/...) → ffmpeg + whisper

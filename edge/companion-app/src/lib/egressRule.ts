@@ -143,6 +143,7 @@ export const SOURCE_PURPOSE: Record<string, string> = {
   "plugin:memory": "长期记忆",
   "companion-email-scheduler": "邮件整理",
   "companion-phishing-scan": "钓鱼邮件检查",
+  "companion-speech-fix": "语音输入改错字",
   "hermes:aux:compression": "对话 · 上下文压缩",
   "hermes:aux:vision": "对话 · 看图",
   "hermes:aux:title_generation": "对话 · 起标题",
