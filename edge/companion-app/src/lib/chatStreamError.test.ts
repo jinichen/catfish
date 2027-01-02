@@ -10,6 +10,13 @@ describe("chatStreamError", () => {
   ])("preserves error detail: %j", (chunk) => {
     expect(chatStreamError(chunk)).toBe("401 invalid token");
   });
+  it("hermes 1.1.3 卡住的对话: 原因原样传到界面, 「放弃」按钮靠它认", () => {
+    expect(chatStreamError({
+      choices: [{ index: 0, delta: {}, finish_reason: "error" }],
+      error: { message: "unknown_execution", type: "AuthorityRefusal" },
+      hermes: { completed: false, failed: true, error: "unknown_execution", error_code: "agent_error" },
+    })).toBe("unknown_execution");
+  });
   it("reports an explicit failure even without a message", () => {
     expect(chatStreamError({ choices: [{ finish_reason: "error" }] }))
       .toContain("未提供错误详情");

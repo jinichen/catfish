@@ -4,6 +4,8 @@
 //! 同一条 prompt.resolve_unknown), 先取消暂停期间排着队的消息 (员工当时看到的都是报错, 不该事后自己跑起来),
 //! 再确认那一轮作废。不重放任何输入。
 
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -52,16 +54,29 @@ fn valid_session_id(id: &str) -> bool {
 }
 
 #[tauri::command]
-pub async fn hermes_session_unstick(session_id: String) -> Result<UnstickResult, String> {
+pub async fn hermes_session_unstick(session_id: String, profile: Option<String>) -> Result<UnstickResult, String> {
     if !valid_session_id(&session_id) {
         return Err("会话 id 不对".into());
     }
-    let out = run_hermes_script(SCRIPT, vec![session_id]).await?;
+    let root = super::hermes_plugin::hermes_home().ok_or("找不到 Hermes 目录")?;
+    let out = run_hermes_script(SCRIPT, vec![session_id], session_home(&root, profile.as_deref())?).await?;
     parse_output(&out)
 }
 
+/// 这个对话归哪个 hermes 目录管: 跟专家聊的存在专家自己的 profile 里 (1.3.66)。
+/// 控制通道按目录认人, 拿小鲶的目录去找专家的对话只会得到 not_found。
+fn session_home(root: &Path, profile: Option<&str>) -> Result<PathBuf, String> {
+    match profile {
+        None => Ok(root.to_path_buf()),
+        Some(id) => {
+            let dir = super::expert_bots_profiles::profile_dir(root, id)?;
+            if dir.is_dir() { Ok(dir) } else { Err("这位专家已经不在这台电脑上了".into()) }
+        }
+    }
+}
+
 /// 用 hermes 自己的 venv 跑一段控制通道脚本, 返回 stdout
-async fn run_hermes_script(script: &'static str, args: Vec<String>) -> Result<String, String> {
+async fn run_hermes_script(script: &'static str, args: Vec<String>, home: PathBuf) -> Result<String, String> {
     let python = super::codex_probe::hermes_python()?;
     let root = python
         .parent()
@@ -69,7 +84,6 @@ async fn run_hermes_script(script: &'static str, args: Vec<String>) -> Result<St
         .and_then(|p| p.parent())
         .ok_or("Hermes 路径异常")?
         .to_path_buf();
-    let home = super::hermes_plugin::hermes_home().ok_or("找不到 Hermes 目录")?;
     tauri::async_runtime::spawn_blocking(move || {
         let out = crate::services::process::python_command(&python)
             .current_dir(&root)
@@ -98,6 +112,17 @@ mod tests {
     fn parses_last_json_line() {
         let r = parse_output("warn: x\n{\"discarded\": 1, \"cancelled\": 6}\n").unwrap();
         assert_eq!(r, UnstickResult { discarded: 1, cancelled: 6 });
+    }
+
+    #[test]
+    fn expert_chats_resolve_in_their_own_profile() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("profiles").join("expert-ab12cd3");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(session_home(root.path(), None).unwrap(), root.path());
+        assert_eq!(session_home(root.path(), Some("expert-ab12cd3")).unwrap(), dir);
+        assert!(session_home(root.path(), Some("expert-gone")).is_err());
+        assert!(session_home(root.path(), Some("../../etc")).is_err());
     }
 
     #[test]

@@ -290,13 +290,10 @@ export async function streamChat(params: SendChatParams): Promise<void> {
         return;
       }
       // recursive retry, 标 connRetry=1 防死循环
+      // 1.3.66: 必须 `...params` —— 以前逐项抄, 漏了 profile (发给专家的话重试后变成小鲶回答)、
+      // 防重复的 key (同一句可能跑两遍)、onTruncated / onTransportResolved
       return streamChat({
-        model,
-        messages,
-        tools,
-        sessionId,
-        onDelta,
-        onToolCalls,
+        ...params,
         onDone: (info) => {
           window.dispatchEvent(
             new CustomEvent("catfish:hermes-reconnect-end"),
@@ -309,7 +306,6 @@ export async function streamChat(params: SendChatParams): Promise<void> {
           );
           onError(msg);
         },
-        signal,
         _retryCounters: { ...params._retryCounters, connRetry: 1 },
       });
     }

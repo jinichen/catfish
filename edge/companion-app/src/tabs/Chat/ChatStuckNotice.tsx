@@ -5,6 +5,7 @@ import { useState } from "react";
 import { WarningCircle } from "@phosphor-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 import { Ico } from "../../components/icons";
+import { currentExpertRoute } from "../../lib/expertChat";
 import { useChatStore } from "../../store/chat";
 
 export function isStuckSession(error: string | undefined): boolean {
@@ -21,7 +22,11 @@ export default function ChatStuckNotice() {
     if (!sessionId) return;
     setSt({ kind: "busy" });
     try {
-      const r = await invoke<{ discarded: number; cancelled: number }>("hermes_session_unstick", { sessionId });
+      const r = await invoke<{ discarded: number; cancelled: number }>("hermes_session_unstick", {
+        sessionId,
+        // 专家的对话存在专家自己的 profile 里, 在小鲶那边找不到 (not_found)
+        profile: currentExpertRoute()?.profile ?? null,
+      });
       setSt({ kind: "done", cancelled: r.cancelled });
     } catch (e) {
       setSt({ kind: "fail", text: String(e) });

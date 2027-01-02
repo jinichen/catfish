@@ -6,10 +6,12 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
 import ChatStuckNotice, { isStuckSession } from "./ChatStuckNotice";
+import { __resetExpertChat, selectExpert } from "../../lib/expertChat";
 import { useChatStore } from "../../store/chat";
 
 beforeEach(() => {
   invoke.mockReset();
+  __resetExpertChat();
   useChatStore.setState({ persistedSessionId: "20261106_142422_babcd2" });
 });
 
@@ -26,8 +28,23 @@ describe("对话被卡住的那一轮 (11/24 unknown_execution)", () => {
     expect(screen.getByText(/这个对话卡住了/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "放弃卡住的那一轮" }));
     await waitFor(() => expect(screen.getByText(/已经解开了, 卡住期间排着的 6 条没有执行/)).toBeTruthy());
-    expect(invoke).toHaveBeenCalledWith("hermes_session_unstick", { sessionId: "20261106_142422_babcd2" });
+    expect(invoke).toHaveBeenCalledWith("hermes_session_unstick", {
+      sessionId: "20261106_142422_babcd2",
+      profile: null,
+    });
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("跟专家的对话: 去专家自己的 profile 里解 (1.3.66, 以前报 not_found)", async () => {
+    selectExpert("expert-ab12cd3");
+    invoke.mockResolvedValue({ discarded: 1, cancelled: 0 });
+    render(<ChatStuckNotice />);
+    fireEvent.click(screen.getByRole("button"));
+    await waitFor(() => expect(screen.getByText(/已经解开了/)).toBeTruthy());
+    expect(invoke).toHaveBeenCalledWith("hermes_session_unstick", {
+      sessionId: "20261106_142422_babcd2",
+      profile: "expert-ab12cd3",
+    });
   });
 
   it("失败时原样告诉人, 按钮还在可以再点", async () => {
