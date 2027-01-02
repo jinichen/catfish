@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** 1.3.65 🎤: 小模型的字先出来, 更准的再换上; 等的时候能改、能发。 */
+/** 1.3.65 🎤: 小模型的字先出来, 更准的再换上; 等的时候能改; 点了发送就等换好再发 (1.3.67)。 */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -66,13 +66,94 @@ it("等的时候员工自己改了, 不覆盖", async () => {
   expect(box().value).toBe("评审会改到四点");
 });
 
-it("没等核对完就发了, 准的不会再冒出来", async () => {
+const enter = (repeat = false) => act(async () => void fireEvent.keyDown(box(), { key: "Enter", repeat }));
+
+it("核对没完就点发送: 等字换好自动发, 发的是准的那份, 只发一次", async () => {
   render(<ChatInput {...props} />);
   await speak();
-  fireEvent.keyDown(box(), { key: "Enter" });
-  expect(props.onSend).toHaveBeenCalledWith("评审会感到三点", []);
+  await enter();
+  expect(props.onSend).not.toHaveBeenCalled();
+  expect(screen.getByText(/好了自动发/)).toBeTruthy();
+  await enter(true); // 按住回车没松开, 不算再点一次
+  expect(props.onSend).not.toHaveBeenCalled();
+  await act(async () => refined("评审会改到三点"));
+  expect(props.onSend.mock.calls).toEqual([["评审会改到三点", []]]);
+  expect(box().value).toBe("");
+  expect(screen.queryByText(/正在核对/)).toBeNull();
+});
+
+it("等的时候再点一次发送: 马上发当前的字, 准的不会再冒出来", async () => {
+  render(<ChatInput {...props} />);
+  await speak();
+  await enter();
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^发送/ })));
+  expect(props.onSend.mock.calls).toEqual([["评审会感到三点", []]]);
   await act(async () => refined("评审会改到三点"));
   expect(box().value).toBe("");
+  expect(props.onSend).toHaveBeenCalledTimes(1);
+});
+
+it("核对失败: 发原来的字", async () => {
+  render(<ChatInput {...props} />);
+  await speak();
+  await enter();
+  await act(async () => refined(null));
+  expect(props.onSend.mock.calls).toEqual([["评审会感到三点", []]]);
+});
+
+it("最多等 15 秒, 到点发当前的字", async () => {
+  render(<ChatInput {...props} />);
+  await speak();
+  vi.useFakeTimers();
+  try {
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await act(async () => void vi.advanceTimersByTime(14_900));
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => void vi.advanceTimersByTime(200));
+    expect(props.onSend.mock.calls).toEqual([["评审会感到三点", []]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("等的时候又改字: 不自动发了; 改过的那段不用等, 一点就发", async () => {
+  render(<ChatInput {...props} />);
+  await speak();
+  await enter();
+  fireEvent.change(box(), { target: { value: "评审会改到四点" } });
+  await act(async () => refined("评审会改到三点"));
+  expect(props.onSend).not.toHaveBeenCalled();
+  await enter();
+  expect(props.onSend.mock.calls).toEqual([["评审会改到四点", []]]);
+});
+
+it("等的时候换了会话: 不会发到别的会话, 那句留在原会话的草稿里", async () => {
+  render(<ChatInput {...props} />);
+  await speak();
+  await enter();
+  await act(async () => useChatStore.setState({ persistedSessionId: "s2" }));
+  await act(async () => refined("评审会改到三点"));
+  expect(props.onSend).not.toHaveBeenCalled();
+  expect(box().value).toBe("");
+  await act(async () => useChatStore.setState({ persistedSessionId: "s1" }));
+  expect(box().value).toBe("评审会感到三点");
+});
+
+it("等的时候切到别的页: 照样发出去, 回来输入框是空的", async () => {
+  const view = render(<ChatInput {...props} />);
+  await speak();
+  await enter();
+  view.unmount();
+  expect(props.onSend.mock.calls).toEqual([["评审会感到三点", []]]);
+  render(<ChatInput {...props} />);
+  expect(box().value).toBe("");
+});
+
+it("没有语音在核对: 一点就发", async () => {
+  render(<ChatInput {...props} />);
+  fireEvent.change(box(), { target: { value: "你好" } });
+  await enter();
+  expect(props.onSend.mock.calls).toEqual([["你好", []]]);
 });
 
 it("两步都没听出来: 说一声", async () => {

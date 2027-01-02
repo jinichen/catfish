@@ -1,5 +1,9 @@
 // 聊天框 🎤 分两步 (1.3.65): 小模型的字先进输入框, 更准的出来再换掉那一段。
 // 员工改过那段、已经发出去、换了会话 —— 都不动。
+// 1.3.67: 核对没完就点发送 → 先等它换好再发 (HOLD_MS 封顶); 以前直接发, 发出去的是错字多的那份。
+
+/** 点了发送最多等这么久, 到点发当前的字 */
+export const HOLD_MS = 15_000;
 
 /** speech_stop_quick 的返回; text 空 = 小模型没听出来, 等第二步 */
 export interface Dictated {
@@ -18,6 +22,11 @@ export interface SpokenSpan {
 export function insertSpoken(current: string, spoken: string): { text: string; base: string; shown: string } {
   const base = current && spoken ? current + " " : current;
   return { text: base + spoken, base, shown: spoken };
+}
+
+/** 输入框里还有没有会被换掉的字: 有就值得等一下再发 (1.3.67)。员工改过那段的不算 —— 反正不会换 */
+export function awaitingRefine(current: string, draft: string, spans: SpokenSpan[]): boolean {
+  return spans.some((s) => s.draft === draft && (!s.shown || current.startsWith(s.base + s.shown)));
 }
 
 export function applyRefined(

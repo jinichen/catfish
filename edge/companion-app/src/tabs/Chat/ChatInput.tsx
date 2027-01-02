@@ -59,7 +59,7 @@ import QueuedMessagesStrip from "./components/QueuedMessagesStrip";
 // 不再作独立 button render. 未来若需彻底删可 grep 无 caller 后再动.
 // import TeachingToggleButton from "./components/TeachingToggleButton";
 // 9/23: 拖入微信「合并转发」导出的 ZIP → 确认框 → 导入本机 → 作为附件发给模型
-import { applyRefined, insertSpoken, type Dictated, type SpokenSpan } from "../../lib/dictation";
+import { HOLD_MS, applyRefined, awaitingRefine, insertSpoken, type Dictated, type SpokenSpan } from "../../lib/dictation";
 import { fixSpoken } from "../../lib/speechFix";
 import WeChatImportDialog from "./components/WeChatImportDialog";
 import {
@@ -94,6 +94,7 @@ export default function ChatInput({
   useEffect(() => {
     if (draftKeyRef.current === sessionKey) return;
     draftKeyRef.current = sessionKey;
+    releaseHold(); // 换了会话: 那句留在原会话的草稿里, 不能发到这边来
     const d = loadDraft(sessionKey);
     setText(d.text);
     setAttachments(d.attachments);
@@ -120,6 +121,20 @@ export default function ChatInput({
   const spansRef = useRef<SpokenSpan[]>([]);
   const textRef = useRef(text);
   textRef.current = text;
+  // 点了发送, 在等核对 (1.3.67)。holdRef: 到点就发的那个计时器
+  const [isHolding, setIsHolding] = useState(false);
+  const holdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendNowRef = useRef<() => void>(() => undefined);
+  sendNowRef.current = sendNow; // 异步里发的时候要用最新的附件 / 运行状态
+  useEffect(
+    () => () => {
+      // 切到别的页, 这个组件会卸掉: 员工已经点过发送, 不能悄悄不发
+      if (!holdRef.current) return;
+      sendNowRef.current();
+      saveDraft(draftKeyRef.current, { text: "", attachments: [] });
+    },
+    [],
+  );
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -157,6 +172,7 @@ export default function ChatInput({
   // (绕过 WKWebView 不支持 navigator.mediaDevices.getUserMedia 的限制)
   async function startRecording() {
     if (isRecording || isTranscribing) return;
+    releaseHold(); // 还要接着说, 前面那句先别发
     try {
       await invoke("speech_start_recording");
       setIsRecording(true);
@@ -195,7 +211,7 @@ export default function ChatInput({
 
   /** 更准的文字出来就换掉刚才那段; 员工改过那段、已经发了、换了会话的都不动 */
   async function refineSpoken(said: Dictated) {
-    const checking = said.text ? "正在核对听错的字… 不用等，可以直接发" : "这段不好认，正在仔细听…";
+    const checking = said.text ? "正在核对听错的字…" : "这段不好认，正在仔细听…";
     setSpeechHint(checking);
     const heard = await invoke<string | null>("speech_refine", { clip: said.clip }).catch((err) => {
       console.error("speech_refine failed:", err);
@@ -205,6 +221,7 @@ export default function ChatInput({
     const done = applyRefined(textRef.current, draftKeyRef.current, spansRef.current, said.clip, better);
     spansRef.current = done.spans;
     if (done.changed) setText((textRef.current = done.text));
+    if (holdRef.current && !awaitingRefine(textRef.current, draftKeyRef.current, spansRef.current)) sendNowRef.current();
     // 这时又在录下一段的话, 提示已经换成「正在录音」, 别盖掉
     setSpeechHint((cur) => (cur === checking ? null : cur));
     if (!said.text && !better) flashHint("没识别出文字 (说得太短 / 没有人声?)", 4000);
@@ -213,6 +230,7 @@ export default function ChatInput({
   /** 把一组 File 加进 attachments, 校验失败显示在 attachError */
   async function addFiles(files: FileList | File[]): Promise<void> {
     setAttachError(null);
+    releaseHold(); // 还在加东西, 别没加完就发
     const all = Array.from(files);
     // 9/23: .zip 只认微信「合并转发」导出, 走确认框; 其余照旧解析
     const zips = all.filter(isZipFile);
@@ -303,8 +321,26 @@ export default function ChatInput({
     setAttachError(null);
   }
 
+  function releaseHold() {
+    if (holdRef.current) clearTimeout(holdRef.current);
+    holdRef.current = null;
+    setIsHolding(false);
+  }
+
+  /** 语音的字还在核对: 先等它换好再发; 等的时候再点一次 = 马上发 */
   function submit() {
-    const t = text.trim();
+    if (!text.trim() && attachments.length === 0) return;
+    if (!holdRef.current && awaitingRefine(text, draftKeyRef.current, spansRef.current)) {
+      holdRef.current = setTimeout(() => sendNowRef.current(), HOLD_MS);
+      setIsHolding(true);
+      return;
+    }
+    sendNow();
+  }
+
+  function sendNow() {
+    releaseHold();
+    const t = textRef.current.trim();
     if (!t && attachments.length === 0) return;
     // 10/10 林舟: 运行中再发 = 排队, 不打断; 只有点停止才中断。
     if (isStreaming) {
@@ -327,7 +363,7 @@ export default function ChatInput({
     // for (const att of attachments) {
     //   ingestAttachmentSourceFireForget(att);
     // }
-    setText("");
+    setText((textRef.current = ""));
     spansRef.current = [];
     setAttachments([]);
     setAttachError(null);
@@ -349,6 +385,7 @@ export default function ChatInput({
     // Enter: 发送
     if (e.key === "Enter") {
       e.preventDefault();
+      if (e.repeat && isHolding) return; // 按住没松开, 不算「再点一次」
       submit();
     }
   }
@@ -431,7 +468,7 @@ export default function ChatInput({
       />
 
       {/* 🎤 语音 hint toast (方案 B 五一 sprint Day 1) */}
-      {speechHint && (
+      {(isHolding || speechHint) && (
         <div
           style={{
             color: "var(--catfish-cyan)",
@@ -443,7 +480,8 @@ export default function ChatInput({
             display: "inline-block",
           }}
         >
-          <Ico as={Microphone} size={14} />{speechHint}
+          <Ico as={Microphone} size={14} />
+          {isHolding ? "正在核对，好了自动发。不想等就再点一次发送" : speechHint}
         </div>
       )}
 
@@ -537,7 +575,10 @@ export default function ChatInput({
         <textarea
           ref={taRef}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            releaseHold(); // 又在改字: 改完自己再发
+            setText(e.target.value);
+          }}
           onKeyDown={onKey}
           onPaste={onPaste}
           placeholder={
